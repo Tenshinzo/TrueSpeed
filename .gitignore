@@ -1,0 +1,6 @@
+.godot/
+_godot/
+build/
+node_modules/
+.wrangler/
+*.translation

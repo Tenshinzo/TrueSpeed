@@ -1,0 +1,435 @@
+extends Node3D
+## Baut die Szene auf und verbindet Eingabe, Figur, Kamera, Planet und Ton.
+
+const RECENTER := 2000.0
+
+var planet := Planet.new()
+var highways: Array[Highway] = [Highway.new(), Highway.new()]
+var places := Places.new()
+var runner := Runner.new()
+var cam := ChaseCamera.new()
+var hud := Hud.new()
+var sounds := Sounds.new()
+var daylight := Daylight.new()
+var auto_run := false
+var _held := Vector2.ZERO       ## Eingabe, die beim Öffnen von Menü oder Karte anlag
+var _was_busy := false
+var _ceiling_wait := 0.0
+var _home := Vector3.UP
+var _home_heading := Vector3.FORWARD
+var bot := Callable()           ## Nur für Tests: ersetzt die Eingabe
+
+var _shadow: MeshInstance3D
+var _trails: Array[Ribbon] = []
+var _scarf: Ribbon
+var _dust: CPUParticles3D
+var _splash: CPUParticles3D
+var _cone: MeshInstance3D
+var _ring: MeshInstance3D
+var _boom_time := 10.0
+var _flash: MeshInstance3D       ## Lichtring bei der Verwandlung
+var _flash_time := 10.0
+var _sparks: CPUParticles3D
+
+
+func _ready() -> void:
+	Controls.setup()
+	add_child(daylight)
+	add_child(planet)
+	for way in highways:
+		add_child(way)
+	highways[0].setup(planet)
+	highways[1].across(highways[0])
+	highways[1].setup(planet, highways[0])
+	_find_home()
+	places.setup(planet, highways, _home, _home_heading)
+	add_child(places)
+	runner.planet = planet
+	runner.highways = highways
+	runner.places = places
+	add_child(runner)
+	add_child(cam)
+	cam.near = 0.25
+	cam.far = 30000.0
+	cam.make_current()
+	add_child(sounds)
+	_build_effects()
+	hud.places = places
+	hud.runner = runner
+	hud.grass_toggled.connect(func(on: bool) -> void: planet.grass_enabled = on)
+	hud.calm_toggled.connect(func(on: bool) -> void: cam.calm = on)
+	add_child(hud)
+
+	planet.shifted.connect(_on_shifted)
+	runner.stepped.connect(sounds.step)
+	runner.jumped.connect(sounds.whoosh.bind(1.6))
+	runner.landed.connect(_on_landed)
+	runner.gear_changed.connect(_on_gear)
+	runner.shift_denied.connect(func(v: float) -> void: hud.toast("Erst ab %s km/h" % Hud._thousands(roundi(v * 3.6 / 10.0) * 10)))
+	runner.boomed.connect(_on_boom)
+	runner.splashed.connect(_on_splash)
+	runner.rail_changed.connect(_on_rail)
+	runner.pipe_changed.connect(func(on: bool) -> void: _on_track(on, "PIPELINE"))
+	runner.stunt_changed.connect(func(on: bool, title: String) -> void: _on_track(on, title.to_upper()))
+	runner.launched.connect(_on_launch)
+	runner.ceiling_reached.connect(_on_ceiling)
+	restart()
+	if not bot.is_valid():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func restart() -> void:
+	runner.place(_home, _home_heading)
+	auto_run = false
+	cam.snap(runner)
+	for t in _trails:
+		t.reset()
+	_scarf.reset()
+	hud.clear_trail()
+	daylight.start_at(runner.up, 0.42)
+	planet.load_all(runner.position)
+
+
+## Startplatz: Wiese neben dem Highway, Blick nach Westen in die tiefe Sonne
+func _find_home() -> void:
+	var best := 0.0
+	var score := -INF
+	for i in 400:
+		var phi := i * TAU / 400.0
+		var d := _beside(phi)
+		var h := planet.height(d * Planet.RADIUS)
+		if h < 12.0 or h > 160.0 or planet.biome(d * Planet.RADIUS) > 0.35:
+			continue
+		# Gesucht ist möglichst ebenes Land für die ersten Strecken.
+		var rough := 0.0
+		for k in range(1, 12):
+			var q := planet.height(_beside(phi - k * 0.022) * Planet.RADIUS)
+			rough += absf(q - h) + (200.0 if q < 4.0 else 0.0)
+		if -rough > score:
+			score = -rough
+			best = phi
+	_home = _beside(best)
+	# Leicht vom Highway weg, sonst fängt er einen vor der ersten Pipeline ein.
+	_home_heading = (_beside(best - 0.006) - _home).rotated(_home, deg_to_rad(-16.0))
+
+
+func _beside(phi: float) -> Vector3:
+	return (highways[0].dir_at(phi) + highways[0].n * 0.009).normalized()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if hud.busy():
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		cam.look(event.relative * cam.mouse_sensitivity, runner)
+	elif event.is_action_pressed("jump"):
+		runner.press_jump()
+	elif event.is_action_pressed("shift_up"):
+		runner.shift_up()
+	elif event.is_action_pressed("shift_down"):
+		runner.shift_down()
+	elif event.is_action_pressed("auto_run"):
+		auto_run = not auto_run
+		hud.toast("Automatisch fahren: " + ("an" if auto_run else "aus"))
+	elif event.is_action_pressed("restart"):
+		restart()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not bot.is_valid() and not hud.busy():
+		hud.open_menu(true)
+
+
+func _process(delta: float) -> void:
+	if bot.is_valid():
+		bot.call(self, delta)
+	else:
+		_read_input(delta)
+	_ceiling_wait -= delta
+	var before := runner.up
+	runner.advance(delta)
+	if runner.position.length() > RECENTER:
+		planet.recenter(runner.position)
+	places.update(runner.position, runner.up, delta)
+	planet.update_around(runner.position, runner.velocity(), delta)
+	cam.follow(runner, planet, delta)
+	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, delta)
+	hud.sun = daylight.sun_dir
+	sounds.update(runner, delta)
+	hud.update(delta)
+	_update_effects(delta)
+
+
+func _read_input(delta: float) -> void:
+	# Menü und Karte halten nichts an: Man fährt geradeaus weiter wie beim Öffnen.
+	if hud.busy():
+		if not _was_busy:
+			_held = Vector2(0, maxf(runner.move_input.y, 0.0))
+		_was_busy = true
+		runner.move_input = _held
+		runner.jump_held = false
+		runner.dive_held = false
+		return
+	_was_busy = false
+	var v := Input.get_vector("left", "right", "back", "forward")
+	if auto_run and v.y >= 0.0:
+		v.y = 1.0
+	elif v.y < -0.3:
+		auto_run = false
+	runner.move_input = v
+	runner.jump_held = Input.is_action_pressed("jump")
+	runner.dive_held = Input.is_action_pressed("dive")
+	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	if look != Vector2.ZERO:
+		cam.look(look * delta * Vector2(2.8, 1.8), runner)
+
+
+# --- Ereignisse -------------------------------------------------------------
+
+func _on_shifted(offset: Vector3) -> void:
+	runner.position -= offset
+	cam.position -= offset
+	for t in _trails:
+		t.shift(offset)
+	_scarf.shift(offset)
+	_ring.position -= offset
+	_splash.position -= offset
+	_sparks.position -= offset
+	_dust.restart()
+
+
+func _on_landed(air: float) -> void:
+	sounds.land(air * 8.0, false)
+	cam.bump(clampf(air * 0.12, 0.0, 0.4))
+	if air > 1.2:
+		hud.toast(("%.1f Sekunden in der Luft" % air).replace(".", ","))
+
+
+func _on_gear(from: int, to: int, perfect: bool) -> void:
+	if to > from:
+		sounds.shift(to, perfect)
+		runner.model.transform_to(to)
+		if to >= Runner.BIKE:
+			_flash_time = 0.0
+			_sparks.restart()
+		cam.kick(0.9 if perfect else 0.5)
+		if perfect:
+			hud.toast("PERFEKT GESCHALTET", Hud.CYAN)
+
+
+func _on_boom() -> void:
+	_boom_time = 0.0
+	sounds.boom()
+	hud.shock()
+	hud.toast("SCHALLMAUER", Hud.CYAN)
+	cam.kick(1.0)
+	cam.bump(0.5)
+	_ring.position = planet.at_altitude(runner.position, maxf(runner.floor_height + 1.0, runner.alt - 1.0))
+	_ring.basis = Basis(Quaternion(Vector3.UP, runner.up))
+
+
+func _on_splash(speed: float) -> void:
+	sounds.splash()
+	cam.bump(0.4)
+	_splash.position = planet.at_altitude(runner.position, 0.2)
+	_splash.direction = (runner.up + runner.fwd * clampf(speed / 60.0, 0.0, 1.2)).normalized()
+	_splash.gravity = -runner.up * 22.0
+	_splash.initial_velocity_max = clampf(8.0 + speed * 0.1, 8.0, 40.0)
+	_splash.restart()
+
+
+func _on_track(on: bool, title: String) -> void:
+	sounds.whoosh(1.6 if on else 1.1)
+	if on:
+		cam.kick(0.5)
+		hud.toast(title, Hud.PINK)
+
+
+func _on_launch() -> void:
+	sounds.whoosh(1.9)
+	cam.kick(0.8)
+	hud.toast("ABFLUG!", Hud.PINK)
+
+
+func _on_ceiling() -> void:
+	if _ceiling_wait <= 0.0:
+		_ceiling_wait = 8.0
+		hud.toast("Rand der Atmosphäre")
+
+
+func _on_rail(on: bool) -> void:
+	sounds.whoosh(1.7 if on else 1.1)
+	if on:
+		cam.kick(0.8)
+		hud.toast("HIGHWAY  Spur wird gehalten", Hud.CYAN)
+
+
+# --- Effekte ----------------------------------------------------------------
+
+func _build_effects() -> void:
+	for i in 2:
+		var t := Ribbon.new(Color(0.55, 0.95, 1.0), 0.08, true)
+		_trails.append(t)
+		add_child(t)
+	_scarf = Ribbon.new(Color(1.0, 0.30, 0.16), 0.085, false)
+	add_child(_scarf)
+
+	# Runder Schatten direkt unter der Figur: zeigt im Flug den Landepunkt.
+	var q := CylinderMesh.new()
+	q.top_radius = 0.75
+	q.bottom_radius = 0.75
+	q.height = 0.01
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.10, 0.08, 0.2, 0.4)
+	q.material = m
+	_shadow = MeshInstance3D.new()
+	_shadow.mesh = q
+	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_shadow)
+
+	_dust = _puffs(44, 0.6, 0.5, 1.6)
+	_dust.initial_velocity_min = 2.0
+	_dust.initial_velocity_max = 6.0
+	_splash = _puffs(90, 1.3, 1.0, 3.4)
+	_splash.one_shot = true
+	_splash.explosiveness = 0.95
+	_splash.emitting = false
+	_splash.spread = 55.0
+	_splash.initial_velocity_min = 4.0
+
+	_sparks = _puffs(46, 0.7, 0.4, 1.3)
+	_sparks.one_shot = true
+	_sparks.explosiveness = 1.0
+	_sparks.emitting = false
+	_sparks.spread = 180.0
+	_sparks.initial_velocity_min = 6.0
+	_sparks.initial_velocity_max = 16.0
+	_sparks.gravity = Vector3.ZERO
+	_sparks.color = Color(0.55, 0.98, 1.0)
+	_flash = _vapor([[0.80, 0.0], [0.92, 0.02], [1.0, 0.0]])
+
+	# Schallknall: Dampfkegel um die Figur und Ring über dem Boden
+	_cone = _vapor([[1.6, -1.6], [2.6, -0.4], [4.4, 1.6]])
+	(_cone.material_override as ShaderMaterial).set_shader_parameter("strength", 0.5)
+	_ring = _vapor([[0.75, 0.0], [0.9, 0.08], [1.0, 0.03]])
+
+
+func _puffs(amount: int, life: float, small: float, big: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = life
+	p.local_coords = false
+	p.spread = 50.0
+	p.scale_amount_min = small
+	p.scale_amount_max = big
+	# Comic-Wölkchen: deckend, sie schrumpfen statt zu verblassen
+	var shrink := Curve.new()
+	shrink.add_point(Vector2(0, 0.7))
+	shrink.add_point(Vector2(0.25, 1.0))
+	shrink.add_point(Vector2(1, 0))
+	p.scale_amount_curve = shrink
+	var puff := SphereMesh.new()
+	puff.radius = 0.16
+	puff.height = 0.32
+	puff.radial_segments = 10
+	puff.rings = 5
+	var pm := StandardMaterial3D.new()
+	pm.vertex_color_use_as_albedo = true
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	puff.material = pm
+	p.mesh = puff
+	add_child(p)
+	return p
+
+
+## Drehkörper aus [Radius, Höhe], UV.y läuft von innen nach außen.
+func _vapor(rows: Array) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const SIDES := 40
+	for r in rows.size():
+		for i in SIDES + 1:
+			var a := TAU * i / SIDES
+			st.set_uv(Vector2(float(i) / SIDES, float(r) / (rows.size() - 1)))
+			st.add_vertex(Vector3(cos(a) * rows[r][0], rows[r][1], sin(a) * rows[r][0]))
+	for r in rows.size() - 1:
+		for i in SIDES:
+			var a := r * (SIDES + 1) + i
+			for v: int in [a, a + 1, a + SIDES + 1, a + 1, a + SIDES + 2, a + SIDES + 1]:
+				st.add_index(v)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/vapor.gdshader")
+	mat.set_shader_parameter("noise_tex", MeshKit.noise_texture())
+	var n := MeshInstance3D.new()
+	n.mesh = st.commit()
+	n.material_override = mat
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.visible = false
+	add_child(n)
+	return n
+
+
+func _update_effects(delta: float) -> void:
+	var s := runner.speed
+	var eye := cam.position
+	var up := runner.up
+	for i in 2:
+		_trails[i].strength = clampf((s - 45.0) / 40.0, 0.0, 1.0) * 0.55
+		_trails[i].width = lerpf(0.07, 0.16, clampf(s / 900.0, 0.0, 1.0))
+		_trails[i].trail(runner.model.trail_point(i), delta, eye)
+	_scarf.chain(runner.model.neck(), -runner.velocity().limit_length(120.0) - up * 4.0, delta, eye)
+
+	var p := runner.position
+	var n := planet.normal(p)
+	_shadow.visible = not runner.swimming and not runner.on_track()
+	_shadow.position = planet.at_altitude(p, runner.floor_height) + n * 0.1
+	var k := clampf(1.0 + runner.height_above() * 0.05, 1.0, 5.0)
+	_shadow.basis = Basis(Quaternion(Vector3.UP, n)) * Basis.from_scale(Vector3(k, 1, k))
+
+	# Staub oder Gischt, solange man tief genug ist
+	_dust.position = planet.at_altitude(p, runner.floor_height + 0.1) + runner.fwd * minf(s * 0.02, 12.0)
+	_dust.direction = up
+	_dust.gravity = -up * 9.0
+	_dust.emitting = s > 25.0 and runner.height_above() < 14.0 and not runner.on_track() and not runner.swimming
+	# Beim Querstellen fliegt richtig Dreck.
+	var skid := runner.braking and s > 8.0 and runner.gear in [Runner.BOARD, Runner.BIKE] and not runner.airborne and not runner.on_track()
+	sounds.skid(skid)
+	_dust.emitting = _dust.emitting or skid
+	var fast := clampf(s / 600.0, 0.0, 1.0)
+	_dust.initial_velocity_max = lerpf(6.0, 26.0, fast)
+	_dust.scale_amount_max = lerpf(1.6, 7.0, fast) + (1.2 if skid else 0.0)
+	var night := clampf(0.35 + daylight.sun_dir.dot(up) * 3.0, 0.35, 1.0)
+	_dust.color = (Color(0.93, 0.99, 1.0) if runner.on_water else Color(0.96, 0.92, 0.80)) * night
+	_splash.color = Color(0.93, 0.99, 1.0) * night
+
+	var grass := planet.grass_material
+	grass.set_shader_parameter("pusher", p)
+	grass.set_shader_parameter("up_dir", up)
+	grass.set_shader_parameter("push", clampf(s / 60.0, 0.0, 1.2))
+
+	_flash_time += delta
+	_flash.visible = _flash_time < 0.6
+	if _flash.visible:
+		var t := _flash_time / 0.6
+		_flash.position = p + up * 0.8
+		_flash.basis = Basis.looking_at(runner.fwd, up) * Basis(Vector3.RIGHT, PI * 0.5) * Basis.from_scale(Vector3.ONE * (0.8 + t * 4.5))
+		(_flash.material_override as ShaderMaterial).set_shader_parameter("fade", 1.0 - t * t)
+		if not _sparks.emitting or t < 0.1:
+			_sparks.position = p + up * 0.8
+
+	_boom_time += delta
+	_cone.visible = _boom_time < 0.75
+	_ring.visible = _boom_time < 1.6
+	if _cone.visible:
+		var t := _boom_time / 0.75
+		_cone.position = p + up * 0.8 + runner.fwd * (1.5 - t * 3.0)
+		_cone.basis = Basis.looking_at(runner.fwd, up) * Basis(Vector3.RIGHT, -PI * 0.5) \
+			* Basis.from_scale(Vector3(0.5 + t * 1.2, 1.0, 0.5 + t * 1.2))
+		(_cone.material_override as ShaderMaterial).set_shader_parameter("fade", 1.0 - t * t)
+	if _ring.visible:
+		var t := _boom_time / 1.6
+		var size := 10.0 + 900.0 * t
+		_ring.scale = Vector3(size, 60.0, size)
+		(_ring.material_override as ShaderMaterial).set_shader_parameter("fade", 1.0 - t)

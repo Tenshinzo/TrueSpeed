@@ -1,0 +1,629 @@
+class_name Planet
+extends Node3D
+## Ein echter, runder Planet mit 200 km Umfang.
+##
+## Rechnen: Alle Positionen im Spiel sind lokal zu einem Ursprung (ox, oy, oz), der
+## mit der Figur mitwandert. Nur der Ursprung selbst liegt in genauen 64-Bit-Zahlen.
+## So bleibt alles auch 32 km vom Planetenmittelpunkt entfernt zitterfrei.
+##
+## Boden: height() ist eine reine Funktion, es gibt keine Physik-Kollisionen.
+## Anzeige: Würfelkugel aus Kacheln, die sich in der Nähe immer feiner teilen.
+
+signal shifted(offset: Vector3)
+
+const RADIUS := 200000.0 / TAU
+const FACE_EDGE := RADIUS * PI * 0.5
+const CELLS := 32
+const ROOT_DEPTH := 2
+const TREE_DEPTH := 7       ## Baumfelder: rund 390 m Kantenlänge
+const GRASS_DEPTH := 11     ## Grasfelder: rund 24 m Kantenlänge
+const SPLIT := 1.9
+const GRASS := 0
+const TREES := 1
+
+const BASE: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]
+const AXIS_U: Array[Vector3] = [Vector3.UP, Vector3.BACK, Vector3.BACK, Vector3.RIGHT, Vector3.RIGHT, Vector3.UP]
+const AXIS_V: Array[Vector3] = [Vector3.BACK, Vector3.UP, Vector3.RIGHT, Vector3.BACK, Vector3.UP, Vector3.RIGHT]
+
+
+class Tile:
+	var node: MeshInstance3D
+	var dir: Vector3
+	var center: PackedFloat64Array
+	var size: float
+	var used := 0.0
+	var shown := false
+
+
+class Field:
+	var node: Node3D
+	var center: PackedFloat64Array
+	var trees: PackedVector4Array
+
+
+var ox := 0.0
+var oy := RADIUS
+var oz := 0.0
+var grass_enabled := true
+
+var _continent := FastNoiseLite.new()
+var _mountain := FastNoiseLite.new()
+var _hill := FastNoiseLite.new()
+var _small := FastNoiseLite.new()
+var _biome := FastNoiseLite.new()
+
+var _tiles := {}
+var _fields: Array[Dictionary] = [{}, {}]
+var _pending := {}
+var _wanted: Array = []
+var _results: Array = []
+var _mutex := Mutex.new()
+var _indices := PackedInt32Array()
+var _clock := 0.0
+var _next_scan := 0.0
+var _show := {}
+var _p := Vector3.ZERO
+var _ahead := Vector3.ZERO
+var _max_depth := 9
+var _max_tasks := 4
+var ground_material: ShaderMaterial
+var grass_material: ShaderMaterial
+var _tree_meshes: Array[Mesh] = []
+var _tuft: Mesh
+
+
+func _init() -> void:
+	_setup_noise(_continent, 4, 1.0 / 42000.0)
+	_setup_noise(_mountain, 17, 1.0 / 11000.0)
+	_setup_noise(_hill, 23, 1.0 / 2600.0)
+	_setup_noise(_small, 37, 1.0 / 500.0)
+	_setup_noise(_biome, 71, 1.0 / 38000.0)
+	_indices = _make_indices()
+	_max_tasks = clampi(OS.get_processor_count() - 2, 2, 8)
+
+
+func _setup_noise(n: FastNoiseLite, s: int, f: float) -> void:
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.fractal_type = FastNoiseLite.FRACTAL_NONE
+	n.seed = s
+	n.frequency = f
+
+
+func _ready() -> void:
+	var noise := MeshKit.noise_texture()
+	ground_material = ShaderMaterial.new()
+	ground_material.shader = preload("res://shaders/ground.gdshader")
+	ground_material.set_shader_parameter("noise_tex", noise)
+	_tree_meshes = [MeshKit.pine(), MeshKit.round_tree(), MeshKit.rock()]
+	_tuft = MeshKit.tuft()
+	grass_material = _tuft.surface_get_material(0)
+
+
+func _exit_tree() -> void:
+	for id in _pending.values():
+		WorkerThreadPool.wait_for_task_completion(id)
+	_pending.clear()
+
+
+# --- Form des Planeten ------------------------------------------------------
+
+## Höhe über dem Meeresspiegel. q = Punkt auf der Kugel mit Radius RADIUS.
+func height(q: Vector3) -> float:
+	var c := _continent.get_noise_3dv(q) + 0.12
+	var land := smoothstep(-0.25, 0.25, c)
+	var m := maxf(0.0, _mountain.get_noise_3dv(q) - 0.1)
+	return c * 190.0 + m * m * 900.0 * land \
+		+ _hill.get_noise_3dv(q) * (30.0 + 45.0 * land) \
+		+ _small.get_noise_3dv(q) * (10.0 + 31.0 * land)
+
+
+func floor_height_at(q: Vector3) -> float:
+	return maxf(height(q), 0.0)
+
+
+## 0 = grüne Hügel, 0.5 = goldene Steppe, 1 = violette Heide
+func biome(q: Vector3) -> float:
+	return clampf(_biome.get_noise_3dv(q) * 0.95 + 0.5, 0.0, 1.0)
+
+
+static func face_dir(face: int, a: float, b: float) -> Vector3:
+	return (BASE[face] + AXIS_U[face] * tan(a * PI * 0.25) + AXIS_V[face] * tan(b * PI * 0.25)).normalized()
+
+
+# --- Lokale Koordinaten -----------------------------------------------------
+
+func up_at(p: Vector3) -> Vector3:
+	return Vector3(ox + p.x, oy + p.y, oz + p.z).normalized()
+
+
+func altitude(p: Vector3) -> float:
+	var x := ox + p.x
+	var y := oy + p.y
+	var z := oz + p.z
+	return sqrt(x * x + y * y + z * z) - RADIUS
+
+
+## Gleicher Ort, aber exakt in der angegebenen Höhe.
+func at_altitude(p: Vector3, alt: float) -> Vector3:
+	var x := ox + p.x
+	var y := oy + p.y
+	var z := oz + p.z
+	var k := (RADIUS + alt) / sqrt(x * x + y * y + z * z)
+	return Vector3(x * k - ox, y * k - oy, z * k - oz)
+
+
+func from_dir(d: Vector3, alt: float) -> Vector3:
+	var k := (RADIUS + alt) / sqrt(float(d.x) * d.x + float(d.y) * d.y + float(d.z) * d.z)
+	return Vector3(d.x * k - ox, d.y * k - oy, d.z * k - oz)
+
+
+func ground(p: Vector3) -> float:
+	return height(up_at(p) * RADIUS)
+
+
+## Lauffläche: Land oder Wasseroberfläche.
+func floor_alt(p: Vector3) -> float:
+	return maxf(ground(p), 0.0)
+
+
+func normal(p: Vector3) -> Vector3:
+	var up := up_at(p)
+	var a := up.cross(Vector3.RIGHT if absf(up.x) < 0.8 else Vector3.UP).normalized()
+	var b := up.cross(a)
+	var da := floor_alt(p + a) - floor_alt(p - a)
+	var db := floor_alt(p + b) - floor_alt(p - b)
+	return (up * 2.0 - a * da - b * db).normalized()
+
+
+func recenter(p: Vector3) -> void:
+	ox += p.x
+	oy += p.y
+	oz += p.z
+	for t: Tile in _tiles.values():
+		t.node.position = _local(t.center)
+	for layer in _fields:
+		for f: Field in layer.values():
+			f.node.position = _local(f.center)
+	shifted.emit(p)
+
+
+## Setzt den Ursprung direkt an einen Ort, für Start und Neustart.
+func jump_to(d: Vector3) -> void:
+	recenter(from_dir(d, 0.0))
+
+
+func _local(c: PackedFloat64Array) -> Vector3:
+	return Vector3(c[0] - ox, c[1] - oy, c[2] - oz)
+
+
+static func _center(face: int, a: float, b: float) -> PackedFloat64Array:
+	var u := tan(a * PI * 0.25)
+	var v := tan(b * PI * 0.25)
+	var k := RADIUS / sqrt(1.0 + u * u + v * v)
+	var n := BASE[face]
+	var e := AXIS_U[face]
+	var f := AXIS_V[face]
+	return PackedFloat64Array([(n.x + e.x * u + f.x * v) * k, (n.y + e.y * u + f.y * v) * k, (n.z + e.z * u + f.z * v) * k])
+
+
+# --- Nachladen --------------------------------------------------------------
+
+static func _key(kind: int, face: int, depth: int, i: int, j: int) -> int:
+	return kind | face << 2 | depth << 5 | i << 9 | j << 24
+
+
+func update_around(p: Vector3, velocity: Vector3, delta: float) -> void:
+	_clock += delta
+	_p = p
+	_ahead = p + velocity * 0.7
+	_collect(8)
+	if _clock >= _next_scan:
+		_next_scan = _clock + 0.07
+		_scan(velocity.length())
+	_start_tasks()
+
+
+func load_all(p: Vector3) -> void:
+	_p = p
+	_ahead = p
+	while true:
+		_scan(0.0)
+		if _wanted.is_empty() and _pending.is_empty():
+			return
+		_start_tasks()
+		OS.delay_msec(1)
+		_collect(1000)
+
+
+func stats() -> Dictionary:
+	return {tiles = _tiles.size(), shown = _show.size(), grass = _fields[GRASS].size(),
+		trees = _fields[TREES].size(), wanted = _wanted.size(), pending = _pending.size()}
+
+
+## Wie grob ist der Boden direkt unter der Figur? (für den Dauertest)
+func depth_below(p: Vector3) -> int:
+	var c := _cell_of(up_at(p), 9)
+	for d in range(9, ROOT_DEPTH - 1, -1):
+		var s := 9 - d
+		if _show.has(_key(2, c.x, d, c.y >> s, c.z >> s)):
+			return d
+	return -1
+
+
+func _scan(speed: float) -> void:
+	_wanted.clear()
+	_show.clear()
+	# Bei hohem Tempo reicht gröberer Boden, dafür kommt er rechtzeitig.
+	_max_depth = 9 if speed < 170.0 else (8 if speed < 520.0 else 7)
+	var up := up_at(_p)
+	var alt := maxf(altitude(_p), 0.0) + 20.0
+	var reach := acos(RADIUS / (RADIUS + alt)) + acos(RADIUS / (RADIUS + 600.0))
+	var n := 1 << ROOT_DEPTH
+	for face in 6:
+		for i in n:
+			for j in n:
+				var key := _key(2, face, ROOT_DEPTH, i, j)
+				if _tiles.has(key):
+					_visit(face, ROOT_DEPTH, i, j)
+				else:
+					_want(key, face, ROOT_DEPTH, i, j, 0.0)
+	for key: int in _tiles.keys():
+		var t: Tile = _tiles[key]
+		var on := _show.has(key) and up.angle_to(t.dir) < reach + t.size / RADIUS
+		if on != t.shown:
+			t.shown = on
+			t.node.visible = on
+		if t.used < _clock - 5.0 and t.size < FACE_EDGE / (1 << ROOT_DEPTH) * 0.9:
+			t.node.queue_free()
+			_tiles.erase(key)
+	_scan_field(TREES, TREE_DEPTH, 4 if speed < 500.0 else 5, alt < 2500.0, up)
+	_scan_field(GRASS, GRASS_DEPTH, 5, grass_enabled and speed < 190.0 and alt < 120.0, up)
+	_wanted.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+
+
+func _visit(face: int, depth: int, i: int, j: int) -> void:
+	var key := _key(2, face, depth, i, j)
+	var t: Tile = _tiles[key]
+	t.used = _clock
+	var c := t.node.position
+	var d := minf(c.distance_to(_p), c.distance_to(_ahead))
+	if depth < _max_depth and d < t.size * SPLIT:
+		var ready := true
+		for k in 4:
+			var ci := i * 2 + (k & 1)
+			var cj := j * 2 + (k >> 1)
+			var ck := _key(2, face, depth + 1, ci, cj)
+			if not _tiles.has(ck):
+				ready = false
+				_want(ck, face, depth + 1, ci, cj, d / t.size)
+			else:
+				_tiles[ck].used = _clock
+		if ready:
+			for k in 4:
+				_visit(face, depth + 1, i * 2 + (k & 1), j * 2 + (k >> 1))
+			return
+	_show[key] = true
+
+
+func _want(key: int, face: int, depth: int, i: int, j: int, prio: float) -> void:
+	if not _pending.has(key):
+		_wanted.append([prio, key, face, depth, i, j])
+
+
+## Zelle (Seite, i, j), in der eine Richtung liegt.
+static func _cell_of(d: Vector3, depth: int) -> Vector3i:
+	var face := 0
+	var best := -1.0
+	for f in 6:
+		var k := d.dot(BASE[f])
+		if k > best:
+			best = k
+			face = f
+	var n := 1 << depth
+	var a := atan(d.dot(AXIS_U[face]) / best) * 4.0 / PI
+	var b := atan(d.dot(AXIS_V[face]) / best) * 4.0 / PI
+	return Vector3i(face, clampi(floori((a + 1.0) * 0.5 * n), 0, n - 1), clampi(floori((b + 1.0) * 0.5 * n), 0, n - 1))
+
+
+func _scan_field(kind: int, depth: int, radius: int, on: bool, up: Vector3) -> void:
+	var layer := _fields[kind]
+	var size := FACE_EDGE / (1 << depth)
+	for key: int in layer.keys():
+		if not on or layer[key].node.position.distance_to(_p) > (radius + 2.5) * size:
+			layer[key].node.queue_free()
+			layer.erase(key)
+	if not on:
+		return
+	var c := _cell_of(up, depth)
+	var n := 1 << depth
+	for x in range(-radius, radius + 1):
+		for y in range(-radius, radius + 1):
+			var r := Vector2(x, y).length()
+			if r > radius + 0.5:
+				continue
+			var cell := Vector3i(c.x, c.y + x, c.z + y)
+			if cell.y < 0 or cell.z < 0 or cell.y >= n or cell.z >= n:
+				# Über die Würfelkante hinaus: passende Zelle der Nachbarseite suchen.
+				cell = _cell_of(face_dir(c.x, (cell.y + 0.5) * 2.0 / n - 1.0, (cell.z + 0.5) * 2.0 / n - 1.0), depth)
+			var key := _key(kind, cell.x, depth, cell.y, cell.z)
+			if not layer.has(key):
+				_want(key, cell.x, depth, cell.y, cell.z, 0.3 + r * 0.4)
+
+
+func _start_tasks() -> void:
+	while _pending.size() < _max_tasks and not _wanted.is_empty():
+		var w: Array = _wanted.pop_back()
+		var key: int = w[1]
+		if _pending.has(key) or _has(key):
+			continue
+		match key & 3:
+			2: _pending[key] = WorkerThreadPool.add_task(_build_tile.bind(key, w[2], w[3], w[4], w[5]))
+			TREES: _pending[key] = WorkerThreadPool.add_task(_build_trees.bind(key, w[2], w[4], w[5]))
+			GRASS: _pending[key] = WorkerThreadPool.add_task(_build_grass.bind(key, w[2], w[4], w[5]))
+
+
+func _has(key: int) -> bool:
+	return _tiles.has(key) if key & 3 == 2 else _fields[key & 3].has(key)
+
+
+func _collect(limit: int) -> void:
+	for i in limit:
+		_mutex.lock()
+		var r: Variant = _results.pop_front()
+		_mutex.unlock()
+		if r == null:
+			return
+		WorkerThreadPool.wait_for_task_completion(_pending[r.key])
+		_pending.erase(r.key)
+		if r.key & 3 == 2:
+			_add_tile(r)
+		else:
+			_add_field(r)
+
+
+func _push(r: Dictionary) -> void:
+	_mutex.lock()
+	_results.append(r)
+	_mutex.unlock()
+
+
+# --- Kacheln bauen (Thread) -------------------------------------------------
+
+func _build_tile(key: int, face: int, depth: int, i: int, j: int) -> void:
+	var n := 1 << depth
+	var step := 2.0 / (n * CELLS)
+	var a0 := i * 2.0 / n - 1.0
+	var b0 := j * 2.0 / n - 1.0
+	var center := _center(face, a0 + 1.0 / n, b0 + 1.0 / n)
+	var cv := Vector3(center[0], center[1], center[2])
+	var w := CELLS + 3
+	var pts := PackedVector3Array()
+	var hs := PackedFloat32Array()
+	pts.resize(w * w)
+	hs.resize(w * w)
+	var base := BASE[face]
+	var au := AXIS_U[face]
+	var av := AXIS_V[face]
+	var row := PackedVector3Array()
+	for x in w:
+		row.append(base + au * tan((a0 + (x - 1) * step) * PI * 0.25))
+	var k := 0
+	var lo := INF
+	var hi := -INF
+	for y in w:
+		var col := av * tan((b0 + (y - 1) * step) * PI * 0.25)
+		for x in w:
+			var q := (row[x] + col).normalized() * RADIUS
+			var h := height(q)
+			hs[k] = h
+			pts[k] = (q - cv) + q * (maxf(h, 0.0) / RADIUS)
+			lo = minf(lo, h)
+			hi = maxf(hi, h)
+			k += 1
+	var m := CELLS + 1
+	var count := m * m
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var cols := PackedColorArray()
+	var total := count + 4 * m
+	verts.resize(total)
+	norms.resize(total)
+	uvs.resize(total)
+	uv2.resize(total)
+	cols.resize(total)
+	# Texturkoordinaten zählen in Feldern der Stufe 8 und passen über alle Stufen zusammen.
+	var per := 256.0 / (n * CELLS)
+	var u0 := fposmod(i * 256.0 / n, 1.0)
+	var v0 := fposmod(j * 256.0 / n, 1.0)
+	var bio := PackedFloat32Array()
+	for c in 4:
+		bio.append(biome((row[1 + (c & 1) * CELLS] + av * tan((b0 + (c >> 1) * CELLS * step) * PI * 0.25)).normalized() * RADIUS))
+	for y in m:
+		for x in m:
+			var g := (y + 1) * w + x + 1
+			var v := y * m + x
+			var p := pts[g]
+			verts[v] = p
+			var nrm := (pts[g + 1] - pts[g - 1]).cross(pts[g + w] - pts[g - w]).normalized()
+			norms[v] = nrm
+			uvs[v] = Vector2(u0 + x * per, v0 + y * per)
+			var up := (p + cv) / RADIUS
+			uv2[v] = Vector2(hs[g], 1.0 - nrm.dot(up.normalized()))
+			var fx := float(x) / CELLS
+			cols[v] = Color(lerpf(lerpf(bio[0], bio[1], fx), lerpf(bio[2], bio[3], fx), float(y) / CELLS), absf(up.y), 0.0)
+	var skirt := FACE_EDGE / (n * CELLS) * 0.45 + 1.0
+	for e in 4:
+		for x in m:
+			var src := _edge(e, x)
+			var dst := count + e * m + x
+			verts[dst] = verts[src] - (verts[src] + cv).normalized() * skirt
+			norms[dst] = norms[src]
+			uvs[dst] = uvs[src]
+			uv2[dst] = uv2[src]
+			cols[dst] = cols[src]
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = _indices
+	_push({key = key, center = center, size = FACE_EDGE / n, arrays = arrays})
+
+
+static func _edge(e: int, i: int) -> int:
+	match e:
+		0: return i
+		1: return CELLS * (CELLS + 1) + i
+		2: return i * (CELLS + 1)
+	return i * (CELLS + 1) + CELLS
+
+
+static func _make_indices() -> PackedInt32Array:
+	var idx := PackedInt32Array()
+	var m := CELLS + 1
+	for y in CELLS:
+		for x in CELLS:
+			var a := y * m + x
+			var b := a + m
+			idx.append_array([a, b, a + 1, a + 1, b, b + 1])
+	for e in 4:
+		for x in CELLS:
+			var a := _edge(e, x)
+			var b := _edge(e, x + 1)
+			var c := m * m + e * m + x
+			idx.append_array([a, b, c, b, c + 1, c, a, c, b, b, c, c + 1])
+	return idx
+
+
+func _build_trees(key: int, face: int, i: int, j: int) -> void:
+	var n := 1 << TREE_DEPTH
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
+	var a0 := i * 2.0 / n - 1.0
+	var b0 := j * 2.0 / n - 1.0
+	var center := _center(face, a0 + 1.0 / n, b0 + 1.0 / n)
+	var cv := Vector3(center[0], center[1], center[2])
+	var bufs: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
+	var trees := PackedVector4Array()
+	var density := clampf(_hill.get_noise_3dv(cv * 1.7) * 0.9 + 0.12, 0.03, 0.75)
+	var bio := biome(cv)
+	for t in 170:
+		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
+		var roll := rng.randf()
+		var s := rng.randf_range(0.8, 1.7)
+		var yaw := rng.randf() * TAU
+		if roll > 0.05 + density:
+			continue
+		var h := height(q)
+		var kind := 2 if roll < 0.05 else (0 if bio < 0.42 or h > 190.0 else 1)
+		if h < 3.0 or h > 330.0:
+			continue
+		var tint := rng.randf_range(0.85, 1.12)
+		var c := Color(tint, tint, tint)
+		if kind == 1 and bio > 0.66:
+			c = Color(tint * 0.8, tint * 0.6, tint * 1.7)
+		var p := (q - cv) + q * (h / RADIUS)
+		_append_instance(bufs[kind], p - q / RADIUS * 0.2, q / RADIUS, yaw, s, c)
+		trees.append(Vector4(p.x, p.y, p.z, 1.6 * s if kind == 2 else 0.6 * s))
+	_push({key = key, center = center, bufs = bufs, trees = trees})
+
+
+func _build_grass(key: int, face: int, i: int, j: int) -> void:
+	var n := 1 << GRASS_DEPTH
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
+	var a0 := i * 2.0 / n - 1.0
+	var b0 := j * 2.0 / n - 1.0
+	var center := _center(face, a0 + 1.0 / n, b0 + 1.0 / n)
+	var cv := Vector3(center[0], center[1], center[2])
+	var buf := PackedFloat32Array()
+	var col := grass_color(biome(cv))
+	for t in 270:
+		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
+		var h := height(q)
+		if h < 2.5 or h > 400.0:
+			continue
+		var c := col.lerp(col.lightened(0.35), rng.randf())
+		var s := rng.randf_range(0.6, 1.25)
+		if rng.randf() < 0.06:
+			c = [Color(1.0, 0.86, 0.4), Color(1.0, 0.6, 0.55), Color(0.95, 0.93, 1.0)][rng.randi() % 3]
+			s *= 0.8
+		_append_instance(buf, (q - cv) + q * ((h - 0.05) / RADIUS), q / RADIUS, rng.randf() * TAU, s, c)
+	_push({key = key, center = center, bufs = [buf], trees = PackedVector4Array()})
+
+
+static func grass_color(b: float) -> Color:
+	var green := Color(0.55, 0.78, 0.38)
+	var gold := Color(0.93, 0.79, 0.44)
+	var heath := Color(0.74, 0.57, 0.80)
+	return green.lerp(gold, smoothstep(0.35, 0.55, b)).lerp(heath, smoothstep(0.6, 0.78, b))
+
+
+static func _append_instance(buf: PackedFloat32Array, p: Vector3, up: Vector3, yaw: float, s: float, c: Color) -> void:
+	var b := (Basis(Quaternion(Vector3.UP, up)) if up.y > -0.9999 else Basis(Vector3.RIGHT, PI)) \
+		* Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3.ONE * s)
+	buf.append_array([b.x.x, b.y.x, b.z.x, p.x, b.x.y, b.y.y, b.z.y, p.y, b.x.z, b.y.z, b.z.z, p.z, c.r, c.g, c.b, 1.0])
+
+
+# --- Einhängen (Hauptthread) ------------------------------------------------
+
+func _add_tile(r: Dictionary) -> void:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, r.arrays)
+	mesh.surface_set_material(0, ground_material)
+	var t := Tile.new()
+	t.node = MeshInstance3D.new()
+	t.node.mesh = mesh
+	t.size = r.size
+	t.center = r.center
+	t.dir = Vector3(r.center[0], r.center[1], r.center[2]).normalized()
+	t.used = _clock
+	t.node.visible = false
+	t.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if r.size < 250.0 \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	t.node.position = _local(t.center)
+	add_child(t.node)
+	_tiles[r.key] = t
+
+
+func _add_field(r: Dictionary) -> void:
+	var kind: int = r.key & 3
+	var f := Field.new()
+	f.node = Node3D.new()
+	f.center = r.center
+	f.trees = r.trees
+	f.node.position = _local(f.center)
+	for k in r.bufs.size():
+		if r.bufs[k].is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _tuft if kind == GRASS else _tree_meshes[k]
+		mm.instance_count = r.bufs[k].size() / 16
+		mm.buffer = r.bufs[k]
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		if kind == GRASS:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		f.node.add_child(mmi)
+	add_child(f.node)
+	_fields[kind][r.key] = f
+
+
+## Bäume und Felsen im Umkreis, lokal (w = Radius).
+func obstacles_near(p: Vector3, radius: float) -> PackedVector4Array:
+	var out := PackedVector4Array()
+	for f: Field in _fields[TREES].values():
+		var o := f.node.position
+		if o.distance_to(p) > 300.0 + radius:
+			continue
+		for t in f.trees:
+			var q := Vector3(t.x, t.y, t.z) + o
+			if q.distance_squared_to(p) < radius * radius:
+				out.append(Vector4(q.x, q.y, q.z, t.w))
+	return out

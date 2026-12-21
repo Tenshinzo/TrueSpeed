@@ -1,0 +1,242 @@
+class_name Sounds
+extends Node
+## Alle Geräusche werden beim Start berechnet, es gibt keine Audiodateien.
+## Jede Schleife wird auf dieselbe Lautheit gebracht, damit kein Gang heraussticht.
+
+const RATE := 22050
+const LOOP_RMS := 0.13          ## gemeinsame Lautheit aller Antriebe
+
+## Kleine Abstufung in Dezibel: Board, Bike, Düse, Gleiten
+const LOOP_DB: Array[float] = [-1.0, 0.0, 0.0, -0.5]
+
+var _loops: Array[AudioStreamPlayer] = []
+var _mix: Array[float] = [0.0, 0.0, 0.0, 0.0]
+var _wind := AudioStreamPlayer.new()
+var _rail := AudioStreamPlayer.new()
+var _step := AudioStreamPlayer.new()
+var _land := AudioStreamPlayer.new()
+var _whoosh := AudioStreamPlayer.new()
+var _click := AudioStreamPlayer.new()
+var _boom := AudioStreamPlayer.new()
+var _splash := AudioStreamPlayer.new()
+var _rail_mix := 0.0
+var _duck := 0.0
+var _skid := AudioStreamPlayer.new()
+var _skid_mix := 0.0
+var _skid_goal := 0.0
+
+
+func _ready() -> void:
+	seed(7)
+	for g in 4:
+		var p := _player(_wav(engine_loop(g), true), -80.0)
+		_loops.append(p)
+	_setup(_wind, _wav(_level(_seamless(_noise(3.4, 0.10), 0.4), LOOP_RMS), true), -80.0)
+	_setup(_rail, _wav(_level(_tones(2.0, [[220.0, 0.5], [330.0, 0.35], [441.0, 0.2], [55.0, 0.6]], 3.0), LOOP_RMS), true), -80.0)
+	_setup(_skid, _wav(_level(_seamless(_noise(2.4, 0.45, 0.15), 0.4), LOOP_RMS), true), -80.0)
+	_setup(_step, _wav(_level(_shape(_noise(0.09, 0.25), 38.0), 0.10)), -9.0)
+	_setup(_land, _wav(_level(_shape(_noise(0.5, 0.07), 9.0), 0.13)), -4.0)
+	_setup(_whoosh, _wav(_level(_swell(_noise(0.9, 0.3)), 0.13)), -5.0)
+	_setup(_click, _wav(_level(_clunk(), 0.12)), -3.0)
+	_setup(_boom, _wav(_level(_shape(_noise(1.8, 0.035), 3.2), 0.17)), 0.0)
+	_setup(_splash, _wav(_level(_shape(_noise(0.9, 0.35), 5.0), 0.13)), -2.0)
+	_step.max_polyphony = 3
+	for p: AudioStreamPlayer in _loops + [_wind, _rail, _skid]:
+		p.play()
+	# Sicherheitsnetz: Überlagerungen werden nie lauter als dieser Deckel.
+	if AudioServer.get_bus_effect_count(0) == 0:
+		var limit := AudioEffectHardLimiter.new()
+		limit.ceiling_db = -3.0
+		AudioServer.add_bus_effect(0, limit)
+
+
+## value 0 bis 1
+static func set_volume(value: float) -> void:
+	AudioServer.set_bus_mute(0, value < 0.005)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(value * value, 0.0001)))
+
+
+func update(r: Runner, delta: float) -> void:
+	_duck = maxf(0.0, _duck - delta * 1.2)
+	# Zu Fuß bleibt es still, man hört nur Schritte. Im Flug mischt sich mit dem Tempo die Düse dazu.
+	var jet := smoothstep(300.0, 620.0, r.speed)
+	var goals: Array[float] = [0.0, 0.0, 0.0, 0.0]
+	if not r.swimming:
+		match r.gear:
+			Runner.BOARD: goals[0] = 1.0
+			Runner.BIKE: goals[1] = 1.0
+			Runner.FLIGHT:
+				goals[2] = 0.35 + 0.65 * jet
+				goals[3] = 1.0 - 0.6 * jet
+	var rev := clampf(r.speed / float(Runner.GEARS[r.gear].top), 0.0, 1.2)
+	for g in 4:
+		_mix[g] = move_toward(_mix[g], goals[g], delta * 2.6)
+		_loops[g].volume_db = linear_to_db(maxf(sin(_mix[g] * PI * 0.5) * (0.55 + 0.45 * minf(rev, 1.0)), 0.0001)) + LOOP_DB[g] - _duck * 6.0
+		if goals[g] > 0.0:
+			_loops[g].pitch_scale = lerpf(_loops[g].pitch_scale, lerpf(0.7, 1.3, rev), 1.0 - exp(-6.0 * delta))
+	_rail_mix = move_toward(_rail_mix, 1.0 if r.on_rail else 0.0, delta * 2.0)
+	_rail.volume_db = linear_to_db(maxf(_rail_mix, 0.0001)) - 5.0
+	_skid_mix = move_toward(_skid_mix, _skid_goal, delta * 6.0)
+	_skid.volume_db = linear_to_db(maxf(_skid_mix, 0.0001)) - 7.0
+	# Fahrtwind steigt nur wenig an, sonst addiert er sich zum Antrieb.
+	var k := pow(clampf(r.speed / 700.0, 0.0, 1.0), 0.5)
+	_wind.volume_db = lerpf(_wind.volume_db, linear_to_db(0.0005 + k * 0.42) - _duck * 6.0, 1.0 - exp(-5.0 * delta))
+	_wind.pitch_scale = lerpf(0.7, 1.9, k)
+
+
+func step() -> void:
+	_step.pitch_scale = randf_range(0.85, 1.15)
+	_step.play()
+
+
+func land(impact: float, perfect: bool) -> void:
+	_land.volume_db = lerpf(-14.0, -4.0, clampf(impact / 40.0, 0.0, 1.0))
+	_land.play()
+	if perfect:
+		whoosh(1.25)
+
+
+func whoosh(pitch: float) -> void:
+	_whoosh.pitch_scale = pitch
+	_whoosh.play()
+
+
+func shift(to: int, perfect: bool) -> void:
+	_click.pitch_scale = 0.8 + to * 0.12
+	_click.play()
+	whoosh(1.5 if perfect else 0.95)
+
+
+func boom() -> void:
+	_duck = 1.0
+	_boom.play()
+
+
+func skid(on: bool) -> void:
+	_skid_goal = 1.0 if on else 0.0
+
+
+func splash() -> void:
+	_splash.play()
+
+
+# --- Klang berechnen ---------------------------------------------------------
+
+## 0 Board-Summen, 1 Motor, 2 Düse, 3 Gleitflug
+static func engine_loop(g: int) -> PackedFloat32Array:
+	match g:
+		0:
+			return _level(_tones(2.0, [[98.0, 1.0], [147.0, 0.5], [196.0, 0.35], [294.0, 0.12]], 2.0), LOOP_RMS)
+		1:
+			var motor := _tones(2.0, [[64.0, 1.0], [96.0, 0.7], [128.0, 0.8], [192.0, 0.5], [256.0, 0.4], [384.0, 0.22], [512.0, 0.12]], 16.0)
+			for i in motor.size():
+				motor[i] = tanh(motor[i] * 1.3)
+			return _level(_blend(motor, _seamless(_noise(2.4, 0.2), 0.4), 0.2), LOOP_RMS)
+		2:
+			return _level(_blend(_seamless(_noise(3.4, 0.14), 0.4),
+				_tones(3.0, [[70.0, 1.0], [140.0, 0.6], [880.0, 0.10], [1174.0, 0.06]], 9.0), 0.4), LOOP_RMS)
+	return _level(_blend(_seamless(_noise(3.4, 0.2), 0.4),
+		_tones(3.0, [[110.0, 1.0], [165.0, 0.7], [660.0, 0.12]], 1.0), 0.45), LOOP_RMS)
+
+
+## Tiefpassgefiltertes Rauschen, mit high > 0 zusätzlich ohne Bässe
+static func _noise(length: float, cutoff: float, high := 0.004) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(length * RATE))
+	var a := 0.0
+	var b := 0.0
+	var base := 0.0
+	for i in out.size():
+		a += (randf_range(-1.0, 1.0) - a) * cutoff
+		b += (a - b) * cutoff
+		base += (b - base) * high
+		out[i] = b - base
+	return out
+
+
+## Töne mit ganzer Schwingungszahl pro Schleife, dadurch ohne Knacken
+static func _tones(length: float, parts: Array, wobble: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(length * RATE))
+	for p: Array in parts:
+		var turns := roundf(p[0] * length)
+		for i in out.size():
+			var x := float(i) / out.size()
+			out[i] += sin(TAU * turns * x) * p[1] * (1.0 + 0.18 * sin(TAU * roundf(wobble * length) * x))
+	return out
+
+
+## Blendet das Ende in den Anfang über, die Schleife wird um fade kürzer
+static func _seamless(raw: PackedFloat32Array, fade_s: float) -> PackedFloat32Array:
+	var fade := int(fade_s * RATE)
+	var n := raw.size() - fade
+	for i in fade:
+		var k := float(i) / fade
+		raw[i] = raw[i] * sqrt(k) + raw[n + i] * sqrt(1.0 - k)
+	raw.resize(n)
+	return raw
+
+
+static func _blend(a: PackedFloat32Array, b: PackedFloat32Array, amount: float) -> PackedFloat32Array:
+	var x := _level(a, 0.2)
+	var y := _level(b, 0.2)
+	for i in x.size():
+		x[i] = x[i] * (1.0 - amount) + y[i % y.size()] * amount
+	return x
+
+
+static func _shape(raw: PackedFloat32Array, decay: float) -> PackedFloat32Array:
+	for i in raw.size():
+		raw[i] *= exp(-float(i) / RATE * decay)
+	return raw
+
+
+static func _swell(raw: PackedFloat32Array) -> PackedFloat32Array:
+	for i in raw.size():
+		raw[i] *= pow(sin(PI * i / raw.size()), 2.0)
+	return raw
+
+
+static func _clunk() -> PackedFloat32Array:
+	var out := _noise(0.22, 0.5)
+	for i in out.size():
+		var t := float(i) / RATE
+		out[i] = out[i] * exp(-t * 60.0) * 0.8 + sin(TAU * (170.0 - t * 300.0) * t) * exp(-t * 24.0) * 0.6
+	return out
+
+
+static func _level(raw: PackedFloat32Array, rms: float) -> PackedFloat32Array:
+	var sum := 0.0
+	for v in raw:
+		sum += v * v
+	var k := rms / maxf(sqrt(sum / raw.size()), 0.00001)
+	for i in raw.size():
+		raw[i] = clampf(raw[i] * k, -0.95, 0.95)
+	return raw
+
+
+static func _wav(raw: PackedFloat32Array, loop := false) -> AudioStreamWAV:
+	var data := PackedByteArray()
+	data.resize(raw.size() * 2)
+	for i in raw.size():
+		data.encode_s16(i * 2, int(raw[i] * 32000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	w.data = data
+	if loop:
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_end = raw.size()
+	return w
+
+
+func _player(stream: AudioStream, db: float) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	_setup(p, stream, db)
+	return p
+
+
+func _setup(p: AudioStreamPlayer, stream: AudioStream, db: float) -> void:
+	p.stream = stream
+	p.volume_db = db
+	add_child(p)

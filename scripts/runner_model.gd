@@ -1,0 +1,302 @@
+class_name RunnerModel
+extends Node3D
+## Stilisierte Figur aus einfachen Formen, komplett per Code animiert.
+
+signal footstep
+
+const SUIT := Color(0.10, 0.34, 0.42)
+const LIGHT := Color(0.96, 0.93, 0.86)
+const ACCENT := Color(1.0, 0.42, 0.22)
+
+var _phase := 0.0
+var _hips: Node3D
+var _chest: Node3D
+var _head: Node3D
+var _legs: Array[Node3D] = []
+var _knees: Array[Node3D] = []
+var _arms: Array[Node3D] = []
+var _elbows: Array[Node3D] = []
+var _air := 0.0
+var _dive := 0.0
+var _up := Vector3.UP
+var _pitch := 0.0
+var _roll := 0.0
+
+
+func _ready() -> void:
+	add_child(craft)
+	_hips = _joint(self, Vector3(0, 0.95, 0))
+	_capsule(_hips, Vector3(0, 0.02, 0), 0.15, 0.34, SUIT)
+	_chest = _joint(_hips, Vector3(0, 0.12, 0))
+	_capsule(_chest, Vector3(0, 0.24, 0), 0.19, 0.58, SUIT)
+	_capsule(_chest, Vector3(0, 0.3, -0.05), 0.165, 0.4, LIGHT)
+	_head = _joint(_chest, Vector3(0, 0.58, 0))
+	_ball(_head, Vector3(0, 0.17, 0), Vector3(0.36, 0.38, 0.37), LIGHT)
+	_ball(_head, Vector3(0, 0.18, -0.08), Vector3(0.31, 0.17, 0.26), Color(0.08, 0.1, 0.16))
+	# Nach hinten gezogene Helmfinnen für eine schnelle Silhouette.
+	for i in 3:
+		var fin := _capsule(_head, Vector3((i - 1) * 0.1, 0.27 - absf(i - 1) * 0.05, 0.2), 0.045, 0.36, ACCENT)
+		fin.rotation = Vector3(PI * 0.5 - 0.35, 0, 0)
+	_ball(_chest, Vector3(0, 0.5, 0), Vector3(0.34, 0.16, 0.34), ACCENT)
+	for side: float in [-1.0, 1.0]:
+		var leg := _joint(_hips, Vector3(side * 0.11, -0.05, 0))
+		_capsule(leg, Vector3(0, -0.2, 0), 0.085, 0.48, SUIT)
+		var knee := _joint(leg, Vector3(0, -0.42, 0))
+		_capsule(knee, Vector3(0, -0.19, 0), 0.07, 0.44, SUIT)
+		_ball(knee, Vector3(0, -0.41, -0.07), Vector3(0.17, 0.14, 0.36), ACCENT)
+		_legs.append(leg)
+		_knees.append(knee)
+		var arm := _joint(_chest, Vector3(side * 0.23, 0.44, 0))
+		_capsule(arm, Vector3(0, -0.14, 0), 0.06, 0.36, SUIT)
+		var elbow := _joint(arm, Vector3(0, -0.29, 0))
+		_capsule(elbow, Vector3(0, -0.13, 0), 0.052, 0.32, LIGHT)
+		_ball(elbow, Vector3(0, -0.29, 0), Vector3(0.13, 0.14, 0.13), ACCENT)
+		_arms.append(arm)
+		_elbows.append(elbow)
+
+
+## Reihenfolge der Posenwerte: Hüfthöhe, Hüfte vor/zurück, Hüfte kippen, Hüfte drehen,
+## Brust kippen, Kopf kippen, Kopf drehen, dann links/rechts: Bein vor, Bein seitlich,
+## Knie, Arm vor, Arm seitlich, Ellbogen
+const BOARD_POSE: Array[float] = [1.20, 0.0, 0.0, -1.15, -0.2, 0.1, 1.05,
+	0.35, 0.35, -0.42, -0.42, -0.6, -0.6, 0.15, 0.25, -0.85, 0.75, 0.35, 0.35]
+const BOARD_FAST: Array[float] = [1.04, 0.1, -0.4, -0.85, -0.45, 0.5, 0.75,
+	1.15, 0.95, -0.4, -0.4, -1.35, -1.2, 0.9, -0.5, -0.5, 0.55, 0.3, 0.2]
+const PRONE_POSE: Array[float] = [0.98, 0.42, -1.12, 0.0, -0.32, 1.25, 0.0,
+	0.35, 0.35, -0.16, -0.16, -0.75, -0.75, 1.95, 1.95, -0.28, 0.28, 0.35, 0.35]
+const SWIM_POSE: Array[float] = [0.95, 0.0, -0.25, 0.0, -0.1, 0.3, 0.0,
+	0.2, -0.2, -0.1, 0.1, -0.4, -0.4, 0.9, 0.9, -0.9, 0.9, 0.3, 0.3]
+## Bremsen zu Fuß: Fersen in den Boden, Oberkörper zurück
+const RUN_BRAKE: Array[float] = [0.80, 0.22, 0.42, 0.0, 0.12, -0.45, 0.0,
+	0.75, 0.45, -0.12, 0.12, -0.15, -0.35, 0.2, 0.9, -0.45, 1.1, 0.6, 0.5]
+## Bremsen auf dem Board: quer, tief in den Knien, eine Hand am Schnee
+const BOARD_BRAKE: Array[float] = [0.94, 0.0, -0.1, -1.3, -0.35, 0.35, 0.2,
+	1.25, 1.25, -0.5, 0.5, -1.55, -1.55, 0.3, 0.1, -1.35, 1.2, 0.15, 0.15]
+## Slide mit dem Bike: aufgerichtet, Blick in Fahrtrichtung, ein Bein draußen
+const BIKE_BRAKE: Array[float] = [1.0, 0.38, -0.62, 0.0, -0.25, 0.75, 0.0,
+	0.75, 0.75, -0.3, 0.3, -1.1, -1.1, 1.5, 1.5, -0.3, 0.3, 0.3, 0.3]
+## Bremsen im Flug: Oberkörper im Wind
+const FLIGHT_BRAKE: Array[float] = [1.02, 0.45, -0.7, 0.0, 0.1, 0.65, 0.0,
+	0.7, 0.7, -0.2, 0.2, -1.1, -1.1, 1.35, 1.35, -0.3, 0.3, 0.1, 0.1]
+
+var craft := Craft.new()
+var _pose: Array[float] = []
+var _ride := 0.0
+var _brake := 0.0
+var _side := 1.0
+var _spin := 0.0
+var _spin_dir := 1.0
+var _frame := Basis.IDENTITY
+
+
+## Startet die Verwandlung beim Hochschalten.
+func transform_to(gear: int) -> void:
+	if gear >= Runner.BIKE:
+		_spin = 1.0
+		_spin_dir = -_spin_dir
+
+
+func animate(r: Runner, delta: float) -> void:
+	var s := r.speed
+	var on_foot := r.gear == Runner.RUN or r.swimming
+	_air = move_toward(_air, 1.0 if r.airborne and on_foot and not r.swimming and r.air_time > 0.08 else 0.0, delta * 6.0)
+	_dive = move_toward(_dive, 1.0 if r.dive_held and r.airborne else 0.0, delta * 7.0)
+	_ride = move_toward(_ride, 0.0 if on_foot else 1.0, delta * 3.5)
+
+	var slow := r.braking and s > (0.5 if on_foot else 4.0) and not r.on_track()
+	if slow and _brake <= 0.0:
+		_side = -1.0 if r.turn < 0.0 else 1.0
+	_brake = move_toward(_brake, 1.0 if slow else 0.0, delta * (6.0 if slow else 3.5))
+
+	craft.visible = not r.swimming
+	craft.board = move_toward(craft.board, 0.0 if on_foot else 1.0, delta * 2.6)
+	craft.bike = move_toward(craft.bike, 1.0 if r.gear >= Runner.BIKE else 0.0, delta * 1.25)
+	craft.wings = move_toward(craft.wings, 1.0 if r.gear == Runner.FLIGHT else 0.0, delta * 2.0)
+	var push := 0.0
+	if r.gear >= Runner.BIKE and not r.braking:
+		push = lerpf(0.3, 1.0, clampf(s / 800.0, 0.0, 1.0)) * (1.0 if r.move_input.y > 0.1 or r.on_rail else 0.35)
+	craft.thrust = lerpf(craft.thrust, push, 1.0 - exp(-6.0 * delta))
+	craft.retro = lerpf(craft.retro, _brake if r.gear == Runner.FLIGHT else 0.0, 1.0 - exp(-12.0 * delta))
+	craft.refresh(Time.get_ticks_msec() * 0.001)
+
+	# Ausrichtung: folgt Laufrichtung, Hang und Kurvenlage.
+	var want_up := r.surface_up
+	_up = _up.lerp(want_up, 1.0 - exp(-10.0 * delta)).normalized()
+	var f := (r.fwd - _up * r.fwd.dot(_up)).normalized()
+	var bank := 0.0 if on_foot else r.turn * (0.55 if r.gear == Runner.BOARD else 1.2)
+	var most := 0.6 if r.gear < Runner.BIKE else 1.1
+	if r.on_stunt:
+		bank = -r._lateral_speed * 0.035
+	elif r.on_pipe:
+		bank = -r._angle_speed * 0.4
+	_roll = lerpf(_roll, clampf(bank, -most, most) * (1.0 - _brake), 1.0 - exp(-9.0 * delta))
+	var want_pitch := 0.0
+	if not r.swimming and not on_foot:
+		want_pitch = clampf(atan2(r.climb, maxf(s, 12.0)), -1.2, 1.2)
+	_pitch = lerpf(_pitch, want_pitch, 1.0 - exp(-7.0 * delta))
+	var frame := Basis.looking_at(f, _up) * Basis(Vector3.RIGHT, _pitch)
+	if r.on_stunt:
+		frame = r.ride_frame
+	_frame = Basis(_frame.get_rotation_quaternion().slerp(frame.get_rotation_quaternion(), 1.0 - exp(-24.0 * delta)))
+
+	# Querstellen beim Bremsen: erst nach hinten lehnen, dann das Fahrzeug drehen
+	var e := smoothstep(0.0, 1.0, _brake)
+	var lean := 0.0
+	var yaw := 0.0
+	match r.gear:
+		Runner.BOARD:
+			lean = 0.42 * e
+			yaw = 0.35 * e
+		Runner.BIKE:
+			lean = 0.55 * e
+			yaw = 1.42 * e * _side
+		Runner.FLIGHT:
+			lean = 0.38 * e
+	if r.gear == Runner.BOARD:
+		# Der Fahrer steht schon seitlich, das Board dreht unter ihm quer.
+		yaw = 1.45 * e * _side
+	_spin = move_toward(_spin, 0.0, delta / 0.8)
+	var turn_over := smoothstep(0.0, 1.0, 1.0 - _spin) * TAU * _spin_dir if _spin > 0.0 else 0.0
+	basis = _frame * Basis(Vector3.RIGHT, lean) * Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, _roll + turn_over)
+	# Rolle um den Schwerpunkt statt um die Füße, mit kleinem Hüpfer
+	var heart := Vector3(0, 0.8, 0)
+	position = _frame * (heart - Basis(Vector3.BACK, turn_over) * heart + Vector3(0, sin(_spin * PI) * 0.9, 0))
+
+	var target := _run_pose(s, r, delta)
+	if on_foot and not r.swimming:
+		_blend(target, RUN_BRAKE, e)
+	if _ride > 0.0:
+		var ride := BOARD_POSE.duplicate()
+		_blend(ride, BOARD_FAST, smoothstep(45.0, 110.0, s))
+		_blend(ride, PRONE_POSE, smoothstep(0.3, 0.9, craft.bike))
+		if e > 0.0:
+			var stop := BOARD_BRAKE.duplicate()
+			if r.gear == Runner.BIKE:
+				stop = BIKE_BRAKE.duplicate()
+				stop[6] = -1.15 * _side
+				# Das Bein auf der Seite, zu der es rutscht, geht raus.
+				var leg := 8 if _side > 0.0 else 7
+				stop[leg] = 0.35
+				stop[leg + 2] = 0.95 * _side
+				stop[leg + 4] = -0.15
+			elif r.gear == Runner.FLIGHT:
+				stop = FLIGHT_BRAKE.duplicate()
+			_blend(ride, stop, e)
+		_blend(target, ride, _ride)
+		target[0] += sin(Time.get_ticks_msec() * 0.0022) * 0.02 * _ride
+	if r.swimming:
+		var t := Time.get_ticks_msec() * 0.004
+		target = SWIM_POSE.duplicate()
+		target[7] += sin(t) * 0.5
+		target[8] -= sin(t) * 0.5
+		target[13] += sin(t) * 0.4
+		target[14] += sin(t) * 0.4
+	if _pose.is_empty():
+		_pose = target
+	# Laufen folgt sofort, damit der Schritt nicht verwischt. Alles andere gleitet.
+	var k := 1.0 - exp(-lerpf(30.0, 9.0, 1.0 if r.swimming else _ride) * delta)
+	for i in target.size():
+		_pose[i] = lerpf(_pose[i], target[i], k)
+	_apply_pose()
+
+
+static func _blend(into: Array[float], other: Array[float], k: float) -> void:
+	for i in into.size():
+		into[i] = lerpf(into[i], other[i], k)
+
+
+func _run_pose(s: float, r: Runner, delta: float) -> Array[float]:
+	var fast := 0.0
+	var run := clampf(s / 3.0, 0.0, 1.0)
+	var before := floori(_phase / PI)
+	_phase += delta * TAU * lerpf(0.7, 1.5, clampf(s / 4.2, 0.0, 1.0)) * run
+	if r.gear == Runner.RUN and not r.airborne and not r.swimming and s > 1.0 and floori(_phase / PI) != before:
+		footstep.emit()
+	var ground := 1.0 - _air
+	var lean := lerpf(0.12, 0.75, fast) * run
+	var out: Array[float] = []
+	out.resize(19)
+	out[0] = 0.95 - 0.1 * fast * ground + absf(sin(_phase)) * 0.09 * run * ground
+	out[2] = -lean * 0.45 * ground - _air * 0.35
+	out[3] = sin(_phase) * 0.12 * run * ground
+	out[4] = -lean * 0.55 * ground - _air * 0.25
+	out[5] = lean * 0.75 * ground + _air * 0.5
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var p := _phase + (PI if i == 1 else 0.0)
+		var swing := sin(p) * lerpf(0.75, 1.15, fast) * run
+		var bend := maxf(0.0, cos(p)) * lerpf(1.1, 1.9, fast) * run + 0.12
+		out[7 + i] = lerpf(swing + lean * 0.45, 0.75 if i == 0 else -0.25, _air)
+		out[11 + i] = -lerpf(bend, 1.25 if i == 0 else 0.45, _air)
+		# Langsam pumpen die Arme, bei hohem Tempo liegen sie nach hinten an.
+		var arm_x := lerpf(-sin(p) * 0.9 * run, -1.25 + sin(p) * 0.08, fast)
+		out[13 + i] = lerpf(arm_x, -0.7, _air)
+		out[15 + i] = lerpf(side * lerpf(0.12, 0.3, fast), side * lerpf(1.25, 0.25, _dive), _air)
+		out[17 + i] = lerpf(lerpf(1.4 * run + 0.1, 0.15, fast), 0.2, _air)
+	# Linker Arm klemmt das Board an die Seite.
+	out[13] = -0.05 + sin(_phase) * 0.08 * run
+	out[15] = -0.42
+	out[17] = 0.75
+	return out
+
+
+func _apply_pose() -> void:
+	_hips.position = Vector3(0, _pose[0], _pose[1])
+	_hips.rotation = Vector3(_pose[2], _pose[3], 0)
+	_chest.rotation = Vector3(_pose[4], 0, 0)
+	_head.rotation = Vector3(_pose[5], _pose[6], 0)
+	for i in 2:
+		_legs[i].rotation = Vector3(_pose[7 + i], 0, _pose[9 + i])
+		_knees[i].rotation.x = _pose[11 + i]
+		_arms[i].rotation = Vector3(_pose[13 + i], 0, _pose[15 + i])
+		_elbows[i].rotation.x = _pose[17 + i]
+
+
+func shoulder(i: int) -> Vector3:
+	return _elbows[i].to_global(Vector3(0, -0.29, 0))
+
+
+## Ausgangspunkt der Lichtspuren: Hände, am Bike die Flügelspitzen oder Düsen
+func trail_point(i: int) -> Vector3:
+	if craft.bike < 0.5:
+		return shoulder(i)
+	var side := -1.0 if i == 0 else 1.0
+	return craft.to_global(Vector3(side * lerpf(0.3, 1.75, craft.wings), lerpf(0.45, 0.66, craft.wings), 1.1))
+
+
+func neck() -> Vector3:
+	return _chest.to_global(Vector3(0, 0.5, 0.16))
+
+
+func _joint(parent: Node3D, p: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = p
+	parent.add_child(n)
+	return n
+
+
+func _capsule(parent: Node3D, p: Vector3, radius: float, h: float, c: Color) -> MeshInstance3D:
+	var m := CapsuleMesh.new()
+	m.radius = radius
+	m.height = h
+	m.radial_segments = 16
+	m.rings = 4
+	return _part(parent, p, m, c)
+
+
+func _ball(parent: Node3D, p: Vector3, size: Vector3, c: Color) -> MeshInstance3D:
+	var m := SphereMesh.new()
+	m.radial_segments = 18
+	m.rings = 10
+	var n := _part(parent, p, m, c)
+	n.scale = size
+	return n
+
+
+func _part(parent: Node3D, p: Vector3, m: PrimitiveMesh, c: Color) -> MeshInstance3D:
+	m.material = MeshKit.toon(c)
+	var n := MeshInstance3D.new()
+	n.mesh = m
+	n.position = p
+	parent.add_child(n)
+	return n

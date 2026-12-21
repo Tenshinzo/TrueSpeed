@@ -1,0 +1,23 @@
+shader_type spatial;
+render_mode cull_disabled;
+#include "res://shaders/toon.gdshaderinc"
+uniform vec3 pusher;            // Position der Figur
+uniform float push = 0.0;       // wie stark das Gras ausweicht
+uniform vec3 up_dir = vec3(0.0, 1.0, 0.0);
+
+void vertex() {
+	vec3 root = MODEL_MATRIX[3].xyz;
+	VERTEX *= 1.0 - smoothstep(75.0, 118.0, distance(root, CAMERA_POSITION_WORLD));
+	float t = TIME * 3.0 + float(INSTANCE_ID) * 0.7;
+	VERTEX.xz += vec2(sin(t), cos(t * 0.8)) * 0.12 * VERTEX.y;
+	vec3 away = root - pusher;
+	float k = push * smoothstep(9.0, 1.0, length(away)) * VERTEX.y;
+	VERTEX += transpose(mat3(MODEL_MATRIX)) * normalize(away + 0.001) * k;
+}
+
+void fragment() {
+	ALBEDO = pow(COLOR.rgb, vec3(1.5));
+	NORMAL = normalize((VIEW_MATRIX * vec4(up_dir, 0.0)).xyz);
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+}
