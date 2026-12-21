@@ -3,4 +3,3 @@ _godot/
 build/
 node_modules/
 .wrangler/
-*.translation

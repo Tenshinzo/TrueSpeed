@@ -11,6 +11,9 @@ var cam := ChaseCamera.new()
 var hud := Hud.new()
 var sounds := Sounds.new()
 var daylight := Daylight.new()
+var net := Net.new()
+var mic := Mic.new()
+var updater := Updater.new()
 var auto_run := false
 var _held := Vector2.ZERO       ## Eingabe, die beim Öffnen von Menü oder Karte anlag
 var _was_busy := false
@@ -56,8 +59,9 @@ func _ready() -> void:
 	_build_effects()
 	hud.places = places
 	hud.runner = runner
-	hud.grass_toggled.connect(func(on: bool) -> void: planet.grass_enabled = on)
-	hud.calm_toggled.connect(func(on: bool) -> void: cam.calm = on)
+	hud.menu.grass_toggled.connect(func(on: bool) -> void: planet.grass_enabled = on)
+	hud.menu.calm_toggled.connect(func(on: bool) -> void: cam.calm = on)
+	_build_net()
 	add_child(hud)
 
 	planet.shifted.connect(_on_shifted)
@@ -86,7 +90,8 @@ func restart() -> void:
 		t.reset()
 	_scarf.reset()
 	hud.clear_trail()
-	daylight.start_at(runner.up, 0.42)
+	if not net.active():
+		daylight.start_at(runner.up, 0.42)
 	planet.load_all(runner.position)
 
 
@@ -156,11 +161,14 @@ func _process(delta: float) -> void:
 	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, delta)
 	hud.sun = daylight.sun_dir
 	sounds.update(runner, delta)
+	net.update(delta, cam.position)
 	hud.update(delta)
 	_update_effects(delta)
 
 
 func _read_input(delta: float) -> void:
+	mic.pressed = Input.is_action_pressed("talk") and not hud.chat.typing and not hud.menu.writing()
+	hud.chat.talking = mic.sending and net.active()
 	# Menü und Karte halten nichts an: Man fährt geradeaus weiter wie beim Öffnen.
 	if hud.busy():
 		if not _was_busy:
@@ -182,6 +190,71 @@ func _read_input(delta: float) -> void:
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
 	if look != Vector2.ZERO:
 		cam.look(look * delta * Vector2(2.8, 1.8), runner)
+
+
+# --- Mehrspieler ------------------------------------------------------------
+
+func _build_net() -> void:
+	net.name = "Net"
+	net.planet = planet
+	net.daylight = daylight
+	net.runner = runner
+	net.voice_bus = Sounds.voice_bus()
+	add_child(net)
+	add_child(mic)
+	add_child(updater)
+	hud.net = net
+	hud.menu.mic = mic
+	hud.menu.updater = updater
+	hud.menu.visit.connect(_visit)
+	hud.menu.color_picked.connect(func(c: Color) -> void:
+		runner.model.accent = c
+		_scarf.color = c)
+	hud.chat.sent.connect(net.say)
+	mic.packet.connect(net.send_voice)
+	net.said.connect(hud.chat.add)
+	net.notice.connect(hud.chat.note)
+	net.welcomed.connect(func(at: Dictionary) -> void:
+		_arrive(at.up, at.fwd))
+
+
+## Setzt die eigene Figur neben einen anderen Platz.
+func _arrive(d: Vector3, heading: Vector3) -> void:
+	d = d.normalized()
+	var f := (heading - d * heading.dot(d)).normalized()
+	if not f.is_normalized():
+		f = d.cross(Vector3(0.3, 0.8, 0.5)).normalized()
+	var side := f.cross(d) * randf_range(5.0, 9.0) * (1.0 if randf() < 0.5 else -1.0)
+	runner.place((d + (side - f * 8.0) / Planet.RADIUS).normalized(), f)
+	auto_run = false
+	cam.snap(runner)
+	for t in _trails:
+		t.reset()
+	_scarf.reset()
+	hud.clear_trail()
+	planet.load_all(runner.position)
+
+
+## Zu einem Mitspieler springen und gleich sein Tempo mitnehmen
+func _visit(id: int) -> void:
+	var r: RemotePlayer = net.remotes.get(id)
+	if r == null or not r.visible:
+		hud.toast("Gerade nicht erreichbar")
+		return
+	var gear := r.gear()
+	var speed := r.speed()
+	var alt := planet.altitude(r.place())
+	_arrive(r.dir, r.fwd)
+	hud.open_menu(false)
+	if gear == Runner.RUN:
+		return
+	runner.gear = gear
+	runner.speed = minf(speed, float(Runner.GEARS[gear].top))
+	if gear == Runner.FLIGHT:
+		runner.alt = clampf(alt, runner.floor_height + 60.0, runner.ceiling)
+	else:
+		runner.alt = runner.floor_height + 1.0
+	runner.position = planet.at_altitude(runner.position, runner.alt)
 
 
 # --- Ereignisse -------------------------------------------------------------

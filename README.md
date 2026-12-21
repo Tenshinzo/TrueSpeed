@@ -1,13 +1,27 @@
 # TrueSpeed
 
+*Gotta Speed quick!*
+
 Entspanntes Open-World-Speedgame im Anime-Look. Du startest zu Fuß, steigst aufs Hoverboard,
 das sich in ein Bike verwandelt, und hebst am Ende ab. Der Planet ist wirklich rund: 200 km Umfang.
 
-## Starten
+## Spielen
 
-- `Spielen.bat` doppelklicken. Beim ersten Mal lädt sie Godot 4.8 (etwa 70 MB, von der offiziellen
-  GitHub-Seite) nach `_godot`. Es wird nichts installiert.
-- `Editor.bat` öffnet das Projekt im Godot-Editor. Dort startet F5 das Spiel.
+Unter [Releases](https://github.com/Tenshinzo/TrueSpeed/releases/latest) `TrueSpeed-Windows.zip` laden, entpacken,
+`TrueSpeed.exe` starten. Neue Versionen meldet das Spiel im Menü und lädt sie auf Knopfdruck. Die exe ist nicht
+signiert, deshalb kann Windows beim ersten Start nachfragen.
+
+Aus dem Quellcode: `Spielen.bat` lädt beim ersten Mal Godot 4.8 (etwa 70 MB) nach `_godot` und startet das Spiel.
+`Editor.bat` öffnet das Projekt im Editor.
+
+## Zusammen spielen
+
+- Esc, Seite **Mitspieler**: eigene Welt öffnen oder einer offenen beitreten, bis zu 8 Spieler. Wer die Welt
+  geöffnet hat, ist der Host. Verlässt er sie, spielt jeder für sich weiter.
+- **Hinspringen** bringt dich zu einem Mitspieler, gleiches Tempo inklusive.
+- Enter öffnet den Chat. Zum Sprechen das Mikrofon unter **Ton und Mikrofon** einschalten und V halten.
+  Andere hören dich bis 600 m, je näher, desto lauter.
+- Die Verbindung geht direkt zum Host. Der Host und seine Gäste können dabei gegenseitig ihre IP-Adresse sehen.
 
 ## Steuerung
 
@@ -22,6 +36,8 @@ das sich in ein Bike verwandelt, und hebst am Ende ab. Der Planet ist wirklich r
 | F | Automatisch fahren |
 | M | Weltkarte (ziehen dreht, Mausrad zoomt) |
 | R | Zurück zum Start |
+| Enter oder T | Chat |
+| V halten | Sprechen |
 | Esc | Menü (die Welt läuft weiter), Lautstärke, Einstellungen |
 
 Gamepad: linker Stick lenken, RT Gas, RB / LB schalten, A springen, B abtauchen, Y automatisch, Back Karte.
@@ -62,9 +78,18 @@ zueinander: `GEAR_DB` in `sounds.gd`.
 - `pipeline.gd` und `stunt.gd`: Form der Pipelines und Loopings. `places.gd` verteilt sie, dazu Schilder
   und Gebietsnamen.
 - `runner.gd` Bewegung, `runner_model.gd` Figur und Posen, `craft.gd` Board, Bike und Flügel.
+- `net.gd` gemeinsame Sitzung, `remote_player.gd` Mitspieler, `lan.gd` und `online.gd` Verbindung, `mic.gd`,
+  `voice_codec.gd`, `voice_out.gd` Stimme, `updater.gd` Aktualisierung. Ordner `server`: Vermittlung fürs Internet.
+- `menu.gd` Menü, `chat.gd` Chat.
 - `main.gd` verbindet alles, `hud.gd` Anzeige, Karte und Menü, `sounds.gd` berechnete Klänge.
 - `shaders/toon.gdshaderinc` und `outline.gdshader`: Lichtstufen und Konturlinien für den Anime-Look.
 
 ## Dauertest
 
 `godot --headless --max-fps 60 --path . -s tests/soak.gd -- 80` lässt einen Bot durch alle Gänge fahren.
+
+## Neue Version veröffentlichen
+
+`config/version` in `project.godot` erhöhen, einchecken und denselben Wert als Tag hochladen, zum Beispiel `v0.4.1`.
+GitHub baut dann die Windows-Fassung und legt das Release an. Ändert sich etwas an der Übertragung zwischen
+Spielern, auch `PROTOCOL` in `net.gd` erhöhen.

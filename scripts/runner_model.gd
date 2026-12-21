@@ -8,6 +8,15 @@ const SUIT := Color(0.10, 0.34, 0.42)
 const LIGHT := Color(0.96, 0.93, 0.86)
 const ACCENT := Color(1.0, 0.42, 0.22)
 
+## Farbe von Schuhen, Handschuhen und Helmfinnen
+var accent := ACCENT:
+	set(c):
+		accent = c
+		for m in _accented:
+			m.set_shader_parameter("color", c)
+
+var _accented: Array[ShaderMaterial] = []
+
 var _phase := 0.0
 var _hips: Node3D
 var _chest: Node3D
@@ -35,22 +44,22 @@ func _ready() -> void:
 	_ball(_head, Vector3(0, 0.18, -0.08), Vector3(0.31, 0.17, 0.26), Color(0.08, 0.1, 0.16))
 	# Nach hinten gezogene Helmfinnen für eine schnelle Silhouette.
 	for i in 3:
-		var fin := _capsule(_head, Vector3((i - 1) * 0.1, 0.27 - absf(i - 1) * 0.05, 0.2), 0.045, 0.36, ACCENT)
+		var fin := _capsule(_head, Vector3((i - 1) * 0.1, 0.27 - absf(i - 1) * 0.05, 0.2), 0.045, 0.36, accent)
 		fin.rotation = Vector3(PI * 0.5 - 0.35, 0, 0)
-	_ball(_chest, Vector3(0, 0.5, 0), Vector3(0.34, 0.16, 0.34), ACCENT)
+	_ball(_chest, Vector3(0, 0.5, 0), Vector3(0.34, 0.16, 0.34), accent)
 	for side: float in [-1.0, 1.0]:
 		var leg := _joint(_hips, Vector3(side * 0.11, -0.05, 0))
 		_capsule(leg, Vector3(0, -0.2, 0), 0.085, 0.48, SUIT)
 		var knee := _joint(leg, Vector3(0, -0.42, 0))
 		_capsule(knee, Vector3(0, -0.19, 0), 0.07, 0.44, SUIT)
-		_ball(knee, Vector3(0, -0.41, -0.07), Vector3(0.17, 0.14, 0.36), ACCENT)
+		_ball(knee, Vector3(0, -0.41, -0.07), Vector3(0.17, 0.14, 0.36), accent)
 		_legs.append(leg)
 		_knees.append(knee)
 		var arm := _joint(_chest, Vector3(side * 0.23, 0.44, 0))
 		_capsule(arm, Vector3(0, -0.14, 0), 0.06, 0.36, SUIT)
 		var elbow := _joint(arm, Vector3(0, -0.29, 0))
 		_capsule(elbow, Vector3(0, -0.13, 0), 0.052, 0.32, LIGHT)
-		_ball(elbow, Vector3(0, -0.29, 0), Vector3(0.13, 0.14, 0.13), ACCENT)
+		_ball(elbow, Vector3(0, -0.29, 0), Vector3(0.13, 0.14, 0.13), accent)
 		_arms.append(arm)
 		_elbows.append(elbow)
 
@@ -295,6 +304,8 @@ func _ball(parent: Node3D, p: Vector3, size: Vector3, c: Color) -> MeshInstance3
 
 func _part(parent: Node3D, p: Vector3, m: PrimitiveMesh, c: Color) -> MeshInstance3D:
 	m.material = MeshKit.toon(c)
+	if c == accent:
+		_accented.append(m.material)
 	var n := MeshInstance3D.new()
 	n.mesh = m
 	n.position = p

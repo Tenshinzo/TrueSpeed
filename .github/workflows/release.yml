@@ -1,0 +1,48 @@
+name: Veröffentlichen
+
+# Ein Tag wie v0.4.0 baut das Spiel und legt es als Release ab. Das Spiel sucht dort nach Updates.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    env:
+      GODOT: https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version prüfen
+        run: grep -qx "config/version=\"${GITHUB_REF_NAME#v}\"" project.godot
+      - name: Godot laden
+        run: |
+          curl -fsSL -o godot.zip "${GODOT}_linux.x86_64.zip"
+          curl -fsSL -o templates.tpz "${GODOT}_export_templates.tpz"
+          sha512sum -c - <<'SUMS'
+          3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+1f1c74707951bb597000bdeaabf5b2ce3df30db558abb5c6a8acd626893bd2cce17b53bca544e1f5ef7431e24670195220e77c236cf4c6eb84e07b0dd337ca6c  godot.zip
+          1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307  templates.tpz
+          SUMS
+          unzip -q godot.zip -d "$RUNNER_TEMP/godot"
+          dir="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$dir"
+          unzip -qj templates.tpz "templates/windows_*x86_64*" templates/version.txt -d "$dir"
+          rm godot.zip templates.tpz
+      - name: Bauen
+        run: |
+          godot="$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64"
+          mkdir -p build/windows
+          "$godot" --headless --path . --import
+          "$godot" --headless --path . --export-release Windows
+          test -s build/windows/TrueSpeed.exe
+          test -s build/windows/libwebrtc_native.windows.template_release.x86_64.dll
+          mkdir -p build/windows/Lizenzen
+          cp addons/webrtc_native/LICENSE* licenses/GODOT.txt build/windows/Lizenzen/
+          (cd build/windows && zip -r ../TrueSpeed-Windows.zip .)
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/TrueSpeed-Windows.zip --title "TrueSpeed ${GITHUB_REF_NAME#v}" --generate-notes

@@ -1,0 +1,361 @@
+class_name Net
+extends Node
+## Gemeinsame Sitzung: Einer hostet, die anderen hängen sich an ihn.
+## Die Welt selbst ist bei allen gleich berechnet, übertragen werden nur Spieler, Uhrzeit, Chat und Stimme.
+## Wie die Verbindung zustande kommt (lokales Netz oder Internet), ist dieser Klasse egal.
+
+signal changed                          ## Status oder Spielerliste geändert
+signal notice(text: String)
+signal said(who: String, text: String, color: Color)
+signal welcomed(place: Dictionary)      ## Startplatz neben dem Host
+
+enum { SOLO, JOINING, GUEST, HOST }
+
+const PROTOCOL := 1                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
+const MAX_PLAYERS := 8
+const PORT := 47800
+const NAME_LENGTH := 18
+const TEXT_LENGTH := 200
+const NEAR := 3000.0                    ## Darunter volle Senderate, darüber reicht es für die Karte
+const VOICE_FULL := 40.0                ## Bis hier in voller Lautstärke
+const VOICE_END := 600.0                ## Ab hier unhörbar
+const COLORS: Array[Color] = [Color(1.0, 0.42, 0.22), Color(1.0, 0.80, 0.20), Color(0.45, 0.90, 0.35), Color(0.25, 0.90, 0.85),
+	Color(0.35, 0.60, 1.0), Color(0.70, 0.48, 1.0), Color(1.0, 0.45, 0.75), Color(0.95, 0.95, 0.95)]
+
+## Gleichmäßige Uhr in Sekunden: läuft mit den Bildern mit, damit bei Mach 1 nichts zittert.
+static var clock := 0.0
+
+var state := SOLO
+var world_name := ""
+var my_name := "Flitzer"
+var my_color := 0
+var players := {}                       ## id -> {name, color}, ohne mich selbst
+var remotes := {}                       ## id -> RemotePlayer
+var muted := {}
+var planet: Planet
+var daylight: Daylight
+var runner: Runner
+var voice_bus := &"Master"
+
+var _password := ""
+var _strikes := {}                      ## Host: Zeitpunkt der letzten Chatzeile je Spieler
+var _waiting := {}                      ## Host: verbundene, aber noch nicht angemeldete Gegenstellen
+var _send_wait := 0.0
+var _far_wait := 0.0
+var _ping_wait := 0.0
+var _sun_wait := 0.0
+var _join_wait := 0.0
+var _last_abs: Array[float] = [0.0, 0.0, 0.0]
+var _moved := Vector3.ZERO
+
+
+func _ready() -> void:
+	multiplayer.peer_connected.connect(_on_peer)
+	multiplayer.peer_disconnected.connect(_on_gone)
+	multiplayer.connected_to_server.connect(func() -> void:
+		_knock.rpc_id(1, PROTOCOL, _password, my_name, my_color))
+	multiplayer.connection_failed.connect(func() -> void: _end("Keine Verbindung zum Host"))
+	multiplayer.server_disconnected.connect(func() -> void: _end("Die Verbindung zum Host ist weg"))
+
+
+# --- Sitzung beginnen und beenden ------------------------------------------------
+
+func host(peer: MultiplayerPeer, title: String, password: String) -> void:
+	leave()
+	multiplayer.multiplayer_peer = peer
+	state = HOST
+	world_name = clean(title, 30)
+	_password = password
+	changed.emit()
+
+
+func join(peer: MultiplayerPeer, password: String) -> void:
+	leave()
+	multiplayer.multiplayer_peer = peer
+	state = JOINING
+	_password = password
+	_join_wait = 25.0
+	changed.emit()
+
+
+func leave() -> void:
+	if state != SOLO:
+		_end("")
+
+
+func _end(why: String) -> void:
+	if state == SOLO:
+		return
+	state = SOLO
+	for id: int in remotes.keys():
+		_drop(id)
+	players.clear()
+	_waiting.clear()
+	_strikes.clear()
+	muted.clear()
+	var old := multiplayer.multiplayer_peer
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if old:
+		old.close()
+	if why:
+		notice.emit(why)
+	changed.emit()
+
+
+func active() -> bool:
+	return state == GUEST or state == HOST
+
+
+func kick(id: int) -> void:
+	if state == HOST and players.has(id):
+		_refuse(id, "Der Host hat dich aus der Welt entfernt")
+
+
+static func clean(text: String, length: int) -> String:
+	var out := ""
+	for c in text.strip_edges():
+		# Steuerzeichen und unsichtbare Richtungszeichen fallen weg.
+		var u := c.unicode_at(0)
+		if u >= 32 and u != 127 and not (u >= 0x200B and u <= 0x200F) and not (u >= 0x2028 and u <= 0x202E) and not (u >= 0x2066 and u <= 0x2069):
+			out += c
+	return out.left(length)
+
+
+# --- Anmeldung ------------------------------------------------------------------
+
+func _on_peer(id: int) -> void:
+	if state == HOST:
+		_waiting[id] = 8.0
+
+
+func _on_gone(id: int) -> void:
+	_waiting.erase(id)
+	if state == HOST and players.has(id):
+		_left.rpc(id)
+		_left(id)
+
+
+@rpc("any_peer", "reliable")
+func _knock(protocol: int, password: String, who: String, color: int) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if state != HOST or players.has(id) or not _waiting.has(id):
+		return
+	if protocol != PROTOCOL:
+		_refuse(id, "Unterschiedliche Spielversionen. Bitte beide aktualisieren")
+	elif _password and password != _password:
+		_refuse(id, "Das Passwort stimmt nicht")
+	elif players.size() >= MAX_PLAYERS - 1:
+		_refuse(id, "Die Welt ist voll")
+	else:
+		_waiting.erase(id)
+		var all := players.duplicate()
+		all[1] = {name = my_name, color = my_color}
+		var place := {up = runner.up, fwd = runner.fwd, sun = daylight.sun_lon}
+		_welcome.rpc_id(id, world_name, all, place)
+		var profile := _profile(who, color)
+		for other: int in players:
+			_joined.rpc_id(other, id, profile.name, profile.color)
+		_joined(id, profile.name, profile.color)
+
+
+func _refuse(id: int, why: String) -> void:
+	_refused.rpc_id(id, why)
+	_waiting[id] = 0.6
+
+
+static func _profile(who: String, color: int) -> Dictionary:
+	var text := clean(who, NAME_LENGTH)
+	return {name = text if text else "Flitzer", color = clampi(color, 0, COLORS.size() - 1)}
+
+
+@rpc("authority", "reliable")
+func _refused(why: String) -> void:
+	_end(clean(why, 120))
+
+
+@rpc("authority", "reliable")
+func _welcome(title: String, all: Dictionary, place: Dictionary) -> void:
+	if state != JOINING:
+		return
+	state = GUEST
+	world_name = clean(title, 30)
+	for id: Variant in all:
+		if id is int and all[id] is Dictionary:
+			_add(id, _profile(str(all[id].get("name", "")), int(all[id].get("color", 0))))
+	if place.get("sun") is float:
+		daylight.sun_lon = place.sun
+	if place.get("up") is Vector3 and place.get("fwd") is Vector3 and place.up.is_finite() and place.up.length() > 0.5 and place.fwd.is_finite():
+		welcomed.emit(place)
+	notice.emit("Willkommen in „%s“" % world_name)
+	changed.emit()
+
+
+@rpc("authority", "reliable")
+func _joined(id: int, who: String, color: int) -> void:
+	_add(id, _profile(who, color))
+	notice.emit("%s ist da" % players[id].name)
+	changed.emit()
+
+
+@rpc("authority", "reliable")
+func _left(id: int) -> void:
+	if players.has(id):
+		notice.emit("%s ist weg" % players[id].name)
+	_drop(id)
+	changed.emit()
+
+
+func _add(id: int, profile: Dictionary) -> void:
+	if id == multiplayer.get_unique_id() or players.has(id):
+		return
+	players[id] = profile
+	var r := RemotePlayer.new()
+	r.title = profile.name
+	r.color = COLORS[profile.color]
+	r.planet = planet
+	r.voice_bus = voice_bus
+	remotes[id] = r
+	add_child(r)
+
+
+func _drop(id: int) -> void:
+	players.erase(id)
+	if remotes.has(id):
+		remotes[id].queue_free()
+		remotes.erase(id)
+
+
+# --- Laufend ----------------------------------------------------------------------
+
+## Nach der eigenen Bewegung aufrufen, eye ist die Kamera.
+func update(delta: float, eye: Vector3) -> void:
+	var real := Time.get_ticks_usec() * 0.000001
+	clock += delta
+	clock = real if absf(real - clock) > 0.25 else lerpf(clock, real, 0.04)
+	var here: Array[float] = [planet.ox + runner.position.x, planet.oy + runner.position.y, planet.oz + runner.position.z]
+	_moved = Vector3(here[0] - _last_abs[0], here[1] - _last_abs[1], here[2] - _last_abs[2]) / maxf(delta, 0.001)
+	_last_abs = here
+	if state == SOLO:
+		return
+	if state == JOINING:
+		_join_wait -= delta
+		if _join_wait <= 0.0:
+			_end("Der Host antwortet nicht")
+		return
+	for id: int in _waiting.keys():
+		_waiting[id] -= delta
+		if _waiting[id] <= 0.0:
+			_waiting.erase(id)
+			if id in multiplayer.get_peers():
+				multiplayer.multiplayer_peer.disconnect_peer(id)
+			if players.has(id):
+				_on_gone(id)
+
+	_send_wait -= delta
+	_far_wait -= delta
+	if _send_wait <= 0.0:
+		_send_wait = 0.05
+		var all := _far_wait <= 0.0
+		if all:
+			_far_wait = 0.5
+		var data := RemotePlayer.pack(runner, here, _moved)
+		for id: int in remotes:
+			if all or remotes[id].distance_to(runner.position) < NEAR:
+				_state.rpc_id(id, data)
+	_ping_wait -= delta
+	if _ping_wait <= 0.0:
+		_ping_wait = 2.0
+		for id: int in remotes:
+			_ping.rpc_id(id, Time.get_ticks_msec())
+	if state == HOST:
+		_sun_wait -= delta
+		if _sun_wait <= 0.0:
+			_sun_wait = 10.0
+			for id: int in players:
+				_sun.rpc_id(id, daylight.sun_lon)
+	for r: RemotePlayer in remotes.values():
+		r.update(delta, eye, runner)
+
+
+@rpc("any_peer", "unreliable", "call_remote", 1)
+func _state(data: PackedByteArray) -> void:
+	var r: RemotePlayer = remotes.get(multiplayer.get_remote_sender_id())
+	if r:
+		r.receive(data)
+
+
+@rpc("any_peer", "unreliable")
+func _ping(t: int) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if remotes.has(id):
+		_pong.rpc_id(id, t)
+
+
+@rpc("any_peer", "unreliable")
+func _pong(t: int) -> void:
+	var r: RemotePlayer = remotes.get(multiplayer.get_remote_sender_id())
+	if r:
+		r.set_ping((Time.get_ticks_msec() - t) * 0.001)
+
+
+@rpc("authority", "unreliable")
+func _sun(lon: float) -> void:
+	if state == GUEST and is_finite(lon):
+		daylight.sun_lon = lon
+
+
+# --- Chat und Stimme ----------------------------------------------------------------
+
+func say(text: String) -> void:
+	text = clean(text, TEXT_LENGTH)
+	if text.is_empty() or not active():
+		return
+	if state == HOST:
+		_spread(1, text)
+	else:
+		_say.rpc_id(1, text)
+
+
+@rpc("any_peer", "reliable")
+func _say(text: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if state != HOST or not players.has(id):
+		return
+	# Nicht mehr als etwa zwei Zeilen pro Sekunde und Spieler
+	var now := Time.get_ticks_msec()
+	if now - int(_strikes.get(id, -1000)) < 450:
+		return
+	_strikes[id] = now
+	_spread(id, clean(text, TEXT_LENGTH))
+
+
+func _spread(id: int, text: String) -> void:
+	if text.is_empty():
+		return
+	for other: int in players:
+		_said.rpc_id(other, id, text)
+	_said(id, text)
+
+
+@rpc("authority", "reliable")
+func _said(id: int, text: String) -> void:
+	if id == multiplayer.get_unique_id():
+		said.emit(my_name, clean(text, TEXT_LENGTH), COLORS[my_color])
+	elif players.has(id) and not muted.has(id):
+		said.emit(players[id].name, clean(text, TEXT_LENGTH), COLORS[players[id].color])
+
+
+## Sprachpaket nur an die schicken, die nah genug sind.
+func send_voice(data: PackedByteArray) -> void:
+	if not active():
+		return
+	for id: int in remotes:
+		if remotes[id].distance_to(runner.position) < VOICE_END:
+			_voice.rpc_id(id, data)
+
+
+@rpc("any_peer", "unreliable", "call_remote", 2)
+func _voice(data: PackedByteArray) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if remotes.has(id) and not muted.has(id):
+		remotes[id].voice.push(data)

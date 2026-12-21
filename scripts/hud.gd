@@ -1,23 +1,7 @@
 class_name Hud
 extends CanvasLayer
-## Tacho, Ganganzeige, Minimap, Weltkarte, Randeffekt und Pausenmenü.
+## Tacho, Ganganzeige, Minimap, Weltkarte und Randeffekt. Menü und Chat hängen mit dran.
 
-signal grass_toggled(on: bool)
-signal calm_toggled(on: bool)
-
-const SETTINGS := "user://settings.cfg"
-const HELP := [
-	["W A S D", "Fahren, lenken, bremsen"],
-	["Maus", "Umsehen und lenken, im Flug auch hoch und runter"],
-	["E oder linke Maustaste", "Hochschalten"],
-	["Q", "Herunterschalten"],
-	["Leertaste", "Springen, im Flug steigen"],
-	["Strg oder rechte Maustaste", "Schneller landen, im Flug sinken"],
-	["F", "Automatisch fahren"],
-	["M", "Weltkarte"],
-	["R", "Zurück zum Start"],
-	["Gamepad", "RT Gas, RB / LB schalten, A springen, B abtauchen"],
-]
 const INK := Color(0.10, 0.08, 0.16)
 const PAPER := Color(1.0, 0.98, 0.93)
 const ACCENT := Color(1.0, 0.45, 0.2)
@@ -31,6 +15,9 @@ var places: Places
 var runner: Runner
 var sun := Vector3.UP
 var map_open := false
+var net: Net
+var menu := Menu.new()
+var chat := Chat.new()
 
 var _speed := Label.new()
 var _mach := Label.new()
@@ -47,12 +34,9 @@ var _globe_mark := Control.new()
 var _globe_center := Vector3.UP
 var _globe_north := Vector3.FORWARD
 var _zoom := 1.0
-var _menu := ColorRect.new()
-var _resume: Button
 var _amount := 0.0
 var _reach := 0.08
 var _shock := 1.0
-var _config := ConfigFile.new()
 var _trail := PackedVector3Array()
 var _trail_wait := 0.0
 var _area := -1
@@ -61,7 +45,6 @@ var _area_tween: Tween
 
 
 func _ready() -> void:
-	_config.load(SETTINGS)
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/speed.gdshader")
 	_fx.material = mat
@@ -75,7 +58,7 @@ func _ready() -> void:
 	_label(_toast, 40, Control.PRESET_CENTER_TOP, Rect2(-500, 130, 1000, 60), HORIZONTAL_ALIGNMENT_CENTER)
 	_toast.modulate.a = 0.0
 	_label(_area_label, 30, Control.PRESET_BOTTOM_LEFT, Rect2(32, -322, 600, 44), HORIZONTAL_ALIGNMENT_LEFT)
-	_hint.text = "W fahren    E hochschalten    S bremsen    M Karte    Esc Steuerung"
+	_hint.text = "W fahren    E hochschalten    S bremsen    M Karte    Esc Menü und Mitspieler    Enter Chat"
 	create_tween().tween_property(_hint, "modulate:a", 0.0, 2.0).set_delay(16.0)
 
 	_dash.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -95,7 +78,11 @@ func _ready() -> void:
 	_mini.add_child(_mini_mark)
 
 	_build_globe()
-	_build_menu()
+	menu.net = net
+	menu.closed.connect(open_menu.bind(false))
+	menu.effects_toggled.connect(func(on: bool) -> void: effects = on)
+	add_child(chat)
+	add_child(menu)
 
 
 func _map_rect(rect: ColorRect, globe: bool) -> void:
@@ -166,9 +153,9 @@ func clear_trail() -> void:
 	_trail.clear()
 
 
-## true, solange Menü oder Karte offen sind. Die Welt läuft dabei weiter.
+## true, solange Menü, Karte oder Chatzeile offen sind. Die Welt läuft dabei weiter.
 func busy() -> bool:
-	return _menu.visible or map_open
+	return menu.visible or map_open or chat.typing
 
 
 func _check_area() -> void:
@@ -274,6 +261,11 @@ func _arrow(on: Control, p: Vector2, angle: float) -> void:
 	on.draw_colored_polygon(pts, ACCENT)
 
 
+func _dot(on: Control, p: Vector2, c: Color, radius: float) -> void:
+	on.draw_circle(p, radius + 3.0, INK)
+	on.draw_circle(p, radius, c)
+
+
 # --- Minimap ------------------------------------------------------------------------
 
 func _to_mini(d: Vector3) -> Vector2:
@@ -310,6 +302,11 @@ func _draw_mini() -> void:
 		if s.middle.angle_to(runner.up) < _reach + 0.12:
 			_mini_line(s.dirs, 12, PINK, 4.0)
 	_mini_line(_trail + PackedVector3Array([runner.up]), 1, PAPER, 3.5, true)
+	for r: RemotePlayer in net.remotes.values():
+		if r.visible:
+			# Wer weiter weg ist, sitzt am Rand und zeigt die Richtung.
+			var p := (_to_mini(r.dir) - Vector2(MINI, MINI)).limit_length(MINI - 9.0) + Vector2(MINI, MINI)
+			_dot(_mini_mark, p, r.color, 7.0)
 	_arrow(_mini_mark, Vector2(MINI, MINI), 0.0)
 
 
@@ -412,124 +409,41 @@ func _draw_globe_mark() -> void:
 		p.x -= w * 0.5
 		_globe_mark.draw_string_outline(font, p, area.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 8, INK)
 		_globe_mark.draw_string(font, p, area.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, PAPER)
+	for r: RemotePlayer in net.remotes.values():
+		var p := _to_globe(r.dir) if r.visible else Vector2.INF
+		if p.is_finite():
+			_dot(_globe_mark, p, r.color, 9.0)
+			_globe_mark.draw_string_outline(font, p + Vector2(14, 8), r.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 8, INK)
+			_globe_mark.draw_string(font, p + Vector2(14, 8), r.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, r.color)
 	var me := _to_globe(runner.up)
 	if me.is_finite():
 		var f := Vector2(runner.fwd.dot(_globe_north.cross(_globe_center)), -runner.fwd.dot(_globe_north))
 		_arrow(_globe_mark, me, f.angle() + PI * 0.5)
 
 
-# --- Menü -------------------------------------------------------------------------
+# --- Menü und Chat ------------------------------------------------------------------
 
 func open_menu(on: bool) -> void:
 	if on and map_open:
 		set_map(false)
-	_menu.visible = on
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 	if on:
-		_resume.grab_focus()
+		chat.close()
+	menu.open(on)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("map") and not _menu.visible:
+	if event.is_action_pressed("map") and not menu.visible:
 		set_map(not map_open)
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("chat") and not busy() and net.active():
+		chat.open()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("pause"):
-		if map_open:
+		if chat.typing:
+			chat.close()
+		elif map_open:
 			set_map(false)
 		else:
-			open_menu(not _menu.visible)
+			open_menu(not menu.visible)
 		get_viewport().set_input_as_handled()
-
-
-func _save(key: String, value: Variant) -> void:
-	_config.set_value("spiel", key, value)
-	_config.save(SETTINGS)
-
-
-func _build_menu() -> void:
-	_menu.color = Color(0.07, 0.08, 0.18, 0.82)
-	_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu.visible = false
-	add_child(_menu)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu.add_child(center)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	center.add_child(box)
-	var title := Label.new()
-	title.text = "Menü"
-	title.add_theme_font_size_override("font_size", 48)
-	box.add_child(title)
-	var note := Label.new()
-	note.text = "Die Welt läuft im Hintergrund weiter."
-	note.add_theme_font_size_override("font_size", 19)
-	note.modulate.a = 0.7
-	box.add_child(note)
-	_resume = _button(box, "Weiter", func() -> void: open_menu(false))
-	_volume_slider(box)
-	_check(box, "gras", "Gras anzeigen", true, func(on: bool) -> void: grass_toggled.emit(on))
-	_check(box, "effekte", "Tempo-Effekte am Bildrand", true, func(on: bool) -> void: effects = on)
-	_check(box, "ruhig", "Ruhige Kamera", false, func(on: bool) -> void: calm_toggled.emit(on))
-	_button(box, "Beenden", func() -> void: get_tree().quit())
-	var help := GridContainer.new()
-	help.columns = 2
-	help.add_theme_constant_override("h_separation", 28)
-	box.add_child(help)
-	for row: Array in HELP:
-		for i in 2:
-			var l := Label.new()
-			l.text = row[i]
-			l.add_theme_font_size_override("font_size", 19)
-			l.modulate.a = 1.0 if i == 0 else 0.8
-			help.add_child(l)
-
-
-func _volume_slider(box: Container) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
-	box.add_child(row)
-	var name_label := Label.new()
-	name_label.text = "Lautstärke"
-	name_label.add_theme_font_size_override("font_size", 22)
-	row.add_child(name_label)
-	var slider := HSlider.new()
-	slider.max_value = 100.0
-	slider.step = 1.0
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(slider)
-	var number := Label.new()
-	number.custom_minimum_size.x = 64
-	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	number.add_theme_font_size_override("font_size", 22)
-	row.add_child(number)
-	slider.value_changed.connect(func(v: float) -> void:
-		number.text = "%d %%" % v
-		Sounds.set_volume(v / 100.0))
-	slider.drag_ended.connect(func(_c: bool) -> void: _save("lautstaerke", slider.value))
-	slider.focus_exited.connect(func() -> void: _save("lautstaerke", slider.value))
-	slider.value = _config.get_value("spiel", "lautstaerke", 50.0)
-
-
-func _button(box: Container, text: String, action: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(420, 46)
-	b.add_theme_font_size_override("font_size", 22)
-	b.pressed.connect(action)
-	box.add_child(b)
-	return b
-
-
-func _check(box: Container, key: String, text: String, standard: bool, action: Callable) -> void:
-	var c := CheckButton.new()
-	c.text = text
-	c.add_theme_font_size_override("font_size", 22)
-	c.button_pressed = _config.get_value("spiel", key, standard)
-	c.toggled.connect(func(on: bool) -> void:
-		action.call(on)
-		_save(key, on))
-	box.add_child(c)
-	if c.button_pressed != standard:
-		action.call_deferred(c.button_pressed)
