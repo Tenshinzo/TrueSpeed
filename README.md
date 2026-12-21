@@ -19,8 +19,8 @@ Aus dem Quellcode: `Spielen.bat` lädt beim ersten Mal Godot 4.8 (etwa 70 MB) na
 - Esc, Seite **Mitspieler**: eigene Welt öffnen oder einer offenen beitreten, bis zu 8 Spieler. Wer die Welt
   geöffnet hat, ist der Host. Verlässt er sie, spielt jeder für sich weiter.
 - **Hinspringen** bringt dich zu einem Mitspieler, gleiches Tempo inklusive.
-- Enter öffnet den Chat. Zum Sprechen das Mikrofon unter **Ton und Mikrofon** einschalten und V halten.
-  Andere hören dich bis 600 m, je näher, desto lauter.
+- Enter öffnet den Chat. V schaltet das Mikrofon an und aus, das Symbol neben der Minikarte zeigt
+  den Zustand. Nach dem Start ist es immer aus. Andere hören dich bis 600 m, je näher, desto lauter.
 - Die Verbindung geht direkt zum Host. Der Host und seine Gäste können dabei gegenseitig ihre IP-Adresse sehen.
 
 ## Steuerung
@@ -37,7 +37,7 @@ Aus dem Quellcode: `Spielen.bat` lädt beim ersten Mal Godot 4.8 (etwa 70 MB) na
 | M | Weltkarte (ziehen dreht, Mausrad zoomt) |
 | R | Zurück zum Start |
 | Enter oder T | Chat |
-| V halten | Sprechen |
+| V | Mikrofon an und aus |
 | Esc | Menü (die Welt läuft weiter), Lautstärke, Einstellungen |
 
 Gamepad: linker Stick lenken, RT Gas, RB / LB schalten, A springen, B abtauchen, Y automatisch, Back Karte.

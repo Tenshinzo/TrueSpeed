@@ -8,9 +8,7 @@ signal packet(data: PackedByteArray)
 const HOLD := 0.35              ## Sekunden, die nach dem letzten lauten Moment weiterlaufen
 
 var enabled := false
-var by_key := true              ## Sprechtaste, sonst Sprachaktivierung
-var pressed := false            ## Sprechtaste gedrückt
-var testing := false            ## Mikrofontest: immer offen
+var testing := false            ## Mikrofontest: aufnehmen, auch wenn es aus ist
 var threshold := 0.02
 var gain := 1.0
 var level := 0.0                ## Pegel für die Anzeige im Menü, 0 bis 1
@@ -76,10 +74,7 @@ func _cut(part: PackedFloat32Array) -> void:
 		sum += v * v
 	var loud := sqrt(sum / part.size())
 	level = maxf(level, clampf(loud * 4.0, 0.0, 1.0))
-	if by_key and not testing:
-		_open = HOLD if pressed else _open - 0.04
-	else:
-		_open = HOLD if loud > threshold else _open - 0.04
+	_open = HOLD if loud > threshold else _open - 0.04
 	sending = _open > 0.0
 	if not sending:
 		# Ein Stück Vorlauf merken, damit der Wortanfang nicht fehlt.

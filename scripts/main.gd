@@ -167,8 +167,6 @@ func _process(delta: float) -> void:
 
 
 func _read_input(delta: float) -> void:
-	mic.pressed = Input.is_action_pressed("talk") and not hud.chat.typing and not hud.menu.writing()
-	hud.chat.talking = mic.sending and net.active()
 	# Menü und Karte halten nichts an: Man fährt geradeaus weiter wie beim Öffnen.
 	if hud.busy():
 		if not _was_busy:
@@ -204,6 +202,7 @@ func _build_net() -> void:
 	add_child(mic)
 	add_child(updater)
 	hud.net = net
+	hud.mic = mic
 	hud.menu.mic = mic
 	hud.menu.updater = updater
 	hud.menu.visit.connect(_visit)

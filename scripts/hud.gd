@@ -16,6 +16,7 @@ var runner: Runner
 var sun := Vector3.UP
 var map_open := false
 var net: Net
+var mic: Mic
 var menu := Menu.new()
 var chat := Chat.new()
 
@@ -28,6 +29,7 @@ var _fx := ColorRect.new()
 var _dash := Control.new()
 var _mini := ColorRect.new()
 var _mini_mark := Control.new()
+var _mic_mark := Control.new()
 var _globe_back := ColorRect.new()
 var _globe := ColorRect.new()
 var _globe_mark := Control.new()
@@ -76,6 +78,15 @@ func _ready() -> void:
 	_mini_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mini_mark.draw.connect(_draw_mini)
 	_mini.add_child(_mini_mark)
+
+	_mic_mark.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_mic_mark.offset_left = 254
+	_mic_mark.offset_top = -274
+	_mic_mark.offset_right = 302
+	_mic_mark.offset_bottom = -226
+	_mic_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mic_mark.draw.connect(_draw_mic)
+	add_child(_mic_mark)
 
 	_build_globe()
 	menu.net = net
@@ -137,6 +148,7 @@ func update(delta: float) -> void:
 	_reach = lerpf(_reach, lerpf(2600.0, 11000.0, clampf(s / 1000.0, 0.0, 1.0)) / Planet.RADIUS, 1.0 - exp(-2.0 * delta))
 	m.set_shader_parameter("reach", _reach)
 	_mini_mark.queue_redraw()
+	_mic_mark.queue_redraw()
 	if map_open:
 		_refresh_globe()
 
@@ -310,6 +322,28 @@ func _draw_mini() -> void:
 	_arrow(_mini_mark, Vector2(MINI, MINI), 0.0)
 
 
+## Mikrofon: grau und durchgestrichen = aus, hell = an, türkis mit Ring = deine Stimme wird gesendet.
+func _draw_mic() -> void:
+	var live := mic.enabled and mic.sending and net.active()
+	var c := CYAN if live else (PAPER if mic.enabled else Color(0.62, 0.64, 0.72))
+	var m := Vector2(24, 24)
+	_mic_mark.draw_circle(m, 23.0, Color(INK, 0.82))
+	if live:
+		_mic_mark.draw_arc(m, 22.0, 0.0, TAU, 40, CYAN, 3.0, true)
+	_mic_mark.draw_line(m + Vector2(0, -8), m + Vector2(0, 1), c, 9.0)
+	_mic_mark.draw_circle(m + Vector2(0, -8), 4.5, c)
+	_mic_mark.draw_circle(m + Vector2(0, 1), 4.5, c)
+	_mic_mark.draw_arc(m + Vector2(0, 1), 8.5, 0.0, PI, 16, c, 2.5, true)
+	_mic_mark.draw_line(m + Vector2(0, 9), m + Vector2(0, 14), c, 2.5)
+	_mic_mark.draw_line(m + Vector2(-5, 14), m + Vector2(5, 14), c, 2.5)
+	var font := _mic_mark.get_theme_default_font()
+	_mic_mark.draw_string_outline(font, Vector2(54, 31), "V", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 8, INK)
+	_mic_mark.draw_string(font, Vector2(54, 31), "V", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, c)
+	if not mic.enabled:
+		_mic_mark.draw_line(m + Vector2(-13, -13), m + Vector2(13, 13), INK, 7.0, true)
+		_mic_mark.draw_line(m + Vector2(-13, -13), m + Vector2(13, 13), ACCENT, 3.5, true)
+
+
 # --- Weltkarte ------------------------------------------------------------------
 
 func _build_globe() -> void:
@@ -438,6 +472,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("chat") and not busy() and net.active():
 		chat.open()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("talk") and not chat.typing:
+		menu.toggle_mic()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("pause"):
 		if chat.typing:

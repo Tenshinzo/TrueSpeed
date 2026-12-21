@@ -21,7 +21,7 @@ const HELP := [
 	["M", "Weltkarte"],
 	["R", "Zurück zum Start"],
 	["Enter oder T", "Chat schreiben"],
-	["V halten", "Sprechen (Mikrofon vorher einschalten)"],
+	["V", "Mikrofon an und aus"],
 	["Gamepad", "RT Gas, RB / LB schalten, A springen, B abtauchen"],
 ]
 const SIZE := 22
@@ -51,6 +51,7 @@ var _meter := ProgressBar.new()
 var _devices := OptionButton.new()
 var _echo := VoiceOut.new()
 var _test: CheckButton
+var _mic_on: CheckButton
 var _swatches: Array[Button] = []
 var _wait := 0.0
 
@@ -378,7 +379,12 @@ func _build_sound(page: VBoxContainer) -> void:
 	_slider(page, "lautstaerke", "Lautstärke", 50.0, func(v: float) -> void: Sounds.set_volume(v / 100.0))
 	_slider(page, "stimmen", "Stimmen der anderen", 50.0, func(v: float) -> void: Sounds.set_voice_volume(v / 100.0))
 	_text(page, "Mikrofon", 26)
-	_check(page, "mikro", "Mikrofon einschalten", false, mic.set_enabled)
+	# Wird nicht gespeichert: Nach dem Start ist das Mikrofon immer aus.
+	_mic_on = CheckButton.new()
+	_mic_on.text = "Mikrofon an (Taste V)"
+	_mic_on.add_theme_font_size_override("font_size", SIZE)
+	_mic_on.toggled.connect(mic.set_enabled)
+	page.add_child(_mic_on)
 	var row := _row(page)
 	_text(row, "Gerät", SIZE)
 	_devices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -391,8 +397,7 @@ func _build_sound(page: VBoxContainer) -> void:
 	var device: String = _config.get_value("spiel", "geraet", "Default")
 	if device in AudioServer.get_input_device_list():
 		AudioServer.input_device = device
-	_check(page, "taste", "Nur senden, solange V gedrückt ist", true, func(on: bool) -> void: mic.by_key = on)
-	_slider(page, "empfindlich", "Empfindlichkeit ohne Taste", 60.0, func(v: float) -> void: mic.threshold = lerpf(0.12, 0.003, sqrt(v / 100.0)))
+	_slider(page, "empfindlichkeit", "Empfindlichkeit", 85.0, func(v: float) -> void: mic.threshold = lerpf(0.12, 0.003, sqrt(v / 100.0)))
 	_slider(page, "mikropegel", "Mikrofon-Verstärkung", 50.0, func(v: float) -> void: mic.gain = pow(v / 50.0, 1.5))
 	var level := _row(page)
 	_text(level, "Pegel", SIZE)
@@ -410,6 +415,10 @@ func _build_sound(page: VBoxContainer) -> void:
 		if mic.testing:
 			_echo.push(data))
 	_text(page, "Andere hören dich bis %d m Entfernung, nah am lautesten. Kopfhörer verhindern ein Echo." % int(Net.VOICE_END), 19, 0.7)
+
+
+func toggle_mic() -> void:
+	_mic_on.button_pressed = not _mic_on.button_pressed
 
 
 func _fill_devices() -> void:

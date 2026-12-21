@@ -8,11 +8,9 @@ const LINES := 9
 const STAY := 9.0
 
 var typing := false
-var talking := false            ## eigenes Mikrofon sendet gerade
 
 var _box := VBoxContainer.new()
 var _edit := LineEdit.new()
-var _mic := Label.new()
 
 
 func _ready() -> void:
@@ -40,17 +38,9 @@ func _ready() -> void:
 			sent.emit(text)
 		close())
 	add_child(_edit)
-	_mic.text = "•  Mikrofon an"
-	_mic.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_mic.offset_left = 290
-	_mic.offset_top = -112
-	_style(_mic, Hud.CYAN)
-	_mic.visible = false
-	add_child(_mic)
 
 
 func _process(delta: float) -> void:
-	_mic.visible = talking
 	for l: Label in _box.get_children():
 		var age: float = l.get_meta("age") + delta
 		l.set_meta("age", age)
