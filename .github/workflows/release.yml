@@ -44,4 +44,9 @@ jobs:
       - name: Release anlegen
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/TrueSpeed-Windows.zip --title "TrueSpeed ${GITHUB_REF_NAME#v}" --generate-notes
+        run: |
+          # Das Release kann schon da sein, wenn es auf GitHub von Hand angelegt wurde.
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --prerelease --title "TrueSpeed ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" build/TrueSpeed-Windows.zip --clobber
+          gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest

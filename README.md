@@ -90,6 +90,7 @@ zueinander: `GEAR_DB` in `sounds.gd`.
 
 ## Neue Version veröffentlichen
 
-`config/version` in `project.godot` erhöhen, einchecken und denselben Wert als Tag hochladen, zum Beispiel `v0.4.1`.
-GitHub baut dann die Windows-Fassung und legt das Release an. Ändert sich etwas an der Übertragung zwischen
+`config/version` in `project.godot` erhöhen, einchecken und auf GitHub ein Release mit demselben Wert als Tag
+anlegen, zum Beispiel `v0.4.1`, am besten als Vorabversion.
+GitHub baut dann die Windows-Fassung, hängt sie an und schaltet das Release frei. Ändert sich etwas an der Übertragung zwischen
 Spielern, auch `PROTOCOL` in `net.gd` erhöhen.
