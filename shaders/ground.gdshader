@@ -1,6 +1,7 @@
 shader_type spatial;
-// UV2.x = Höhe über dem Meer, UV2.y = Steilheit, COLOR.r = Landschaft, COLOR.g = Breitengrad.
-// UV wiederholt sich ganzzahlig über alle Kachelstufen, daher keine Nähte.
+// UV2.x = Höhe über dem Meer, UV2.y = Steilheit, COLOR.r = Landschaft, COLOR.g = Breitengrad,
+// COLOR.b = Wüste, COLOR.a = große Farbflächen ohne Wiederholung.
+// UV läuft über eine ganze Würfelseite von 0 bis 256, ein Feld ist rund 195 m groß.
 #include "res://shaders/toon.gdshaderinc"
 uniform sampler2D noise_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 
@@ -13,32 +14,47 @@ float cut(float edge, float x, float soft) {
 	return smoothstep(edge - soft, edge + soft, x);
 }
 
+// Rauschen mit gedrehtem Raster. Mehrere Lagen mit krummen Maßstäben decken sich erst nach vielen Kilometern.
+float turned(vec2 uv, vec2 k) {
+	return texture(noise_tex, vec2(uv.x * k.x - uv.y * k.y, uv.x * k.y + uv.y * k.x)).r;
+}
+
 void fragment() {
 	float dist = length(VERTEX);
 	float soft = 0.006 + 0.10 * smoothstep(80.0, 1500.0, dist);
-	float broad = texture(noise_tex, UV).r;
-	float mid = texture(noise_tex, UV * 7.0).r;
+	// An den Kanten der Würfelseiten passen die Raster nicht zusammen, dort zählt nur noch COLOR.a.
+	vec2 rim = min(UV, 256.0 - UV);
+	float inside = smoothstep(0.02, 0.5, min(rim.x, rim.y));
+	// Je weiter weg, desto weniger zählt das Raster, sonst sähe man es von oben.
+	float broad = mix(0.5, turned(UV, vec2(0.61, 0.23)) * 0.5 + turned(UV, vec2(-0.17, 0.29)) * 0.5, inside * (1.0 - 0.75 * smoothstep(900.0, 5000.0, dist)));
+	float mid = mix(0.5, turned(UV, vec2(5.3, 2.9)) * 0.6 + turned(UV, vec2(-1.7, 3.1)) * 0.4, inside * (1.0 - smoothstep(350.0, 1600.0, dist)));
 	float fine = texture(noise_tex, UV * 37.0).r;
-	float b = clamp(COLOR.r + (broad - 0.5) * 0.14, 0.0, 1.0);
+	float patch = COLOR.a + (broad - 0.5) * 0.9;
+	float b = clamp(COLOR.r + (broad - 0.5) * 0.2, 0.0, 1.0);
 	float h = UV2.x;
-	vec3 base = pal(b, vec3(0.47, 0.70, 0.36), vec3(0.88, 0.74, 0.40), vec3(0.68, 0.52, 0.74));
-	vec3 dark = pal(b, vec3(0.34, 0.60, 0.35), vec3(0.78, 0.59, 0.32), vec3(0.54, 0.40, 0.65));
-	vec3 light = pal(b, vec3(0.62, 0.79, 0.41), vec3(0.95, 0.84, 0.52), vec3(0.79, 0.64, 0.82));
+	vec3 base = pal(b, vec3(0.56, 0.73, 0.33), vec3(0.88, 0.74, 0.40), vec3(0.68, 0.52, 0.74));
+	vec3 dark = pal(b, vec3(0.40, 0.63, 0.36), vec3(0.78, 0.59, 0.32), vec3(0.54, 0.40, 0.65));
+	vec3 light = pal(b, vec3(0.71, 0.81, 0.36), vec3(0.95, 0.84, 0.52), vec3(0.79, 0.64, 0.82));
 	// Flächige Farbinseln statt Rauschen, dazu kurze Pinselstriche in der Nähe
-	vec3 grass = mix(dark, base, cut(0.44, broad * 0.6 + mid * 0.4, soft));
-	grass = mix(grass, light, cut(0.60, broad * 0.4 + mid * 0.6, soft));
+	float wide = 0.05 + 0.10 * smoothstep(100.0, 1500.0, dist);
+	vec3 grass = mix(dark, base, cut(0.42, patch + (mid - 0.5) * 0.35, wide));
+	grass = mix(grass, light, cut(0.60, patch + (mid - 0.5) * 0.35, wide));
+	// Hier und da blanke Erde
+	grass = mix(grass, vec3(0.70, 0.50, 0.32), cut(0.70, broad * 0.75 + mid * 0.25, 0.015 + soft * 0.5) * 0.8);
 	float near = 1.0 - smoothstep(120.0, 420.0, dist);
-	grass = mix(grass, dark, cut(0.66, fine, 0.02) * 0.7 * near);
-	grass = mix(grass, light, cut(0.66, 1.0 - fine, 0.02) * 0.7 * near);
+	grass = mix(grass, dark, cut(0.66, fine, 0.03) * 0.35 * near);
+	grass = mix(grass, light, cut(0.66, 1.0 - fine, 0.03) * 0.35 * near);
 	// Feine Tupfen direkt vor der Figur, an ihnen liest das Auge das Tempo ab
 	float close = 1.0 - smoothstep(25.0, 90.0, dist);
 	float grain = texture(noise_tex, UV * 151.0).r;
 	grass = mix(grass, dark, cut(0.63, grain, 0.02) * 0.55 * close);
-	vec3 rock = mix(vec3(0.55, 0.46, 0.50), vec3(0.72, 0.62, 0.60), cut(0.5, mid, soft));
+	// Dunkelgrauer Fels in Schichten
+	float layer = cut(0.5, fract(h / 13.0 + (broad - 0.5) * 1.5), 0.08) * (1.0 - smoothstep(1500.0, 5000.0, dist) * 0.7);
+	vec3 rock = mix(vec3(0.40, 0.39, 0.43), vec3(0.55, 0.53, 0.55), clamp(layer * 0.7 + cut(0.5, mid, soft) * 0.4, 0.0, 1.0));
 	vec3 sand = mix(vec3(0.96, 0.86, 0.66), vec3(0.90, 0.77, 0.56), cut(0.58, mid, soft));
 	vec3 snow = mix(vec3(0.95, 0.97, 1.0), vec3(0.80, 0.87, 0.98), cut(0.56, mid, soft));
 	// Wüste: gerippter Sand in warmen Tönen
-	vec3 dune = mix(vec3(0.95, 0.78, 0.50), vec3(0.88, 0.66, 0.40), cut(0.52, mid * 0.6 + broad * 0.4, soft));
+	vec3 dune = mix(vec3(0.95, 0.78, 0.50), vec3(0.88, 0.66, 0.40), cut(0.52, mid * 0.4 + patch * 0.6, soft + 0.03));
 	dune = mix(dune, vec3(0.80, 0.57, 0.35), cut(0.62, fine, 0.02) * 0.5 * near);
 	dune = mix(dune, vec3(0.99, 0.87, 0.62), cut(0.62, grain, 0.02) * 0.6 * close);
 	grass = mix(grass, dune, cut(0.5, COLOR.b + (broad - 0.5) * 0.35, 0.02 + soft * 0.5));
@@ -50,9 +66,9 @@ void fragment() {
 
 	float water = smoothstep(0.08, -0.08, h);
 	if (water > 0.0) {
-		float w1 = texture(noise_tex, UV * 9.0 + TIME * 0.02).r;
-		float w2 = texture(noise_tex, UV * 13.0 - TIME * 0.027).r;
-		float fade = 1.0 - smoothstep(200.0, 1800.0, dist);
+		float w1 = turned(UV + TIME * 0.002, vec2(8.3, 3.1));
+		float w2 = turned(UV - TIME * 0.002, vec2(-4.7, 12.1));
+		float fade = 1.0 - smoothstep(150.0, 900.0, dist);
 		vec3 sea = mix(vec3(0.16, 0.42, 0.68), vec3(0.21, 0.54, 0.70), cut(-26.0, h + (mid - 0.5) * 14.0, 1.0));
 		sea = mix(sea, vec3(0.33, 0.68, 0.72), cut(-7.0, h + (mid - 0.5) * 5.0, 0.4));
 		// Gezeichnete Wellenlinien und Schaumkante am Ufer

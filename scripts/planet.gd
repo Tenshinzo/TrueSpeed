@@ -162,6 +162,11 @@ func biome(q: Vector3) -> float:
 	return clampf(_biome.get_noise_3dv(q) * 0.95 + 0.5, 0.0, 1.0)
 
 
+## Große Farbflächen im Boden, wiederholen sich nirgends
+func _patches(q: Vector3) -> float:
+	return 0.5 + _crag.get_noise_3dv(q * 1.3) * 0.30 + _small.get_noise_3dv(q * 0.9) * 0.24
+
+
 ## 1 = Sandwüste
 func desert(q: Vector3) -> float:
 	return smoothstep(-0.10, -0.22, _region.get_noise_3dv(q)) * (1.0 - smoothstep(0.74, 0.80, absf(q.y) / RADIUS)) * smoothstep(0.30, 0.40, biome(q))
@@ -474,10 +479,10 @@ func _build_tile(key: int, face: int, depth: int, i: int, j: int) -> void:
 	uvs.resize(total)
 	uv2.resize(total)
 	cols.resize(total)
-	# Texturkoordinaten zählen in Feldern der Stufe 8 und passen über alle Stufen zusammen.
+	# Texturkoordinaten zählen über die ganze Würfelseite in Feldern der Stufe 8 (0 bis 256).
 	var per := 256.0 / (n * CELLS)
-	var u0 := fposmod(i * 256.0 / n, 1.0)
-	var v0 := fposmod(j * 256.0 / n, 1.0)
+	var u0 := i * 256.0 / n
+	var v0 := j * 256.0 / n
 	var bio := PackedFloat32Array()
 	var dry := PackedFloat32Array()
 	for c in 4:
@@ -497,7 +502,7 @@ func _build_tile(key: int, face: int, depth: int, i: int, j: int) -> void:
 			uv2[v] = Vector2(hs[g], 1.0 - nrm.dot(up.normalized()))
 			var fx := float(x) / CELLS
 			cols[v] = Color(lerpf(lerpf(bio[0], bio[1], fx), lerpf(bio[2], bio[3], fx), float(y) / CELLS), absf(up.y),
-				lerpf(lerpf(dry[0], dry[1], fx), lerpf(dry[2], dry[3], fx), float(y) / CELLS))
+				lerpf(lerpf(dry[0], dry[1], fx), lerpf(dry[2], dry[3], fx), float(y) / CELLS), _patches(p + cv))
 	var skirt := FACE_EDGE / (n * CELLS) * 0.45 + 1.0
 	for e in 4:
 		for x in m:
