@@ -42,10 +42,12 @@ func _ready() -> void:
 	add_child(planet)
 	for way in highways:
 		add_child(way)
-	highways[0].setup(planet)
 	highways[1].across(highways[0])
-	highways[1].setup(planet, highways[0])
+	highways[0].setup(planet, highways[1])
+	highways[1].setup(planet, highways[0], true)
 	roads.setup(planet, highways)
+	for way in highways:
+		way.build()
 	planet.highways = highways
 	planet.roads = roads
 	_find_home()
@@ -84,6 +86,9 @@ func _ready() -> void:
 		if text:
 			hud.toast(text.to_upper(), Hud.CYAN))
 	runner.ceiling_reached.connect(_on_ceiling)
+	runner.crashed.connect(_on_crash)
+	runner.bounced.connect(_on_bounce)
+	runner.tunnel_denied.connect(func() -> void: hud.toast("Aus dem Tunnel geht es nur über eine Abfahrt"))
 	restart()
 	if not bot.is_valid():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -163,7 +168,11 @@ func _process(delta: float) -> void:
 	country.mason_mat.set_shader_parameter("night", smoothstep(0.06, -0.12, daylight.sun_dir.dot(runner.up)))
 	planet.update_around(runner.position, runner.velocity(), delta)
 	cam.follow(runner, planet, delta)
-	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, delta)
+	var eye := planet.altitude(cam.position)
+	planet.set_submerged(eye < -0.5)
+	for way in highways:
+		way.show_seabed(eye < -0.5 or runner.on_rail)
+	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, eye, delta)
 	hud.sun = daylight.sun_dir
 	sounds.update(runner, delta)
 	net.update(delta, cam.position)
@@ -302,6 +311,22 @@ func _on_boom() -> void:
 	cam.bump(0.5)
 	_ring.position = planet.at_altitude(runner.position, maxf(runner.floor_height + 1.0, runner.alt - 1.0))
 	_ring.basis = Basis(Quaternion(Vector3.UP, runner.up))
+
+
+func _on_crash(impact: float) -> void:
+	auto_run = false
+	sounds.crash(impact)
+	cam.bump(0.9)
+	runner.model.fall(runner)
+	_sparks.position = runner.position + runner.up * 0.8
+	_sparks.restart()
+	_flash_time = 10.0
+
+
+func _on_bounce(impact: float) -> void:
+	sounds.thud(impact)
+	cam.bump(clampf(impact * 0.012, 0.0, 0.35))
+	runner.model.knock(impact)
 
 
 func _on_splash(speed: float) -> void:
@@ -452,7 +477,7 @@ func _update_effects(delta: float) -> void:
 	_dust.position = planet.at_altitude(p, runner.floor_height + 0.1) + runner.fwd * minf(s * 0.02, 12.0)
 	_dust.direction = up
 	_dust.gravity = -up * 9.0
-	_dust.emitting = s > 25.0 and runner.height_above() < 14.0 and not runner.on_track() and not runner.swimming
+	_dust.emitting = s > 25.0 and runner.height_above() < 3.0 + s * 0.012 and not runner.on_track() and not runner.swimming
 	# Beim Querstellen fliegt richtig Dreck.
 	var skid := runner.braking and s > 8.0 and runner.gear in [Runner.BOARD, Runner.BIKE] and not runner.airborne and not runner.on_track()
 	skid = skid or runner.drifting() and absf(runner.slip) > 0.15

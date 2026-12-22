@@ -4,6 +4,9 @@ extends RefCounted
 
 const STEP := 20.0
 const HALF_WIDTH := 3.6
+const MOUTH := 120.0            ## so lang ist das Ende am Boden offen
+const TUBE := 5.0
+const TUBE_Y := 1.6
 
 var title := ""
 var speed := 340.0              ## so schnell darf man hier höchstens fahren
@@ -76,5 +79,70 @@ func mesh(center: PackedFloat64Array) -> Mesh:
 			var a := i * 4 + k
 			var b := i * 4 + (k + 1) % 4
 			for v: int in [a, a + 4, b, b, a + 4, b + 4]:
+				st.add_index(v)
+	return st.commit()
+
+
+## Verglaster Teil, von und bis in Metern
+func glazed() -> Vector2:
+	return Vector2(0.0 if from_way else MOUTH, length if to_way else length - MOUTH)
+
+
+## Wie Highway.solid_at
+func solid_at(up: Vector3, height: float) -> Vector4:
+	if middle.distance_to(up) * Planet.RADIUS > reach + 10.0:
+		return Vector4.ZERO
+	var i := 0
+	while i < dirs.size():
+		var gap := dirs[i].distance_to(up) * Planet.RADIUS
+		if gap > 30.0:
+			i += maxi(1, int((gap - 15.0) / STEP))
+			continue
+		var t := along(i * STEP)
+		var s := i * STEP + (up - dirs[i]).dot(t) * Planet.RADIUS
+		var span := glazed()
+		if s < span.x or s > span.y:
+			return Vector4.ZERO
+		var d := dir_at(s)
+		var right := t.cross(d).normalized()
+		var side := (up - d).dot(right) * Planet.RADIUS
+		var h := height - alt_at(s)
+		var away := sqrt(side * side + (h - TUBE_Y) * (h - TUBE_Y))
+		var deep := TUBE + 0.4 - away
+		if deep <= 0.0 or h < -1.4:
+			return Vector4.ZERO
+		if h + 1.4 < minf(deep, 1.0):
+			return Vector4(-up.x, -up.y, -up.z, h + 1.4)
+		var v := (right * side + up * (h - TUBE_Y)) / maxf(away, 0.01)
+		return Vector4(v.x, v.y, v.z, deep)
+	return Vector4.ZERO
+
+
+func glass(center: PackedFloat64Array) -> Mesh:
+	const WIDE := 11
+	var cv := Vector3(center[0], center[1], center[2])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var span := glazed()
+	var first := ceili(span.x / STEP)
+	var last := floori(span.y / STEP)
+	for i in range(first, last + 1):
+		var up := dirs[i]
+		var r := along(i * STEP).cross(up).normalized()
+		var p := (up * Planet.RADIUS - cv) + up * alts[i]
+		for k in WIDE:
+			var v := Highway._arc(k, WIDE, TUBE, TUBE_Y)
+			# In der Röhre der Autobahn braucht es kein eigenes Glas.
+			var inside := false
+			for way: Highway in [from_way, to_way]:
+				inside = inside or way and way.solid_at((up + r * (v.x / Planet.RADIUS)).normalized(), alts[i] + v.y).w > 0.0
+			st.set_color(Color(1, 1, 1, 0.0 if inside else 1.0))
+			st.set_normal(-(r * v.x + up * (v.y - TUBE_Y)).normalized())
+			st.set_uv(Vector2(float(k) / (WIDE - 1), i * STEP))
+			st.add_vertex(p + r * v.x + up * v.y)
+	for i in last - first:
+		for e in WIDE - 1:
+			var q := i * WIDE + e
+			for v: int in [q, q + WIDE, q + 1, q + 1, q + WIDE, q + WIDE + 1]:
 				st.add_index(v)
 	return st.commit()

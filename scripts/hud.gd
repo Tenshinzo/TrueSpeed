@@ -239,9 +239,11 @@ func _draw_dash() -> void:
 
 	if r.swimming:
 		_prompt(font, "LEERTASTE: raus aus dem Wasser", PAPER)
+	elif r.down():
+		pass
 	elif r.gear == Runner.RUN and _amount < 0.1:
 		_prompt(font, "E  AUFS BOARD!", PAPER)
-	elif r.shift_ready >= 0.0:
+	elif r.shift_ready >= 0.0 and not (r.on_rail and r.gear == Runner.BIKE):
 		var fresh := r.shift_ready < r.perfect_window
 		if fresh or fmod(r.shift_ready, 0.7) < 0.45 and r.shift_ready < 6.0:
 			var next: String = Runner.GEARS[r.gear + 1].name

@@ -52,7 +52,7 @@ func follow(r: Runner, planet: Planet, delta: float) -> void:
 	var s := r.speed
 	var up := r.up
 	ahead = (ahead - up * ahead.dot(up)).normalized()
-	if (_look_idle > 0.7 and s > 4.0) or r.on_track():
+	if (_look_idle > 0.7 and s > 4.0 and not r.down()) or r.on_track():
 		var k := smoothstep(0.7, 1.6, _look_idle)
 		var a := ahead.signed_angle_to(r.fwd, up)
 		ahead = ahead.rotated(up, a * (1.0 - exp(-(4.5 if r.drifting() else 2.4) * k * delta))).normalized()
@@ -86,14 +86,15 @@ func follow(r: Runner, planet: Planet, delta: float) -> void:
 	var dist := 4.6 + 1.9 * _fast + 4.5 * _far + _kick * 1.6
 	var eye := focus + b * Vector3(0, 0.55 + dist * 0.03, dist)
 	# Boden zwischen Kamera und Figur: zügig ausweichen, langsam zurücksinken.
+	# In der Röhre zählt nur die Fahrbahn, der Boden darüber ist weggeschnitten.
 	var need := 0.0
-	for k: float in [1.0, 0.65]:
+	for k: float in ([] if r.on_rail else [1.0, 0.65]):
 		var q := focus.lerp(eye, k)
 		need = maxf(need, planet.floor_alt(q) + 0.7 - planet.altitude(q))
 	_lift = lerpf(_lift, need, 1.0 - exp(-(14.0 if need > _lift else 2.5) * delta))
 	eye += up * _lift
 	var low := planet.floor_alt(eye) + 0.3
-	if planet.altitude(eye) < low:
+	if planet.altitude(eye) < low and not r.on_rail:
 		eye = planet.at_altitude(eye, low)
 	position = eye
 	basis = b

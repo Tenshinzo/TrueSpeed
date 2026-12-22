@@ -10,7 +10,7 @@ const SPREAD := 95.0            ## so weit neben der Autobahn erreicht die Abfah
 var planet: Planet
 var highways: Array[Highway] = []
 var ramps: Array[Ramp] = []
-var near: Array[Ramp] = []      ## Auffahrten in der Umgebung
+var near: Array[Ramp] = []      ## Rampen in der Umgebung
 var crossings := PackedVector3Array()
 
 
@@ -22,6 +22,9 @@ func setup(p: Planet, h: Array[Highway]) -> void:
 		for i in SLOTS:
 			_try_exit(way, i)
 	for r in ramps:
+		for way: Highway in [r.from_way, r.to_way]:
+			if way:
+				way.open_for(r)
 		if r.from_way:
 			r.from_way.exits[int(r.from_dir > 0.0)].append(r)
 
@@ -29,7 +32,7 @@ func setup(p: Planet, h: Array[Highway]) -> void:
 func update(up: Vector3) -> void:
 	near.clear()
 	for r in ramps:
-		if not r.from_way and r.middle.distance_to(up) * Planet.RADIUS < r.reach + 600.0:
+		if r.middle.distance_to(up) * Planet.RADIUS < r.reach + 600.0:
 			near.append(r)
 
 

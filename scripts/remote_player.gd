@@ -88,7 +88,7 @@ static func pack(r: Runner, here: Array[float], moved: Vector3) -> PackedByteArr
 	b.encode_half(64, minf(r.air_time, 100.0))
 	b[66] = r.gear
 	b.encode_u16(67, int(r.airborne) | int(r.swimming) << 1 | int(r.on_rail) << 2 | int(r.braking) << 3
-		| int(r.dive_held) << 4 | int(r.drift_held) << 5)
+		| int(r.dive_held) << 4 | int(r.drift_held) << 5 | r.crash_state << 6)
 	return b
 
 
@@ -157,6 +157,13 @@ func receive(b: PackedByteArray) -> void:
 	p.braking = bits & 8
 	p.dive_held = bits & 16
 	p.drift_held = bits & 32
+	var fall := bits >> 6 & 3
+	if fall != p.crash_state:
+		p.crash_state = fall
+		p.crash_time = 0.0
+		p.tumble = v
+		if fall == Runner.TUMBLE:
+			p.model.fall(p)
 
 
 func set_ping(seconds: float) -> void:
@@ -214,7 +221,12 @@ func update(delta: float, eye: Vector3, me: Runner) -> void:
 		r.fwd = r.up.cross(Vector3(0.3, 0.8, 0.5)).normalized()
 	fwd = r.fwd
 	r.surface_up = r.surface_up.lerp(_want_up, k).normalized()
+	r.crash_time += delta
 	if close:
+		if r.down():
+			r.tumble = _v
+			r.alt = planet.altitude(p)
+			r.floor_height = planet.floor_alt(p)
 		r.model.animate(r, delta)
 	for i in 2:
 		_trails[i].strength = clampf((r.speed - 45.0) / 40.0, 0.0, 1.0) * 0.55 if close else 0.0

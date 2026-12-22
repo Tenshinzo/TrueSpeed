@@ -28,7 +28,7 @@ void fragment() {
 		float a = abs(x);
 		white = max(line(a, 1.6, 0.3, px), line(a, 12.6, 0.3, px));
 		white = max(white, line(a, 7.1, 0.25, px) * dash);
-		glow = max(smoothstep(13.4, 13.55, a), 1.0 - smoothstep(0.29, 0.31, a));
+		glow = max(smoothstep(13.9, 14.0, a), 1.0 - smoothstep(0.29, 0.31, a));
 	}
 	if (!ramp && abs(x) < 0.45) {
 		road = vec3(0.42, 0.44, 0.54);

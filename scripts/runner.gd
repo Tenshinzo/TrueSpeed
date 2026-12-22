@@ -13,6 +13,10 @@ signal splashed(speed: float)
 signal rail_changed(on: bool)
 signal road_changed(text: String)          ## Abfahrt oder Autobahnkreuz
 signal ceiling_reached
+signal crashed(impact: float)               ## Sturz, Aufprall in m/s
+signal bounced(impact: float)               ## Aufschlag während des Sturzes
+signal recovered                            ## wieder auf den Beinen
+signal tunnel_denied                        ## im Tunnel weder fliegen noch springen
 
 const MACH := 343.0
 const RUN := 0
@@ -42,7 +46,16 @@ const GEARS: Array[Dictionary] = [
 @export var rail_speed := 1372.0     ## Autobahn: Mach 4
 @export var rail_accel := 190.0
 @export var rail_brake := 300.0      ## so bremst der Rechner vor einer Abfahrt
+@export var hold := 24.0             ## So viel m/s² hält der Magnet an Kuppen fest ...
+@export var hold_fast := 0.13        ## ... und so viel mehr pro m/s Tempo
+@export var wall_angle := 0.62       ## Knickt der Boden um mehr als das (rad) nach oben, ist es eine Wand
+@export var crash_speed := 13.0      ## Darunter bleibt man an Hindernissen nur stehen
 @export var ceiling := 6000.0        ## Rand der Atmosphäre
+
+## Ablauf eines Sturzes
+enum { NONE, TUMBLE, LYING, RISING }
+const LIE_TIME := 1.1
+const RISE_TIME := 0.8
 
 const SPEED_LIMIT := 1372.0          ## Schneller geht es nirgends
 const MAX_STEP := 1.0 / 120.0
@@ -80,6 +93,10 @@ var surface_up := Vector3.UP         ## oben aus Sicht des Fahrzeugs
 var floor_height := 0.0
 var shift_ready := -1.0              ## Sekunden, seit das Tempo den nächsten Gang erlaubt
 var shift_cooldown := 0.0
+var crash_state := NONE
+var crash_time := 0.0                ## Sekunden im jetzigen Abschnitt des Sturzes
+var tumble := Vector3.ZERO           ## Geschwindigkeit beim Stürzen
+var landing_impact := 0.0            ## m/s der letzten Landung, senkrecht zum Boden
 var obstacles := PackedVector4Array()
 var model: RunnerModel
 
@@ -97,6 +114,7 @@ var _steered := false                ## A oder D ist noch vom letzten Spurwechse
 var _offset := Vector3.ZERO
 var _track_time := 0.0
 var _track_block := 0.0
+var _curve := 0.0                    ## Beschleunigung nach oben, um dem Boden zu folgen
 var _held := false                   ## fährt auf der Bahn über dem Boden
 var _float := 0.0                    ## Abstand zu dieser Bahn, klingt aus
 var _float_speed := 0.0
@@ -112,7 +130,7 @@ func _ready() -> void:
 
 
 func velocity() -> Vector3:
-	return fwd * speed + up * climb
+	return tumble if crash_state == TUMBLE else fwd * speed + up * climb
 
 
 func height_above() -> float:
@@ -121,6 +139,11 @@ func height_above() -> float:
 
 func on_track() -> bool:
 	return on_rail
+
+
+## Gerade gestürzt oder noch am Aufstehen
+func down() -> bool:
+	return crash_state != NONE
 
 
 func on_ramp() -> bool:
@@ -149,6 +172,7 @@ func place(d: Vector3, heading: Vector3) -> void:
 	flight_pitch = 0.0
 	airborne = false
 	_held = false
+	crash_state = NONE
 	swimming = false
 	on_rail = false
 	_ramp = null
@@ -160,14 +184,15 @@ func place(d: Vector3, heading: Vector3) -> void:
 # --- Schalten ---------------------------------------------------------------
 
 func shift_up() -> void:
-	if swimming or gear >= FLIGHT or shift_cooldown > 0.0:
+	if swimming or down() or gear >= FLIGHT or shift_cooldown > 0.0:
 		return
 	var next := GEARS[gear + 1]
 	if speed < next.ab:
 		shift_denied.emit(next.ab)
 		return
 	if gear + 1 == FLIGHT and on_track():
-		_leave_track()
+		tunnel_denied.emit()
+		return
 	var perfect := shift_ready >= 0.0 and shift_ready < perfect_window
 	_set_gear(gear + 1, perfect)
 	if perfect:
@@ -180,7 +205,7 @@ func shift_up() -> void:
 
 
 func shift_down() -> void:
-	if swimming or gear == RUN or shift_cooldown > 0.0:
+	if swimming or down() or gear == RUN or shift_cooldown > 0.0:
 		return
 	if gear == BOARD and on_track():
 		return
@@ -203,11 +228,11 @@ func _set_gear(g: int, perfect: bool) -> void:
 # --- Ablauf -----------------------------------------------------------------
 
 func advance(delta: float) -> void:
-	obstacles = planet.obstacles_near(position, 60.0) if speed < 300.0 and height_above() < 20.0 else PackedVector4Array()
+	obstacles = _find_obstacles() if not on_rail and (height_above() < 30.0 or down()) else PackedVector4Array()
 	var old := fwd
 	var old_speed := speed
 	shift_cooldown = maxf(0.0, shift_cooldown - delta)
-	if not swimming and not on_track():
+	if not swimming and not down() and not on_track():
 		_try_tracks()
 	var time := minf(delta, 0.1)
 	var steps := ceili(time / MAX_STEP)
@@ -244,7 +269,7 @@ func _update_shift_window(delta: float) -> void:
 
 
 func _ground_up() -> Vector3:
-	if on_rail or airborne or gear == FLIGHT or swimming:
+	if on_rail or airborne or gear == FLIGHT or swimming or down():
 		return up
 	# Zu Fuß steht man auch am Hang fast aufrecht. Schnell zählt nur noch der grobe Hang.
 	var much := 0.3 if gear == RUN else lerpf(0.9, 0.6, clampf(speed / MACH, 0.0, 1.0))
@@ -252,7 +277,7 @@ func _ground_up() -> Vector3:
 
 
 func _step(dt: float) -> void:
-	if swimming or on_rail:
+	if swimming or on_rail or down():
 		_held = false
 	_jump_buffer = maxf(0.0, _jump_buffer - dt)
 	_track_block = maxf(0.0, _track_block - dt)
@@ -260,13 +285,20 @@ func _step(dt: float) -> void:
 	if swimming:
 		_swim_step(dt)
 		return
+	if down():
+		_crash_step(dt)
+		return
 	if on_rail:
 		_rail_step(dt)
 		return
 	_drive(dt)
 	_steer(dt)
 	var flat := speed * cos(flight_pitch) if gear == FLIGHT else speed
+	if _hit_obstacle(flat * dt):
+		return
 	_travel(fwd * flat * dt + _swerve(flat) * dt)
+	if _hit_tunnel():
+		return
 	var h := planet.ground(position)
 	floor_height = maxf(h, 0.0)
 	on_water = h < 0.0
@@ -281,6 +313,8 @@ func _step(dt: float) -> void:
 		_ride_step(dt)
 		riding = not airborne
 	_held = riding
+	if down():
+		return
 	position = planet.at_altitude(position, alt)
 	if on_water and not airborne and gear < FLIGHT and height_above() < 16.0 and (speed < sink_speed or braking):
 		_fall_in()
@@ -375,13 +409,17 @@ func _track_height() -> Vector2:
 	for i in range(-N - 1, N + 2):
 		hs.append(planet.floor_alt(position + fwd * gap * i))
 	var wide := Vector3.ZERO      # Höhe, Steigung, Gewicht
+	var bend := Vector2.ZERO
 	var near := Vector3.ZERO
 	for i in range(1, 2 * N + 2):
 		var x := float(i - N - 1) / 2.5
 		var v := Vector3(hs[i], (hs[i + 1] - hs[i - 1]) / (2.0 * gap), 1.0)
 		wide += v * exp(-0.5 * x * x)
-		near += v * exp(-2.5 * x * x)
+		var k := exp(-2.5 * x * x)
+		near += v * k
+		bend += Vector2((hs[i + 1] - 2.0 * hs[i] + hs[i - 1]) / (gap * gap), 1.0) * k
 	wide /= wide.z
+	_curve = bend.x / bend.y * speed * speed
 	# Auf Kuppen läge das breite Mittel im Boden: Dort zählt weich der Boden direkt darunter.
 	var bump := near / near.z - wide
 	var clear := _clearance()
@@ -425,6 +463,14 @@ func _ride_step(dt: float) -> void:
 		_air_step(dt)
 		return
 	var track := _track_height()
+	if speed > crash_speed and _wall_ahead():
+		return
+	# An einer Kuppe fällt der Boden schneller weg, als der Magnet ziehen kann: abheben.
+	if speed > 20.0 and _curve < -(hold + speed * hold_fast) and climb > -speed * 0.25:
+		airborne = true
+		air_time = 0.0
+		_air_step(dt)
+		return
 	if not _held:
 		_held = true
 		_float = alt - track.x
@@ -435,6 +481,19 @@ func _ride_step(dt: float) -> void:
 	_float += _float_speed * dt
 	alt = maxf(track.x + _float, floor_height)
 	climb = track.y + _float_speed
+
+
+## Knickt der Boden direkt voraus hart nach oben, wird es ein Aufprall.
+func _wall_ahead() -> bool:
+	var far := maxf(speed * 0.03, 3.0)
+	var here := planet.floor_alt(position)
+	if alt - here > 6.0:
+		return false
+	var rise := atan((planet.floor_alt(position + fwd * far) - here) / far)
+	if rise < 0.45 or rise - atan((here - planet.floor_alt(position - fwd * far)) / far) < wall_angle:
+		return false
+	crash((up * cos(rise) - fwd * sin(rise)).normalized())
+	return true
 
 
 ## true, wenn der Boden direkt voraus viel steiler abfällt als unter dem Fahrzeug
@@ -474,8 +533,24 @@ func _air_step(dt: float) -> void:
 	var track := _track_height()
 	var fall := track.y - climb
 	if fall > 0.0 and alt - track.x <= fall / _tightness():
+		if _too_steep(track.y):
+			# Frontal in einen Hang: weiterfallen bis zum Aufschlag, nichts fängt das ab.
+			if alt <= floor_height + 0.6:
+				alt = floor_height + 0.6
+				crash(planet.normal(position, maxf(2.0, speed * 0.02)))
+			return
+		landing_impact = fall
 		_land()
 	_stay_above(dt)
+
+
+## Trifft die Flugbahn zu frontal auf den Boden? slope = Steigrate, die der Boden hier verlangt
+func _too_steep(slope: float) -> bool:
+	if speed < crash_speed:
+		return false
+	var hit := atan2(slope, speed) - atan2(climb, speed)
+	# In einen Hang hinein geht es schneller schief als auf flachem Boden.
+	return hit > (0.72 if slope > speed * 0.2 else 1.05) and (slope - climb) * cos(atan2(slope, speed)) > 26.0
 
 
 func _land() -> void:
@@ -508,6 +583,12 @@ func _fly_step(dt: float) -> void:
 		if alt - _ride_height(w) <= maxf(-climb / w, 0.0) + 6.0:
 			_set_gear(BIKE, false)
 			flight_pitch = 0.0
+	if alt < floor_height + 1.0 and speed > crash_speed:
+		var slope := _track_height().y
+		if atan2(slope, speed) - atan2(climb, speed) > 0.42:
+			alt = floor_height + 0.6
+			crash(planet.normal(position, maxf(2.0, speed * 0.02)))
+			return
 	_stay_above(dt)
 
 
@@ -551,37 +632,18 @@ func _swim_step(dt: float) -> void:
 func _try_tracks() -> void:
 	if gear == RUN or gear == FLIGHT or _track_block > 0.0 or dive_held:
 		return
-	for way in highways:
-		if absf(way.side_distance(up)) < Highway.HALF_WIDTH:
-			_try_rail(way)
-			if on_rail:
-				return
 	if speed > 6.0:
 		for r in roads.near:
-			_try_ramp(r)
+			if not r.from_way:
+				_try_ramp(r)
 			if on_rail:
 				return
-
-
-## Wer auf der Fahrbahn landet, wird mitgenommen.
-func _try_rail(way: Highway) -> void:
-	var phi := way.phi_of(up)
-	var high := alt - way.alt_at(phi)
-	if high > 9.0 or high < -2.5:
-		return
-	var match := way.heading(phi, 1.0).dot(fwd)
-	if absf(match) < 0.6:
-		return
-	_start_track(null)
-	_join(way, phi, signf(match), 0)
-	_side = way.side_distance(up) * -_rail_dir
-	_offset = position - planet.from_dir(way.beside(_phi, _rail_dir, _side), way.alt_at(_phi))
 
 
 func _try_ramp(r: Ramp) -> void:
-	# Auffahren geht im vorderen Teil, solange die Rampe noch nah am Boden ist.
+	# Auffahren geht nur vorn, wo die Röhre noch offen ist.
 	var i := 0
-	while i * Ramp.STEP < r.length * 0.6:
+	while i * Ramp.STEP < Ramp.MOUTH:
 		var d := r.dirs[i]
 		var gap := d.distance_to(up) * Planet.RADIUS
 		if gap > 60.0:
@@ -592,7 +654,7 @@ func _try_ramp(r: Ramp) -> void:
 		s += (up - d).dot(t) * Planet.RADIUS
 		var off := position - planet.from_dir(r.dir_at(s), r.alt_at(s))
 		i += 1
-		if s < 0.0 or t.dot(fwd) < 0.6 or absf(off.dot(t.cross(up))) > 11.0 or absf(off.dot(up)) > 9.0:
+		if s < 0.0 or t.dot(fwd) < 0.6 or absf(off.dot(t.cross(up))) > 8.0 or absf(off.dot(up)) > 5.0:
 			continue
 		_start_track(r)
 		_along = s
@@ -681,10 +743,8 @@ func _rail_step(dt: float) -> void:
 	if gear == BOARD and speed > 300.0:
 		_set_gear(BIKE, false)
 	if _jump_buffer > 0.0:
-		# Mit einem Satz über die rechte Leitplanke
-		fwd = fwd.rotated(up, -0.14)
-		_leave_track()
-		_hop(32.0)
+		_jump_buffer = 0.0
+		tunnel_denied.emit()
 
 
 func _change_lane() -> void:
@@ -722,19 +782,181 @@ func _leave_track() -> void:
 
 # --- Hindernisse ------------------------------------------------------------
 
-## Statt gegen Bäume zu prallen, gleitet die Figur sanft daran vorbei.
+func _find_obstacles() -> PackedVector4Array:
+	var out := planet.obstacles_near(position, maxf(60.0, velocity().length() * 0.12 + 20.0))
+	if roads:
+		for way in highways:
+			way.pillars_near(up, out)
+	return out
+
+
+## Bäume, Mauern und Pfeiler ragen hoch auf, über Felsen kann man springen.
+static func _top(w: float) -> float:
+	return 8.0 if w < 1.05 or w > 3.0 else w * 1.25
+
+
+## Prüft den Weg der nächsten Schritte gegen Stämme, Felsen, Häuser und Pfeiler.
+func _hit_obstacle(way: float) -> bool:
+	if speed < crash_speed:
+		return false
+	var r := fwd.cross(up)
+	for t in obstacles:
+		var d := Vector3(t.x, t.y, t.z) - position
+		var ahead := d.dot(fwd)
+		var side := d.dot(r)
+		var wide := t.w + 0.35
+		if ahead < -wide or absf(side) >= wide or ahead - sqrt(wide * wide - side * side) > way:
+			continue
+		# Vom Fuß des Hindernisses aus gemessen
+		var h := -d.dot(up)
+		if h > _top(t.w) or h < -4.0:
+			continue
+		if absf(side) > wide * 0.86:
+			continue
+		crash((-d + up * d.dot(up)).normalized())
+		return true
+	return false
+
+
+## Im Schritttempo gleitet die Figur sanft an Hindernissen vorbei.
 func _swerve(s: float) -> Vector3:
-	if s < 1.0 or obstacles.is_empty():
+	if s < 1.0 or s > crash_speed or obstacles.is_empty():
 		return Vector3.ZERO
 	var r := fwd.cross(up)
 	var push := 0.0
 	for t in obstacles:
 		var d := Vector3(t.x, t.y, t.z) - position
 		var ahead := d.dot(fwd)
-		if ahead < -1.0 or ahead > maxf(4.0, s * 0.35) or d.dot(up) < -9.0:
+		if ahead < -1.0 or ahead > 4.0 or d.dot(up) < -_top(t.w):
 			continue
 		var side := d.dot(r)
 		var gap := t.w + 0.9 - absf(side)
 		if gap > 0.0:
 			push += (-1.0 if side > 0.0 else 1.0) * gap / maxf(ahead / s, 0.06)
 	return r * clampf(push, -28.0, 28.0) * clampf(s / 10.0, 0.2, 1.0)
+
+
+## Glasröhre von außen: frontal gibt es einen Sturz, flach gleitet man daran entlang.
+func _hit_tunnel() -> bool:
+	var here := planet.altitude(position) if gear == FLIGHT or airborne else alt
+	var hit := _tunnel_at(here)
+	if hit.w <= 0.0:
+		return false
+	var n := Vector3(hit.x, hit.y, hit.z)
+	var into := -velocity().dot(n)
+	if into > maxf(crash_speed, speed * 0.3):
+		position += n * hit.w
+		crash(n)
+		return true
+	position += n * hit.w
+	alt = planet.altitude(position)
+	if into > 0.0:
+		var v := velocity() + n * into
+		climb = v.dot(up)
+		var flat := v - up * climb
+		if flat.length() > 1.0:
+			fwd = flat.normalized()
+			speed = minf(speed, flat.length())
+	return false
+
+
+## Steckt der Punkt in einer Röhre? xyz = Richtung nach außen, w = Tiefe
+func _tunnel_at(height: float) -> Vector4:
+	for way in highways:
+		var hit := way.solid_at(up, height)
+		if hit.w > 0.0:
+			return hit
+	if roads:
+		for r in roads.near:
+			var hit := r.solid_at(up, height)
+			if hit.w > 0.0:
+				return hit
+	return Vector4.ZERO
+
+
+# --- Sturz ------------------------------------------------------------------
+
+## n zeigt vom Hindernis weg. Die Figur fliegt los, das Fahrzeug macht sich selbständig.
+func crash(n: Vector3) -> void:
+	if down() or swimming:
+		return
+	var v := velocity()
+	var into := maxf(0.0, -v.dot(n))
+	var out := (v + n * into * 1.3) * 0.6
+	out += up * (6.0 + minf(v.length() * 0.1, 18.0))
+	tumble = out.limit_length(85.0)
+	crash_state = TUMBLE
+	crash_time = 0.0
+	gear = RUN
+	airborne = false
+	flight_pitch = 0.0
+	slip = 0.0
+	_yaw = 0.0
+	_was_below = false
+	shift_ready = -1.0
+	on_water = false
+	crashed.emit(maxf(into, 1.0))
+
+
+func _crash_step(dt: float) -> void:
+	crash_time += dt
+	if crash_state == TUMBLE:
+		_tumble_step(dt)
+	elif crash_state == LYING and crash_time > LIE_TIME:
+		crash_state = RISING
+		crash_time = 0.0
+	elif crash_state == RISING and crash_time > RISE_TIME:
+		crash_state = NONE
+		recovered.emit()
+
+
+func _tumble_step(dt: float) -> void:
+	tumble -= up * 24.0 * dt
+	_travel(tumble * dt)
+	alt = planet.altitude(position)
+	var h := planet.ground(position)
+	floor_height = maxf(h, 0.0)
+	if h < 0.0 and alt < 0.3:
+		# Ins Wasser gefallen: Das dämpft, weiter geht es schwimmend.
+		speed = tumble.length()
+		climb = clampf(tumble.dot(up), -20.0, 0.0)
+		crash_state = NONE
+		on_water = true
+		_fall_in()
+		recovered.emit()
+		return
+	var touching := alt < floor_height + 0.05
+	if touching:
+		alt = floor_height
+		_bounce(planet.normal(position, 1.5), 0.42)
+		tumble *= exp(-1.5 * dt) if tumble.length() > 8.0 else exp(-4.0 * dt)
+	for t in obstacles:
+		var d := position - Vector3(t.x, t.y, t.z)
+		var high := d.dot(up)
+		d -= up * high
+		if d.length() < t.w + 0.4 and high < _top(t.w) and high > -4.0 and d.length() > 0.01:
+			position += d.normalized() * (t.w + 0.4 - d.length())
+			_bounce(d.normalized(), 0.4)
+	var hit := _tunnel_at(alt)
+	if hit.w > 0.0:
+		position += Vector3(hit.x, hit.y, hit.z) * hit.w
+		alt = maxf(planet.altitude(position), floor_height)
+		_bounce(Vector3(hit.x, hit.y, hit.z), 0.45)
+	position = planet.at_altitude(position, alt)
+	climb = tumble.dot(up)
+	speed = (tumble - up * climb).length()
+	if (touching and tumble.length() < 3.0 and crash_time > 0.7) or crash_time > 6.0 and touching:
+		crash_state = LYING
+		crash_time = 0.0
+		tumble = Vector3.ZERO
+		speed = 0.0
+		climb = 0.0
+
+
+func _bounce(n: Vector3, back: float) -> void:
+	var into := -tumble.dot(n)
+	if into <= 0.0:
+		return
+	tumble += n * into * (1.0 + (back if into > 4.0 else 0.0))
+	if into > 4.0:
+		bounced.emit(into)

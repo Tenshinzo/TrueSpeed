@@ -16,9 +16,9 @@ var ruins: Array[Dictionary] = []
 
 
 func _initialize() -> void:
-	ways[0].setup(planet)
 	ways[1].across(ways[0])
-	ways[1].setup(planet, ways[0])
+	ways[0].setup(planet, ways[1])
+	ways[1].setup(planet, ways[0], true)
 	roads.setup(planet, ways)
 	var main := preload("res://scripts/main.gd").new()
 	main.planet.free()

@@ -195,6 +195,14 @@ func animate(r: Runner, delta: float) -> void:
 	craft.retro = lerpf(craft.retro, _brake if r.gear == Runner.FLIGHT else 0.0, 1.0 - exp(-12.0 * delta))
 	craft.refresh(Time.get_ticks_msec() * 0.001)
 
+	if r.down():
+		_fall_pose(r, delta)
+		return
+	if _fallen:
+		_fallen = false
+		craft.top_level = false
+		craft.transform = Transform3D.IDENTITY
+
 	# Ausrichtung: folgt Laufrichtung, Hang und Kurvenlage.
 	var want_up := r.surface_up
 	_up = _up.lerp(want_up, 1.0 - exp(-10.0 * delta)).normalized()
@@ -270,6 +278,116 @@ func animate(r: Runner, delta: float) -> void:
 		_pose[i] = lerpf(_pose[i], target[i], k)
 	_idle = move_toward(_idle, 1.0 if on_foot and s < 0.4 and not r.airborne and not r.swimming else 0.0, delta * (1.6 if s < 0.4 else 6.0))
 	_apply_pose()
+
+
+# --- Sturz ---------------------------------------------------------------------------
+
+const FLOP: Array[float] = [0.95, 0.0, 0.0, 0.0, 0.15, 0.1, 0.0,
+	0.35, -0.25, -0.35, 0.45, -0.75, -0.45, -0.3, 0.6, -0.9, 1.0, 0.5, 0.7]
+
+var _fallen := false
+var _turn := Quaternion.IDENTITY     ## Lage des Körpers beim Stürzen
+var _limbs: Array[float] = []        ## Schwung der Gelenke
+var _gear_at := Vector3.ZERO         ## Fahrzeug, gemessen von der Figur aus
+var _gear_v := Vector3.ZERO
+var _gear_turn := Quaternion.IDENTITY
+var _gear_spin := Vector3.ZERO
+
+
+## Beginn eines Sturzes: Figur und Fahrzeug trennen sich.
+func fall(r: Runner) -> void:
+	_fallen = true
+	_turn = basis.get_rotation_quaternion()
+	_limbs.resize(19)
+	for i in 19:
+		_limbs[i] = randf_range(-9.0, 9.0)
+	_spin = 0.0
+	craft.top_level = true
+	_gear_at = r.up * 0.4
+	var side := r.fwd.cross(r.up) * (1.0 if randf() < 0.5 else -1.0)
+	_gear_v = r.tumble * randf_range(0.7, 1.05) + side * randf_range(3.0, 8.0) + r.up * randf_range(2.0, 6.0)
+	_gear_turn = _turn
+	_gear_spin = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 12.0
+
+
+## Ein Aufschlag schleudert Arme und Beine neu herum.
+func knock(impact: float) -> void:
+	for i in _limbs.size():
+		_limbs[i] += randf_range(-1.0, 1.0) * minf(impact, 25.0) * 0.8
+
+
+func _fall_pose(r: Runner, delta: float) -> void:
+	if not _fallen:
+		fall(r)
+	delta = minf(delta, 0.05)
+	var up := r.up
+	var fast := r.tumble.length()
+	var standing := Basis.looking_at((r.fwd - up * r.fwd.dot(up)).normalized(), up).get_rotation_quaternion()
+	# Flach auf dem Rücken oder dem Bauch, je nachdem, was gerade näher ist
+	var face := signf((_turn * Vector3.FORWARD).dot(up))
+	var lying := Basis.looking_at(up * (1.0 if face >= 0.0 else -1.0), (_turn * Vector3.UP - up * (_turn * Vector3.UP).dot(up) + r.fwd * 0.01).normalized()).get_rotation_quaternion()
+	var rise := 0.0
+	if r.crash_state == Runner.TUMBLE:
+		var axis := up.cross(r.tumble)
+		if axis.length() > 0.5:
+			_turn = (Quaternion(axis.normalized(), minf(fast * 0.55, 13.0) * delta) * _turn).normalized()
+		if fast < 7.0 and r.alt < r.floor_height + 0.3:
+			_turn = _turn.slerp(lying, 1.0 - exp(-(7.0 - fast) * delta))
+	elif r.crash_state == Runner.LYING:
+		_turn = _turn.slerp(lying, 1.0 - exp(-9.0 * delta))
+	else:
+		rise = smoothstep(0.0, 1.0, r.crash_time / Runner.RISE_TIME)
+		_turn = _turn.slerp(standing, 1.0 - exp(-(2.0 + 14.0 * rise) * delta))
+	basis = Basis(_turn)
+	# Gedreht wird um die Körpermitte, im Liegen kommt sie bis kurz über den Boden herunter.
+	var flat := 1.0 - absf((_turn * Vector3.UP).dot(up))
+	position = up * lerpf(0.95, 0.24, flat) - basis * Vector3(0, 0.95, 0)
+
+	# Gelenke hängen an weichen Federn und schlenkern im Takt der Drehung nach.
+	if _pose.is_empty():
+		_pose = FLOP.duplicate()
+	var stand := _run_pose(0.0, r, delta)
+	for i in range(3, 19):
+		var goal := lerpf(FLOP[i], stand[i], rise)
+		_limbs[i] += ((goal - _pose[i]) * lerpf(30.0, 160.0, rise) - _limbs[i] * lerpf(3.0, 22.0, rise)) * delta
+		_limbs[i] += sin(r.crash_time * (7.0 + i * 1.3) + i) * minf(fast, 30.0) * 1.6 * delta
+		_pose[i] = clampf(_pose[i] + _limbs[i] * delta, -2.4, 2.4)
+	for i: int in [11, 12]:
+		_pose[i] = clampf(_pose[i], -2.2, 0.0)
+	for i: int in [17, 18]:
+		_pose[i] = clampf(_pose[i], 0.0, 2.2)
+	for i in 3:
+		_pose[i] = lerpf(_pose[i], FLOP[i], 1.0 - exp(-10.0 * delta))
+	_idle = 0.0
+	_apply_pose()
+	_throw_craft(r, delta, rise)
+	_up = up
+	_pitch = 0.0
+	_roll = 0.0
+	_frame = Basis(standing)
+
+
+## Das Fahrzeug überschlägt sich für sich allein und kommt beim Aufstehen zurück unter den Arm.
+func _throw_craft(r: Runner, delta: float, rise: float) -> void:
+	var up := r.up
+	craft.visible = true
+	_gear_v -= up * 24.0 * delta
+	_gear_at += (_gear_v - r.tumble) * delta
+	var at := r.position + _gear_at
+	var low := r.planet.floor_alt(at) + 0.25 - r.planet.altitude(at)
+	if low > 0.0:
+		_gear_at += up * low
+		var n := r.planet.normal(at, 1.5)
+		var into := -_gear_v.dot(n)
+		if into > 0.0:
+			_gear_v += n * into * (1.4 if into > 3.0 else 1.0)
+			_gear_spin *= 0.7
+		_gear_v *= exp(-1.6 * delta)
+		_gear_spin *= exp(-1.8 * delta)
+	if _gear_spin.length() > 0.01:
+		_gear_turn = (Quaternion(_gear_spin.normalized(), _gear_spin.length() * delta) * _gear_turn).normalized()
+	var free := Transform3D(Basis(_gear_turn), r.position + _gear_at)
+	craft.global_transform = free.interpolate_with(global_transform, rise) if rise > 0.0 else free
 
 
 static func _blend(into: Array[float], other: Array[float], k: float) -> void:

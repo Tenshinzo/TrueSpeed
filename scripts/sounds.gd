@@ -19,6 +19,8 @@ var _whoosh := AudioStreamPlayer.new()
 var _click := AudioStreamPlayer.new()
 var _boom := AudioStreamPlayer.new()
 var _splash := AudioStreamPlayer.new()
+var _thud := AudioStreamPlayer.new()
+var _crash := AudioStreamPlayer.new()
 var _rail_mix := 0.0
 var _duck := 0.0
 var _skid := AudioStreamPlayer.new()
@@ -40,13 +42,16 @@ func _ready() -> void:
 	_setup(_click, _wav(_level(_clunk(), 0.12)), -3.0)
 	_setup(_boom, _wav(_level(_shape(_noise(1.8, 0.035), 3.2), 0.17)), 0.0)
 	_setup(_splash, _wav(_level(_shape(_noise(0.9, 0.35), 5.0), 0.13)), -2.0)
+	_setup(_thud, _wav(_level(_shape(_noise(0.35, 0.10), 14.0), 0.13)), -4.0)
+	_setup(_crash, _wav(_level(_blend(_shape(_noise(1.0, 0.30), 5.0), _shape(_tones(1.0, [[310.0, 0.5], [523.0, 0.35], [871.0, 0.3], [1290.0, 0.2]], 3.0), 7.0), 0.35), 0.15)), 0.0)
 	randomize()
 	for p: AudioStreamPlayer in _loops + [_rail]:
 		p.bus = bus(&"Antrieb")
 	_wind.bus = bus(&"Wind")
-	for p: AudioStreamPlayer in [_step, _land, _whoosh, _click, _boom, _splash, _skid]:
+	for p: AudioStreamPlayer in [_step, _land, _whoosh, _click, _boom, _splash, _skid, _thud, _crash]:
 		p.bus = bus(&"Effekte")
 	_step.max_polyphony = 3
+	_thud.max_polyphony = 3
 	for p: AudioStreamPlayer in _loops + [_wind, _rail, _skid]:
 		p.play()
 	# Sicherheitsnetz: Überlagerungen werden nie lauter als dieser Deckel.
@@ -133,6 +138,19 @@ func shift(to: int, perfect: bool) -> void:
 func boom() -> void:
 	_duck = 1.0
 	_boom.play()
+
+
+func crash(impact: float) -> void:
+	_duck = 0.7
+	_crash.volume_db = lerpf(-8.0, 0.0, clampf(impact / 120.0, 0.0, 1.0))
+	_crash.pitch_scale = randf_range(0.85, 1.05)
+	_crash.play()
+
+
+func thud(impact: float) -> void:
+	_thud.volume_db = lerpf(-14.0, -3.0, clampf(impact / 40.0, 0.0, 1.0))
+	_thud.pitch_scale = randf_range(0.8, 1.2)
+	_thud.play()
 
 
 func skid(on: bool) -> void:
@@ -239,17 +257,23 @@ static func _level(raw: PackedFloat32Array, rms: float) -> PackedFloat32Array:
 
 
 static func _wav(raw: PackedFloat32Array, loop := false) -> AudioStreamWAV:
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	if loop:
+		# Beim Mischen wird über die Nahtstelle hinaus gelesen. Dort muss die Schleife weitergehen,
+		# sonst knackt es bei jedem Durchlauf.
+		const EDGE := 32
+		var n := raw.size()
+		raw = raw.slice(n - EDGE) + raw + raw.slice(0, EDGE)
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = EDGE
+		w.loop_end = EDGE + n
 	var data := PackedByteArray()
 	data.resize(raw.size() * 2)
 	for i in raw.size():
 		data.encode_s16(i * 2, int(raw[i] * 32000.0))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = RATE
 	w.data = data
-	if loop:
-		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		w.loop_end = raw.size()
 	return w
 
 

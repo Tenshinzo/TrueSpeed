@@ -49,7 +49,8 @@ func start_at(up: Vector3, elevation: float) -> void:
 	sun_lon = atan2(-up.z, up.x) - (PI * 0.5 - elevation)
 
 
-func update(up: Vector3, move: Vector3, alt: float, delta: float) -> void:
+## eye = Höhe der Kamera, unter null ist sie im Meer
+func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) -> void:
 	sun_lon -= TAU / DAY * delta
 	sun_dir = Vector3(cos(sun_lon), 0.12, -sin(sun_lon)).normalized()
 	var e := sun_dir.dot(up)
@@ -70,7 +71,17 @@ func update(up: Vector3, move: Vector3, alt: float, delta: float) -> void:
 	env.ambient_light_color = _mix3(Color(0.62, 0.72, 0.95), Color(0.74, 0.62, 0.86), Color(0.36, 0.42, 0.78), day, dusk, night)
 	env.ambient_light_energy = 0.55
 	env.fog_light_color = Color(pow(horizon.r, 1.2), pow(horizon.g, 1.2), pow(horizon.b, 1.2))
-	env.fog_depth_end = 10500.0 + alt * 3.0
+	env.fog_depth_begin = 120.0
+	env.fog_depth_end = 10500.0 + maxf(alt, 0.0) * 3.0
+	env.fog_depth_curve = 0.62
+	env.fog_sky_affect = 0.0
+	if eye < -0.5:
+		# Unter Wasser: blaugrün, mit der Tiefe dunkler, Sicht nur ein paar hundert Meter
+		env.fog_light_color = Color(0.05, 0.36, 0.50).lerp(Color(0.02, 0.17, 0.33), clampf(-eye / 60.0, 0.0, 1.0)) * lerpf(1.0, 0.45, night)
+		env.fog_depth_begin = 4.0
+		env.fog_depth_end = 420.0
+		env.fog_depth_curve = 0.8
+		env.fog_sky_affect = 1.0
 
 	var east := Vector3.UP.cross(up)
 	east = east.normalized() if east.length() > 0.01 else Vector3.RIGHT

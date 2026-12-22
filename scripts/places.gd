@@ -38,6 +38,7 @@ var areas: Array[Dictionary] = []      ## {name, dir}
 var _items: Array[Item] = []
 var _next := 0.0
 var _ramp_mat := ShaderMaterial.new()
+var _glass_mat := ShaderMaterial.new()
 var _board_mat: Material
 var _pole_mat: Material
 
@@ -49,6 +50,7 @@ func setup(p: Planet, h: Array[Highway], r: Roads) -> void:
 	roads = r
 	_ramp_mat.shader = preload("res://shaders/highway.gdshader")
 	_ramp_mat.set_shader_parameter("ramp", true)
+	_glass_mat.shader = preload("res://shaders/glass.gdshader")
 	# Ohne Lichtberechnung, damit die Schrift bei jedem Sonnenstand lesbar bleibt.
 	var board := StandardMaterial3D.new()
 	board.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -182,7 +184,7 @@ func _name_ramps() -> void:
 			for m: float in [1600.0, 60.0]:
 				var phi := r.from_way.walk(r.from_phi, -m * r.from_dir)
 				var text := r.title.replace("  ", "\n") + ("\n1,6 km" if m > 100.0 else "")
-				_road_sign(r.from_way.beside(phi, r.from_dir, 25.0), r.from_way.alt_at(phi), r.from_way.heading(phi, r.from_dir), text)
+				_add(r.from_way.beside(phi, r.from_dir, 6.0), r.from_way.alt_at(phi), _make_hanging.bind(r.from_way.heading(phi, r.from_dir), text, "", Vector2(11.0, 4.6), 13.4))
 		else:
 			var f := r.along(0.0)
 			var d := r.dirs[0]
@@ -204,6 +206,11 @@ func _make_ramp(center: PackedFloat64Array, r: Ramp) -> Node3D:
 	node.mesh = r.mesh(center)
 	node.material_override = _ramp_mat
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var glass := MeshInstance3D.new()
+	glass.mesh = r.glass(center)
+	glass.material_override = _glass_mat
+	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(glass)
 	var cv := Vector3(center[0], center[1], center[2])
 	for i in range(3, r.dirs.size(), 5):
 		var up := r.dirs[i]
@@ -249,7 +256,7 @@ func _put_signs() -> void:
 			var phi := (i + 0.5) * TAU / 32.0
 			var d := way.dir_at(phi)
 			var f := (way.dir_at(phi + 0.001) - way.dir_at(phi - 0.001)).normalized()
-			_add(d, way.alt_at(phi), _make_gantry.bind(f, _route_text(way, phi, 1.0), _route_text(way, phi, -1.0)))
+			_add(d, way.alt_at(phi), _make_hanging.bind(f, _route_text(way, phi, 1.0), _route_text(way, phi, -1.0), Vector2(20.0, 5.0), 15.6))
 		for i in 26:
 			var phi := (i + 0.2) * TAU / 26.0
 			var d := way.dir_at(phi)
@@ -284,13 +291,12 @@ func _route_text(way: Highway, phi: float, dir: float) -> String:
 	return "\n".join(rows.slice(0, 2))
 
 
-func _make_gantry(center: PackedFloat64Array, f: Vector3, ahead: String, back: String) -> Node3D:
+## Tafel unter dem Glasdach
+func _make_hanging(center: PackedFloat64Array, f: Vector3, ahead: String, back: String, size: Vector2, y: float) -> Node3D:
 	var up := Vector3(center[0], center[1], center[2]).normalized()
 	var node := Node3D.new()
-	node.basis = Basis.looking_at(f, up)
-	for s: float in [-1.0, 1.0]:
-		_box(node, Vector3(1.4, 36.0, 1.4), Vector3(s * 21.0, 14.0, 0), _pole_mat)
-	_panel(node, Vector2(46.0, 15.0), 28.0, ahead, back)
+	node.basis = Basis.looking_at((f - up * f.dot(up)).normalized(), up)
+	_panel(node, size, y, ahead, back)
 	return node
 
 

@@ -21,6 +21,9 @@ const SPLIT := 1.9
 const GRASS := 0
 const TREES := 1
 
+const PASSES: Array[Vector3] = [Vector3(-0.9502, -0.1616, 0.2664), Vector3(0.0620, 0.8960, 0.4397), Vector3(0.4301, 0.0642, 0.9005),
+	Vector3(0.2465, -0.9649, 0.0904), Vector3(-0.1287, 0.9712, 0.2004)]
+
 const BASE: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]
 const AXIS_U: Array[Vector3] = [Vector3.UP, Vector3.BACK, Vector3.BACK, Vector3.RIGHT, Vector3.RIGHT, Vector3.UP]
 const AXIS_V: Array[Vector3] = [Vector3.BACK, Vector3.UP, Vector3.RIGHT, Vector3.BACK, Vector3.UP, Vector3.RIGHT]
@@ -74,7 +77,9 @@ var _p := Vector3.ZERO
 var _ahead := Vector3.ZERO
 var _max_depth := 9
 var _max_tasks := 4
+var _submerged := false
 var ground_material: ShaderMaterial
+var cut_material: ShaderMaterial     ## lässt den Boden dort weg, wo eine Autobahnröhre hindurchführt
 var grass_material: ShaderMaterial
 var _tree_meshes: Array = []        ## nahe und ferne Fassung aller Bäume
 var _tufts: Array[Mesh] = []         ## nahe und ferne Fassung des Grases
@@ -105,6 +110,9 @@ func _ready() -> void:
 	ground_material = ShaderMaterial.new()
 	ground_material.shader = preload("res://shaders/ground.gdshader")
 	ground_material.set_shader_parameter("noise_tex", noise)
+	cut_material = ShaderMaterial.new()
+	cut_material.shader = preload("res://shaders/ground_cut.gdshader")
+	cut_material.set_shader_parameter("noise_tex", noise)
 	# Reihenfolge wie in _build_trees: Nadelbaum, Herbstbaum, Fels, Laubbaum
 	for near: bool in [true, false]:
 		var kinds: Array[Mesh] = [MeshKit.pine(near), MeshKit.broad_tree(Color(0.62, 0.36, 0.20), Color(0.96, 0.72, 0.34), near),
@@ -128,6 +136,23 @@ func _exit_tree() -> void:
 ## Höhe über dem Meeresspiegel. q = Punkt auf der Kugel mit Radius RADIUS.
 ## Eine sehr grobe Karte (_region) entscheidet, ob es hier gebirgig, hügelig oder flach ist.
 func height(q: Vector3) -> float:
+	return _shape(q, true)
+
+
+## Unter Wasser stört die Meeresfläche des Bodens, dort zeichnet die Autobahn ihre eigene.
+func set_submerged(on: bool) -> void:
+	if on != _submerged:
+		_submerged = on
+		ground_material.set_shader_parameter("submerged", on)
+		cut_material.set_shader_parameter("submerged", on)
+
+
+## Gleiche Landschaft, aber ohne die Berge über den Tunneln. Danach richtet sich die Autobahn.
+func road_height(q: Vector3) -> float:
+	return _shape(q, false)
+
+
+func _shape(q: Vector3, passes: bool) -> float:
 	var c := _continent.get_noise_3dv(q) + 0.12
 	var land := smoothstep(-0.25, 0.25, c)
 	var region := _region.get_noise_3dv(q)
@@ -138,6 +163,8 @@ func height(q: Vector3) -> float:
 	var peaks := smoothstep(0.02, 0.38, region) * land
 	if peaks > 0.0 or flat > 0.0:
 		var away := _off_road(q)
+		if passes and away < 1.0:
+			away = maxf(away, _in_pass(q))
 		if peaks > 0.0 and away > 0.0:
 			# Gebirge: lange Grate, dazwischen Täler und Pässe
 			var ridge := 1.0 - absf(_mountain.get_noise_3dv(q))
@@ -161,6 +188,14 @@ func height(q: Vector3) -> float:
 static func _off_road(q: Vector3) -> float:
 	return smoothstep(0.085, 0.17, absf(q.y * 0.91309 + q.z * 0.40776) / RADIUS) \
 		* smoothstep(0.075, 0.16, absf(q.x * 0.87758 + q.y * 0.19549 - q.z * 0.43776) / RADIUS)
+
+
+## Stellen, an denen das Gebirge bis über die Autobahn reicht. Dort läuft sie als Tunnel durch den Fels.
+static func _in_pass(q: Vector3) -> float:
+	var most := 0.0
+	for c in PASSES:
+		most = maxf(most, smoothstep(7000.0, 3500.0, q.distance_to(c * RADIUS)))
+	return most
 
 
 func floor_height_at(q: Vector3) -> float:
@@ -538,8 +573,11 @@ func _build_tile(key: int, face: int, depth: int, i: int, j: int) -> void:
 			uvs[dst] = uvs[src]
 			uv2[dst] = uv2[src]
 			cols[dst] = cols[src]
+	var cut := _cut_map(verts, cv, FACE_EDGE / n)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
+	if not cut.is_empty():
+		arrays[Mesh.ARRAY_CUSTOM0] = cut
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
@@ -547,6 +585,32 @@ func _build_tile(key: int, face: int, depth: int, i: int, j: int) -> void:
 	arrays[Mesh.ARRAY_COLOR] = cols
 	arrays[Mesh.ARRAY_INDEX] = _indices
 	_push({key = key, center = center, size = FACE_EDGE / n, arrays = arrays})
+
+
+## Lage jedes Punktes zur nächsten Autobahn (Meter seitlich, Meter über der Fahrbahn), leer wenn keine den Boden berührt
+func _cut_map(verts: PackedVector3Array, cv: Vector3, size: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var mid := cv.normalized()
+	var ways: Array[Highway] = []
+	for way in highways:
+		if absf(way.side_distance(mid)) < size * 0.75 + 30.0 and way.meets_ground(way.phi_of(mid), size * 0.8):
+			ways.append(way)
+	if ways.is_empty():
+		return out
+	out.resize(verts.size() * 2)
+	for i in verts.size():
+		var p := verts[i] + cv
+		var d := p.normalized()
+		var side := 9999.0
+		var high := 9999.0
+		for way in ways:
+			var x := way.side_distance(d)
+			if absf(x) < absf(side):
+				side = x
+				high = p.length() - RADIUS - way.alt_at(way.phi_of(d))
+		out[i * 2] = side
+		out[i * 2 + 1] = high
+	return out
 
 
 static func _edge(e: int, i: int) -> int:
@@ -631,7 +695,7 @@ func _build_grass(key: int, face: int, i: int, j: int) -> void:
 	for t in 420:
 		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
 		var h := height(q)
-		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 10.6):
+		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 10.6) or _in_tunnel(q, h, clear):
 			continue
 		# Gleiche Farbflächen wie der Boden darunter
 		var patch := smoothstep(0.34, 0.64, _patches(q))
@@ -676,6 +740,13 @@ static func _on_road(q: Vector3, clear: Dictionary, wide: float, narrow: float) 
 	return false
 
 
+static func _in_tunnel(q: Vector3, h: float, clear: Dictionary) -> bool:
+	for way: Highway in clear.ways:
+		if absf(way.side_distance(q / RADIUS)) < 18.0 and h > way.alt_at(way.phi_of(q)) - 3.0:
+			return true
+	return false
+
+
 static func grass_color(b: float) -> Color:
 	var green := Color(0.60, 0.75, 0.31)
 	var gold := Color(0.93, 0.79, 0.44)
@@ -693,8 +764,10 @@ static func _append_instance(buf: PackedFloat32Array, p: Vector3, up: Vector3, y
 
 func _add_tile(r: Dictionary) -> void:
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, r.arrays)
-	mesh.surface_set_material(0, ground_material)
+	var cut: bool = r.arrays[Mesh.ARRAY_CUSTOM0] != null
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, r.arrays, [], {},
+		Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if cut else 0)
+	mesh.surface_set_material(0, cut_material if cut else ground_material)
 	var t := Tile.new()
 	t.node = MeshInstance3D.new()
 	t.node.mesh = mesh
