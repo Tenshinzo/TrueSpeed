@@ -196,27 +196,34 @@ static func _facet(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Col
 		st.add_vertex(p)
 
 
-## Dichtes Büschel aus gebogenen Halmen: unten dunkel, Spitzen hell
-static func tuft() -> Mesh:
+## Dichtes Büschel aus gebogenen Halmen: unten dunkel, Spitzen hell.
+## Fern reichen weniger, dafür breitere Halme aus je einem Dreieck.
+static func tuft(near: bool, mat: Material) -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
-	for i in 9:
+	var blades := 9 if near else 6
+	for i in blades:
 		var a := i * 2.39996
-		var root := Vector3(cos(a), 0, sin(a)) * 0.62 * sqrt((i + 0.5) / 9.0)
+		var root := Vector3(cos(a), 0, sin(a)) * 0.62 * sqrt((i + 0.5) / blades)
 		var bend := Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU)
 		var side := bend.cross(Vector3.UP) * rng.randf_range(0.045, 0.07)
 		var h := rng.randf_range(0.6, 1.0)
 		var mid := root + Vector3(0, h * 0.55, 0) + bend * h * 0.10
 		var tip := root + Vector3(0, h, 0) + bend * h * 0.36
 		var g := rng.randf_range(0.94, 1.06)
+		if not near:
+			side *= 1.6
+			for v: Array in [[root - side, 0.80], [root + side, 0.80], [tip, 1.26]]:
+				st.set_normal(Vector3.UP)
+				st.set_color(Color(v[1] * g, v[1] * g, v[1] * g * 0.96))
+				st.add_vertex(v[0])
+			continue
 		for v: Array in [[root - side, 0.74], [root + side, 0.74], [mid + side * 0.7, 1.0], [root - side, 0.74], [mid + side * 0.7, 1.0], [mid - side * 0.7, 1.0],
 				[mid - side * 0.7, 1.0], [mid + side * 0.7, 1.0], [tip, 1.26]]:
 			st.set_normal(Vector3.UP)
 			st.set_color(Color(v[1] * g, v[1] * g, v[1] * g * 0.96))
 			st.add_vertex(v[0])
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/grass.gdshader")
 	st.set_material(mat)
 	return st.commit()

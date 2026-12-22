@@ -77,7 +77,7 @@ var _max_tasks := 4
 var ground_material: ShaderMaterial
 var grass_material: ShaderMaterial
 var _tree_meshes: Array = []        ## nahe und ferne Fassung aller Bäume
-var _tuft: Mesh
+var _tufts: Array[Mesh] = []         ## nahe und ferne Fassung des Grases
 
 
 func _init() -> void:
@@ -110,8 +110,9 @@ func _ready() -> void:
 		var kinds: Array[Mesh] = [MeshKit.pine(near), MeshKit.broad_tree(Color(0.62, 0.36, 0.20), Color(0.96, 0.72, 0.34), near),
 			MeshKit.rock(), MeshKit.broad_tree(Color(0.16, 0.36, 0.17), Color(0.50, 0.70, 0.24), near)]
 		_tree_meshes.append(kinds)
-	_tuft = MeshKit.tuft()
-	grass_material = _tuft.surface_get_material(0)
+	grass_material = ShaderMaterial.new()
+	grass_material.shader = preload("res://shaders/grass.gdshader")
+	_tufts = [MeshKit.tuft(true, grass_material), MeshKit.tuft(false, grass_material)]
 
 
 func _exit_tree() -> void:
@@ -392,13 +393,14 @@ func _scan_field(kind: int, depth: int, radius: int, on: bool, up: Vector3) -> v
 			layer.erase(key)
 	if not on:
 		return
-	if kind == TREES:
-		for f: Field in layer.values():
-			var near := f.node.position.distance_to(foot) < size * (1.15 if f.near else 1.0)
-			if near != f.near:
-				f.near = near
-				for part: Array in f.parts:
-					part[0].mesh = _tree_meshes[0 if near else 1][part[1]]
+	# Nur die Felder in der Nähe zeigen die feine Fassung, beim Gras rund 45 m.
+	var close := size * (1.0 if kind == TREES else 1.9)
+	for f: Field in layer.values():
+		var near := f.node.position.distance_to(foot) < close * (1.15 if f.near else 1.0)
+		if near != f.near:
+			f.near = near
+			for part: Array in f.parts:
+				part[0].mesh = _field_mesh(kind, near, part[1])
 	var c := _cell_of(up, depth)
 	var n := 1 << depth
 	for x in range(-radius, radius + 1):
@@ -413,6 +415,10 @@ func _scan_field(kind: int, depth: int, radius: int, on: bool, up: Vector3) -> v
 			var key := _key(kind, cell.x, depth, cell.y, cell.z)
 			if not layer.has(key):
 				_want(key, cell.x, depth, cell.y, cell.z, 0.3 + r * 0.4)
+
+
+func _field_mesh(kind: int, near: bool, k: int) -> Mesh:
+	return _tufts[0 if near else 1] if kind == GRASS else _tree_meshes[0 if near else 1][k]
 
 
 func _start_tasks() -> void:
@@ -717,11 +723,10 @@ func _add_field(r: Dictionary) -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		mm.mesh = _tuft if kind == GRASS else _tree_meshes[1][k]
+		mm.mesh = _field_mesh(kind, false, k)
 		mm.instance_count = r.bufs[k].size() / 16
 		mm.buffer = r.bufs[k]
-		if kind == TREES:
-			f.parts.append([mm, k])
+		f.parts.append([mm, k])
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		if kind == GRASS:
