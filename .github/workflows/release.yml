@@ -1,8 +1,10 @@
 name: Veröffentlichen
 
 # Ein Tag wie v0.4.0 baut das Spiel und legt es als Release ab. Das Spiel sucht dort nach Updates.
+# Auf main wird nur probeweise gebaut, veröffentlicht wird dabei nichts.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
@@ -16,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Version prüfen
+        if: github.ref_type == 'tag'
         run: grep -qx "config/version=\"${GITHUB_REF_NAME#v}\"" project.godot
       - name: Godot laden
         run: |
@@ -41,7 +44,14 @@ jobs:
           mkdir -p build/windows/Lizenzen
           cp addons/webrtc_native/LICENSE* licenses/GODOT.txt build/windows/Lizenzen/
           (cd build/windows && zip -r ../TrueSpeed-Windows.zip .)
+      - name: Kurz starten
+        run: |
+          log=$("$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" --headless --path . --fixed-fps 60 -s tests/soak.gd -- 20 2>&1)
+          echo "$log"
+          grep -q "^Fehler 0 " <<< "$log"
+          ! grep -q "SCRIPT ERROR" <<< "$log"
       - name: Release anlegen
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
