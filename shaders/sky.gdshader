@@ -31,10 +31,10 @@ void sky() {
 		float n = texture(noise_tex, p + TIME * 0.0008).r * 0.7 + texture(noise_tex, p * 4.0 - TIME * 0.0012).r * 0.3;
 		float m = texture(noise_tex, p + to_sun + TIME * 0.0008).r * 0.7 + texture(noise_tex, (p + to_sun) * 4.0 - TIME * 0.0012).r * 0.3;
 		float far = smoothstep(0.02, 0.16, raw);
-		float cl = smoothstep(0.555, 0.57, n) * far;
-		float lit = smoothstep(-0.004, 0.004, n - m + 0.012);
+		float cl = smoothstep(0.545, 0.60, n) * far;
+		float lit = smoothstep(-0.018, 0.016, n - m + 0.010);
 		vec3 bright = mix(vec3(1.0, 0.98, 0.95), glow_color + 0.35, 0.18);
-		vec3 dim = mix(zenith_color, vec3(1.0, 0.88, 0.90), 0.68);
+		vec3 dim = mix(zenith_color, vec3(0.93, 0.93, 0.96), 0.72);
 		vec3 cloud = mix(mix(dim, bright, lit), mix(vec3(0.15, 0.18, 0.34), vec3(0.24, 0.28, 0.46), lit), night);
 		col = mix(col, cloud, cl * 0.95);
 	}

@@ -24,7 +24,7 @@ void fragment() {
 	float grain = texture(noise_tex, uv * 0.21).r;
 	vec3 c = COLOR.rgb;
 	int kind = int(COLOR.a * 4.0 + 0.5);
-	c *= 0.86 + 0.28 * smoothstep(0.42, 0.6, blot);
+	c *= (kind == 4 ? 0.95 : 0.86) + (kind == 4 ? 0.07 : 0.28) * smoothstep(0.42, 0.6, blot);
 	if (kind == 1) {
 		vec2 g = uv / vec2(1.5, 0.75);
 		g += (vec2(blot, grain) - 0.5) * 0.22;

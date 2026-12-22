@@ -1,6 +1,6 @@
 class_name Ribbon
 extends MeshInstance3D
-## Weiches Band durch eine Punktliste: für Lichtspuren und den Schal.
+## Weiches Band durch eine Punktliste: für Lichtspuren.
 
 var color := Color.WHITE
 var width := 0.12
@@ -50,28 +50,6 @@ func trail(p: Vector3, delta: float, eye: Vector3) -> void:
 		_ages.remove_at(0)
 		_points.remove_at(0)
 	_draw(eye, true)
-
-
-## Schal: Kette fester Länge, die hinter dem Ankerpunkt herweht.
-func chain(anchor: Vector3, wind: Vector3, delta: float, eye: Vector3) -> void:
-	const N := 9
-	const SEG := 0.17
-	if _points.size() != N:
-		_points.clear()
-		for i in N:
-			_points.append(anchor)
-	var moved := anchor - _points[N - 1]
-	_points[N - 1] = anchor
-	var t := Time.get_ticks_msec() * 0.001
-	for k in range(N - 2, -1, -1):
-		var n := N - 1 - k
-		var q := _points[k] + moved + wind * delta
-		q += Vector3(0, sin(t * 17.0 - n * 0.9), cos(t * 13.0 - n * 0.8)) * 0.012 * n
-		var d := q - _points[k + 1]
-		if d.length_squared() < 0.0001:
-			d = Vector3.BACK
-		_points[k] = _points[k + 1] + d.normalized() * SEG
-	_draw(eye, false)
 
 
 func _draw(eye: Vector3, fade: bool) -> void:

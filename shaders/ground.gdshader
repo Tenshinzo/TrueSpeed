@@ -32,9 +32,9 @@ void fragment() {
 	float patch = COLOR.a + (broad - 0.5) * 0.9;
 	float b = clamp(COLOR.r + (broad - 0.5) * 0.2, 0.0, 1.0);
 	float h = UV2.x;
-	vec3 base = pal(b, vec3(0.56, 0.73, 0.33), vec3(0.88, 0.74, 0.40), vec3(0.68, 0.52, 0.74));
-	vec3 dark = pal(b, vec3(0.40, 0.63, 0.36), vec3(0.78, 0.59, 0.32), vec3(0.54, 0.40, 0.65));
-	vec3 light = pal(b, vec3(0.71, 0.81, 0.36), vec3(0.95, 0.84, 0.52), vec3(0.79, 0.64, 0.82));
+	vec3 base = pal(b, vec3(0.58, 0.71, 0.33), vec3(0.88, 0.74, 0.40), vec3(0.66, 0.57, 0.62));
+	vec3 dark = pal(b, vec3(0.48, 0.64, 0.33), vec3(0.78, 0.59, 0.32), vec3(0.53, 0.47, 0.52));
+	vec3 light = pal(b, vec3(0.69, 0.78, 0.38), vec3(0.95, 0.84, 0.52), vec3(0.76, 0.68, 0.68));
 	// Flächige Farbinseln statt Rauschen, dazu kurze Pinselstriche in der Nähe
 	float wide = 0.05 + 0.10 * smoothstep(100.0, 1500.0, dist);
 	vec3 grass = mix(dark, base, cut(0.42, patch + (mid - 0.5) * 0.35, wide));
@@ -52,7 +52,7 @@ void fragment() {
 	float layer = cut(0.5, fract(h / 13.0 + (broad - 0.5) * 1.5), 0.08) * (1.0 - smoothstep(1500.0, 5000.0, dist) * 0.7);
 	vec3 rock = mix(vec3(0.40, 0.39, 0.43), vec3(0.55, 0.53, 0.55), clamp(layer * 0.7 + cut(0.5, mid, soft) * 0.4, 0.0, 1.0));
 	vec3 sand = mix(vec3(0.96, 0.86, 0.66), vec3(0.90, 0.77, 0.56), cut(0.58, mid, soft));
-	vec3 snow = mix(vec3(0.95, 0.97, 1.0), vec3(0.80, 0.87, 0.98), cut(0.56, mid, soft));
+	vec3 snow = mix(vec3(0.90, 0.93, 0.97), vec3(0.76, 0.83, 0.93), clamp(cut(0.56, mid, soft) * 0.6 + smoothstep(0.02, 0.22, UV2.y) * 0.8, 0.0, 1.0));
 	// Wüste: gerippter Sand in warmen Tönen
 	vec3 dune = mix(vec3(0.95, 0.78, 0.50), vec3(0.88, 0.66, 0.40), cut(0.52, mid * 0.4 + patch * 0.6, soft + 0.03));
 	dune = mix(dune, vec3(0.80, 0.57, 0.35), cut(0.62, fine, 0.02) * 0.5 * near);

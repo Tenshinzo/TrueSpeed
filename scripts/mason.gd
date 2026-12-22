@@ -25,6 +25,10 @@ func finish(mat: Material) -> Mesh:
 	return _st.commit()
 
 
+func arrays() -> Array:
+	return _st.commit_to_arrays()
+
+
 func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
 	tri(a, b, c, col)
 	tri(a, c, d, col)

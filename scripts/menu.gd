@@ -159,7 +159,7 @@ func _build_players(page: VBoxContainer) -> void:
 	_text(me, "Name", SIZE)
 	_field(me, _name, "Dein Name", Net.NAME_LENGTH)
 	_name.text = Net.clean(_config.get_value("spieler", "name", "Flitzer %d" % randi_range(10, 99)), Net.NAME_LENGTH)
-	net.my_color = clampi(_config.get_value("spieler", "farbe", randi() % Net.COLORS.size()), 0, Net.COLORS.size() - 1)
+	net.my_color = clampi(_config.get_value("spieler", "akzent", 0), 0, Net.COLORS.size() - 1)
 	for i in Net.COLORS.size():
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(38, 38)
@@ -222,7 +222,7 @@ func _store_profile() -> void:
 	var who := Net.clean(_name.text, Net.NAME_LENGTH)
 	net.my_name = who if who else "Flitzer"
 	_save("name", net.my_name, "spieler")
-	_save("farbe", net.my_color, "spieler")
+	_save("akzent", net.my_color, "spieler")
 	_save("welt", _world.text, "spieler")
 
 

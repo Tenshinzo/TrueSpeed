@@ -39,6 +39,8 @@ class Field:
 	var node: Node3D
 	var center: PackedFloat64Array
 	var trees: PackedVector4Array
+	var parts: Array = []         ## [MultiMesh, Art]
+	var near := false
 
 
 var ox := 0.0
@@ -57,6 +59,7 @@ var _canyon := FastNoiseLite.new()
 var highways: Array[Highway] = []       ## dort wächst nichts
 var roads: Roads
 
+var country: Country
 var _tiles := {}
 var _fields: Array[Dictionary] = [{}, {}]
 var _pending := {}
@@ -73,7 +76,7 @@ var _max_depth := 9
 var _max_tasks := 4
 var ground_material: ShaderMaterial
 var grass_material: ShaderMaterial
-var _tree_meshes: Array[Mesh] = []
+var _tree_meshes: Array = []        ## nahe und ferne Fassung aller Bäume
 var _tuft: Mesh
 
 
@@ -102,7 +105,11 @@ func _ready() -> void:
 	ground_material = ShaderMaterial.new()
 	ground_material.shader = preload("res://shaders/ground.gdshader")
 	ground_material.set_shader_parameter("noise_tex", noise)
-	_tree_meshes = [MeshKit.pine(), MeshKit.round_tree(), MeshKit.rock()]
+	# Reihenfolge wie in _build_trees: Nadelbaum, Herbstbaum, Fels, Laubbaum
+	for near: bool in [true, false]:
+		var kinds: Array[Mesh] = [MeshKit.pine(near), MeshKit.broad_tree(Color(0.62, 0.36, 0.20), Color(0.96, 0.72, 0.34), near),
+			MeshKit.rock(), MeshKit.broad_tree(Color(0.16, 0.36, 0.17), Color(0.50, 0.70, 0.24), near)]
+		_tree_meshes.append(kinds)
 	_tuft = MeshKit.tuft()
 	grass_material = _tuft.surface_get_material(0)
 
@@ -111,6 +118,8 @@ func _exit_tree() -> void:
 	for id in _pending.values():
 		WorkerThreadPool.wait_for_task_completion(id)
 	_pending.clear()
+	if country:
+		country.finish()
 
 
 # --- Form des Planeten ------------------------------------------------------
@@ -323,7 +332,7 @@ func _scan(speed: float) -> void:
 			t.node.queue_free()
 			_tiles.erase(key)
 	_scan_field(TREES, TREE_DEPTH, 4 if speed < 500.0 else 5, alt < 2500.0, up)
-	_scan_field(GRASS, GRASS_DEPTH, 5, grass_enabled and speed < 190.0 and alt < 120.0, up)
+	_scan_field(GRASS, GRASS_DEPTH, 5, grass_enabled and speed < 190.0 and altitude(_p) - floor_alt(_p) < 100.0, up)
 	_wanted.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 
 
@@ -374,12 +383,21 @@ static func _cell_of(d: Vector3, depth: int) -> Vector3i:
 func _scan_field(kind: int, depth: int, radius: int, on: bool, up: Vector3) -> void:
 	var layer := _fields[kind]
 	var size := FACE_EDGE / (1 << depth)
+	# Die Feldmitten liegen auf Meereshöhe, deshalb zählt der Punkt unter der Figur.
+	var foot := _p - up * altitude(_p)
 	for key: int in layer.keys():
-		if not on or layer[key].node.position.distance_to(_p) > (radius + 2.5) * size:
+		if not on or layer[key].node.position.distance_to(foot) > (radius + 2.5) * size:
 			layer[key].node.queue_free()
 			layer.erase(key)
 	if not on:
 		return
+	if kind == TREES:
+		for f: Field in layer.values():
+			var near := f.node.position.distance_to(foot) < size * (1.15 if f.near else 1.0)
+			if near != f.near:
+				f.near = near
+				for part: Array in f.parts:
+					part[0].mesh = _tree_meshes[0 if near else 1][part[1]]
 	var c := _cell_of(up, depth)
 	var n := 1 << depth
 	for x in range(-radius, radius + 1):
@@ -557,7 +575,7 @@ func _build_trees(key: int, face: int, i: int, j: int) -> void:
 	var b0 := j * 2.0 / n - 1.0
 	var center := _center(face, a0 + 1.0 / n, b0 + 1.0 / n)
 	var cv := Vector3(center[0], center[1], center[2])
-	var bufs: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
+	var bufs: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
 	var trees := PackedVector4Array()
 	var density := clampf(_hill.get_noise_3dv(cv * 1.7) * 0.9 + 0.12, 0.03, 0.75)
 	var bio := biome(cv)
@@ -573,13 +591,16 @@ func _build_trees(key: int, face: int, i: int, j: int) -> void:
 		if _on_road(q, clear, 26.0, 17.0):
 			continue
 		var h := height(q)
-		var kind := 2 if roll < 0.05 else (0 if bio < 0.42 or h > 190.0 else 1)
+		var kind := 2
+		if roll >= 0.05:
+			var high := h + rng.randf_range(-45.0, 45.0) > 130.0
+			kind = 0 if high or rng.randf() < 0.12 else (3 if bio < 0.42 else 1)
 		if h < 3.0 or h > 330.0:
 			continue
 		var tint := rng.randf_range(0.85, 1.12)
 		var c := Color(tint, tint, tint)
 		if kind == 1 and bio > 0.66:
-			c = Color(tint * 0.8, tint * 0.6, tint * 1.7)
+			c = Color(tint * 0.9, tint * 0.75, tint * 1.25)
 		var p := (q - cv) + q * (h / RADIUS)
 		_append_instance(bufs[kind], p - q / RADIUS * 0.2, q / RADIUS, yaw, s, c)
 		trees.append(Vector4(p.x, p.y, p.z, 1.6 * s if kind == 2 else 0.6 * s))
@@ -605,7 +626,9 @@ func _build_grass(key: int, face: int, i: int, j: int) -> void:
 		var h := height(q)
 		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 10.6):
 			continue
-		var c := col.lerp(col.lightened(0.35), rng.randf())
+		# Gleiche Farbflächen wie der Boden darunter
+		var patch := smoothstep(0.34, 0.64, _patches(q))
+		var c := col.darkened(0.16).lerp(col.lightened(0.16), patch).lerp(col.lightened(0.3), rng.randf() * 0.5)
 		var s := rng.randf_range(0.4, 0.95)
 		if rng.randf() < 0.06:
 			c = [Color(1.0, 0.86, 0.4), Color(1.0, 0.6, 0.55), Color(0.95, 0.93, 1.0)][rng.randi() % 3]
@@ -621,7 +644,9 @@ func _roads_near(cv: Vector3, radius: float) -> Dictionary:
 	for way in highways:
 		if absf(way.side_distance(d)) < radius:
 			ways.append(way)
-	return {ways = ways, points = roads.points_near(d, radius) if roads else PackedVector3Array()}
+	return {ways = ways, points = roads.points_near(d, radius) if roads else PackedVector3Array(),
+		lanes = country.lanes_near(d, radius) if country else PackedVector3Array(),
+		sites = country.sites_near(d, radius) if country else PackedVector4Array()}
 
 
 static func _on_road(q: Vector3, clear: Dictionary, wide: float, narrow: float) -> bool:
@@ -632,13 +657,22 @@ static func _on_road(q: Vector3, clear: Dictionary, wide: float, narrow: float) 
 	for p: Vector3 in clear.points:
 		if p.distance_squared_to(d) * RADIUS * RADIUS < narrow * narrow:
 			return true
+	# Landstraßen sind schmaler, Bäume halten trotzdem etwas Abstand.
+	var lane := 4.6 if wide <= 0.0 else 9.0
+	for p: Vector3 in clear.lanes:
+		if p.distance_squared_to(d) * RADIUS * RADIUS < lane * lane:
+			return true
+	if wide > 0.0:
+		for s: Vector4 in clear.sites:
+			if Vector3(s.x, s.y, s.z).distance_to(d) * RADIUS < s.w:
+				return true
 	return false
 
 
 static func grass_color(b: float) -> Color:
-	var green := Color(0.55, 0.78, 0.38)
+	var green := Color(0.60, 0.75, 0.31)
 	var gold := Color(0.93, 0.79, 0.44)
-	var heath := Color(0.74, 0.57, 0.80)
+	var heath := Color(0.72, 0.60, 0.67)
 	return green.lerp(gold, smoothstep(0.35, 0.55, b)).lerp(heath, smoothstep(0.6, 0.78, b))
 
 
@@ -682,9 +716,11 @@ func _add_field(r: Dictionary) -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		mm.mesh = _tuft if kind == GRASS else _tree_meshes[k]
+		mm.mesh = _tuft if kind == GRASS else _tree_meshes[1][k]
 		mm.instance_count = r.bufs[k].size() / 16
 		mm.buffer = r.bufs[k]
+		if kind == TREES:
+			f.parts.append([mm, k])
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		if kind == GRASS:
@@ -705,4 +741,6 @@ func obstacles_near(p: Vector3, radius: float) -> PackedVector4Array:
 			var q := Vector3(t.x, t.y, t.z) + o
 			if q.distance_squared_to(p) < radius * radius:
 				out.append(Vector4(q.x, q.y, q.z, t.w))
+	if country:
+		out.append_array(country.solids_near(p, radius))
 	return out

@@ -21,7 +21,6 @@ var known := false              ## schon mindestens ein Zustand da
 var _puppet := Runner.new()
 var _label := Label3D.new()
 var _trails: Array[Ribbon] = []
-var _scarf: Ribbon
 var _x := 0.0
 var _y := 0.0
 var _z := 0.0
@@ -46,8 +45,6 @@ func _ready() -> void:
 		var r := Ribbon.new(color.lerp(Color.WHITE, 0.25), 0.08, true)
 		_trails.append(r)
 		add_child(r)
-	_scarf = Ribbon.new(color, 0.085, false)
-	add_child(_scarf)
 	planet.shifted.connect(_on_shifted)
 
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -70,7 +67,6 @@ func _ready() -> void:
 func _on_shifted(offset: Vector3) -> void:
 	for t in _trails:
 		t.shift(offset)
-	_scarf.shift(offset)
 
 
 # --- Übertragung ---------------------------------------------------------------------
@@ -140,7 +136,6 @@ func receive(b: PackedByteArray) -> void:
 		_error = Vector3.ZERO
 		for ribbon in _trails:
 			ribbon.reset()
-		_scarf.reset()
 	known = true
 
 	_want_fwd = f.normalized()
@@ -226,9 +221,6 @@ func update(delta: float, eye: Vector3, me: Runner) -> void:
 		_trails[i].width = lerpf(0.07, 0.16, clampf(r.speed / 900.0, 0.0, 1.0)) * clampf(away / 60.0, 1.0, 12.0)
 		if close:
 			_trails[i].trail(r.model.trail_point(i), delta, eye)
-	_scarf.visible = close
-	if close:
-		_scarf.chain(r.model.neck(), -_v.limit_length(120.0) - r.up * 4.0, delta, eye)
 
 	# Name über dem Kopf, in der Ferne mit Entfernung. Hinter dem Horizont verschwindet er.
 	_label.visible = away < FAR_LABEL

@@ -27,8 +27,8 @@ func _ready() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 200.0
-	env.fog_depth_curve = 0.85
+	env.fog_depth_begin = 120.0
+	env.fog_depth_curve = 0.62
 	env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -70,7 +70,7 @@ func update(up: Vector3, move: Vector3, alt: float, delta: float) -> void:
 	env.ambient_light_color = _mix3(Color(0.62, 0.72, 0.95), Color(0.74, 0.62, 0.86), Color(0.36, 0.42, 0.78), day, dusk, night)
 	env.ambient_light_energy = 0.55
 	env.fog_light_color = Color(pow(horizon.r, 1.2), pow(horizon.g, 1.2), pow(horizon.b, 1.2))
-	env.fog_depth_end = 11000.0 + alt * 3.0
+	env.fog_depth_end = 10500.0 + alt * 3.0
 
 	var east := Vector3.UP.cross(up)
 	east = east.normalized() if east.length() > 0.01 else Vector3.RIGHT

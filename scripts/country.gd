@@ -31,6 +31,7 @@ var lane_mat := ShaderMaterial.new()
 
 var _pieces: Array[Piece] = []
 var _sites: Array[Site] = []
+var _jobs: Array[Dictionary] = []
 
 
 func setup(p: Planet, places: Places) -> void:
@@ -219,7 +220,7 @@ func _make_signpost(center: PackedFloat64Array, f: Vector3, ahead: String, back:
 # --- Städte und Ruinen ----------------------------------------------------------------
 
 ## Setzt den Baumeister auf den Boden neben der Mitte des Ortes und merkt sich ein Hindernis.
-func _put(m: Mason, s: Site, frame: Basis, x: float, z: float, yaw: float, solid: float) -> void:
+func _put(m: Mason, s: Site, solids: Array[Vector4], frame: Basis, x: float, z: float, yaw: float, solid: float) -> void:
 	var d := (s.dir + (frame.x * x + frame.z * z) / Planet.RADIUS).normalized()
 	var h := planet.height(d * Planet.RADIUS)
 	var mid := planet.height(s.dir * Planet.RADIUS)
@@ -227,7 +228,7 @@ func _put(m: Mason, s: Site, frame: Basis, x: float, z: float, yaw: float, solid
 	var inv := frame.transposed()
 	m.at = Transform3D(Basis(Vector3.UP, yaw), inv * (p - s.dir * mid))
 	if solid > 0.0:
-		s.solids.append(Vector4(p.x, p.y, p.z, solid))
+		solids.append(Vector4(p.x, p.y, p.z, solid))
 
 
 static func _frame(d: Vector3, yaw: float) -> Basis:
@@ -235,12 +236,57 @@ static func _frame(d: Vector3, yaw: float) -> Basis:
 	return Basis(a, d, a.cross(d))
 
 
+## Eine Stadt hat über 30 Häuser, deshalb entsteht sie nebenher in einem Thread.
 func _make_town(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
+	var node := MeshInstance3D.new()
+	node.basis = _frame(s.dir, 0.0)
+	node.visibility_range_end = 6500.0
+	# Der Thread schreibt nur in "out", der Hauptthread liest es erst danach.
+	var out := {}
+	_jobs.append({node = weakref(node), site = s, out = out,
+		task = WorkerThreadPool.add_task(_build_town.bind(s, id, out))})
+	return node
+
+
+## Fertige Städte einhängen, einmal pro Bild vom Spiel gerufen
+func collect() -> void:
+	for job: Dictionary in _jobs.duplicate():
+		if not WorkerThreadPool.is_task_completed(job.task):
+			continue
+		WorkerThreadPool.wait_for_task_completion(job.task)
+		_jobs.erase(job)
+		var out: Dictionary = job.out
+		job.site.solids = out.solids
+		var node: MeshInstance3D = job.node.get_ref()
+		if not node:
+			continue
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out.arrays)
+		mesh.surface_set_material(0, mason_mat)
+		node.mesh = mesh
+		if out.has("mill"):
+			var wings := MeshInstance3D.new()
+			var w := Mason.new()
+			w.sails()
+			wings.mesh = w.finish(mason_mat)
+			wings.position = out.mill + Vector3(0, 12.4, 3.4)
+			wings.visibility_range_end = 6500.0
+			node.add_child(wings)
+			wings.create_tween().set_loops().tween_property(wings, "rotation:z", TAU, 14.0).from(0.0)
+
+
+func finish() -> void:
+	for job: Dictionary in _jobs:
+		WorkerThreadPool.wait_for_task_completion(job.task)
+	_jobs.clear()
+
+
+func _build_town(s: Site, id: int, out: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 900 + id
 	var frame := _frame(s.dir, 0.0)
 	var inv := frame.transposed()
-	s.solids.clear()
+	var solids: Array[Vector4] = []
 	var lane := PackedVector2Array()
 	for q in lanes_near(s.dir, TOWN_SIZE + 20.0):
 		var v := inv * ((q - s.dir) * Planet.RADIUS)
@@ -248,31 +294,20 @@ func _make_town(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 	var m := Mason.new()
 	var col := ROOFS[id % ROOFS.size()]
 	var taken: Array[Vector3] = [Vector3(0, 0, 11.0)]
-	var node := MeshInstance3D.new()
-	node.basis = frame
 	# Brunnen am Platz, Wahrzeichen daneben
 	var spot := _free_spot(rng, lane, taken, 14.0, 34.0, 7.0)
 	if spot != Vector2.INF:
 		taken.append(Vector3(spot.x, spot.y, 7.0))
 		var mill := id % 2 == 0
-		_put(m, s, frame, spot.x, spot.y, 0.0, 4.2)
+		_put(m, s, solids, frame, spot.x, spot.y, 0.0, 4.2)
 		m.landmark(mill, col)
 		if mill:
-			var wings := MeshInstance3D.new()
-			var w := Mason.new()
-			w.sails()
-			wings.mesh = w.finish(mason_mat)
-			wings.position = m.at.origin + Vector3(0, 12.4, 3.4)
-			node.add_child(wings)
-			var spin := func() -> void:
-				var t := wings.create_tween().set_loops()
-				t.tween_property(wings, "rotation:z", TAU, 14.0).from(0.0)
-			wings.ready.connect(spin)
+			out.mill = m.at.origin
 	for k in 12:
 		spot = _free_spot(rng, lane, taken, 6.0, 16.0, 2.2)
 		if spot != Vector2.INF:
 			taken.append(Vector3(spot.x, spot.y, 3.0))
-			_put(m, s, frame, spot.x, spot.y, rng.randf() * TAU, 1.6)
+			_put(m, s, solids, frame, spot.x, spot.y, rng.randf() * TAU, 1.6)
 			m.well()
 			break
 	for i in 34:
@@ -287,14 +322,13 @@ func _make_town(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 			if q.distance_to(spot) < near:
 				near = q.distance_to(spot)
 				to = q - spot
-		_put(m, s, frame, spot.x, spot.y, atan2(to.x, to.y) + rng.randf_range(-0.12, 0.12), 0.0)
+		_put(m, s, solids, frame, spot.x, spot.y, atan2(to.x, to.y) + rng.randf_range(-0.12, 0.12), 0.0)
 		var place := m.at.origin
 		var r := m.house(rng, col.lerp(ROOFS[rng.randi() % ROOFS.size()], 0.18 if rng.randf() < 0.8 else 0.8))
 		var p := frame * place + s.dir * planet.height(s.dir * Planet.RADIUS)
-		s.solids.append(Vector4(p.x, p.y, p.z, r))
-	node.mesh = m.finish(mason_mat)
-	node.visibility_range_end = 6500.0
-	return node
+		solids.append(Vector4(p.x, p.y, p.z, r))
+	out.solids = PackedVector4Array(solids)
+	out.arrays = m.arrays()
 
 
 ## Freier Fleck zwischen zwei Abständen von der Mitte, weg von Straße und Nachbarn
@@ -320,22 +354,22 @@ func _make_ruin(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4400 + id
 	var frame := _frame(s.dir, rng.randf() * TAU)
-	s.solids.clear()
+	var solids: Array[Vector4] = []
 	var m := Mason.new()
 	match id % 4:
 		0:
 			# Tempel: Säulenreihen auf Stufen, ein Teil steht noch unter dem Gebälk
-			_put(m, s, frame, 0, 0, 0, 0.0)
+			_put(m, s, solids, frame, 0, 0, 0, 0.0)
 			for k in 3:
 				m.box(Vector3(0, -4.0, 0), Vector3(19.0 - k * 1.6, 4.0 + (k + 1) * 0.42, 33.0 - k * 1.6), Mason.PALE)
 			for x: float in [-6.5, 6.5]:
 				for i in 6:
 					var z := (i - 2.5) * 5.4
 					var broken := rng.randf() < 0.42
-					_put(m, s, frame, x, z, 0, 1.1)
+					_put(m, s, solids, frame, x, z, 0, 1.1)
 					m.at.origin.y = 1.0
 					m.column(rng.randf_range(1.5, 5.0) if broken else 7.5, broken)
-			_put(m, s, frame, -6.5, 0, 0, 0.0)
+			_put(m, s, solids, frame, -6.5, 0, 0, 0.0)
 			m.at.origin.y = 1.0
 			m.box(Vector3(0, 8.7, -8.1), Vector3(1.8, 1.1, 12.5), Mason.GREY)
 			m.at = Transform3D(Basis(Vector3.UP, 0.4), Vector3(1.0, 1.2, 4.0))
@@ -346,13 +380,13 @@ func _make_ruin(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 				var a := TAU * i / 6.0
 				var x := cos(a) * 17.0
 				var z := sin(a) * 17.0
-				_put(m, s, frame, x, z, PI * 0.5 - a, 0.0)
+				_put(m, s, solids, frame, x, z, PI * 0.5 - a, 0.0)
 				m.wall(rng, 15.5, 7.5)
 				for e: float in [-5.0, 0.0, 5.0]:
 					var t := m.at
-					_put(m, s, frame, x - sin(a) * e, z + cos(a) * e, 0, 2.6)
+					_put(m, s, solids, frame, x - sin(a) * e, z + cos(a) * e, 0, 2.6)
 					m.at = t
-			_put(m, s, frame, cos(-PI / 3.0) * 17.0, sin(-PI / 3.0) * 17.0, 0, 4.6)
+			_put(m, s, solids, frame, cos(-PI / 3.0) * 17.0, sin(-PI / 3.0) * 17.0, 0, 4.6)
 			m.cylinder(Vector3(0, -4, 0), 4.6, 4.0, 16.0, Mason.GREY, 14)
 			for i in 8:
 				var a := TAU * i / 14.0
@@ -362,31 +396,32 @@ func _make_ruin(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 			for i in 5:
 				if i == 3:
 					continue
-				_put(m, s, frame, (i - 2) * 10.0, 0, 0, 0.0)
+				_put(m, s, solids, frame, (i - 2) * 10.0, 0, 0, 0.0)
 				m.at.origin.y = minf(m.at.origin.y, 1.0)
 				m.arch(10.0, 9.0)
 				if i < 3:
 					m.box(Vector3(0, 15.2, 0), Vector3(10.0, 1.8, 2.4), Mason.PALE)
 				for e: float in [-5.0, 5.0]:
 					var t := m.at
-					_put(m, s, frame, (i - 2) * 10.0 + e, 0, 0, 1.3)
+					_put(m, s, solids, frame, (i - 2) * 10.0 + e, 0, 0, 1.3)
 					m.at = t
 		3:
 			# Steinkreis um einen Altar
 			for i in 9:
 				var a := TAU * i / 9.0
-				_put(m, s, frame, cos(a) * 13.0, sin(a) * 13.0, -a, 1.5)
+				_put(m, s, solids, frame, cos(a) * 13.0, sin(a) * 13.0, -a, 1.5)
 				m.at.basis = m.at.basis * Basis(Vector3.BACK, rng.randf_range(-0.14, 0.14))
 				m.box(Vector3(0, -2.5, 0), Vector3(1.5, rng.randf_range(5.0, 9.5), 2.6), Mason.GREY, 0.0, 0.3)
-			_put(m, s, frame, 0, 0, 0.3, 2.4)
+			_put(m, s, solids, frame, 0, 0, 0.3, 2.4)
 			m.cylinder(Vector3(0, -3, 0), 6.0, 5.6, 3.4, Mason.PALE, 16)
 			m.box(Vector3(0, 0.4, 0), Vector3(3.4, 1.3, 1.9), Mason.GREY)
 	# Herabgefallene Blöcke
 	for i in 14:
-		_put(m, s, frame, rng.randf_range(-24, 24), rng.randf_range(-24, 24), rng.randf() * TAU, 0.0)
+		_put(m, s, solids, frame, rng.randf_range(-24, 24), rng.randf_range(-24, 24), rng.randf() * TAU, 0.0)
 		m.at.basis = m.at.basis * Basis(Vector3.RIGHT, rng.randf_range(-0.5, 0.5))
 		var k := rng.randf_range(0.7, 1.7)
 		m.box(Vector3(0, -0.4, 0), Vector3(k * 1.4, k, k), Mason.GREY)
+	s.solids = PackedVector4Array(solids)
 	var node := MeshInstance3D.new()
 	node.mesh = m.finish(mason_mat)
 	node.basis = frame

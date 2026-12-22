@@ -7,6 +7,7 @@ var planet := Planet.new()
 var highways: Array[Highway] = [Highway.new(), Highway.new()]
 var roads := Roads.new()
 var places := Places.new()
+var country := Country.new()
 var runner := Runner.new()
 var cam := ChaseCamera.new()
 var hud := Hud.new()
@@ -25,7 +26,6 @@ var bot := Callable()           ## Nur für Tests: ersetzt die Eingabe
 
 var _shadow: MeshInstance3D
 var _trails: Array[Ribbon] = []
-var _scarf: Ribbon
 var _dust: CPUParticles3D
 var _splash: CPUParticles3D
 var _cone: MeshInstance3D
@@ -50,6 +50,8 @@ func _ready() -> void:
 	planet.roads = roads
 	_find_home()
 	places.setup(planet, highways, roads)
+	country.setup(planet, places)
+	planet.country = country
 	add_child(places)
 	runner.planet = planet
 	runner.highways = highways
@@ -93,7 +95,6 @@ func restart() -> void:
 	cam.snap(runner)
 	for t in _trails:
 		t.reset()
-	_scarf.reset()
 	hud.clear_trail()
 	if not net.active():
 		daylight.start_at(runner.up, 0.42)
@@ -158,6 +159,8 @@ func _process(delta: float) -> void:
 	if runner.position.length() > RECENTER:
 		planet.recenter(runner.position)
 	places.update(runner.up, delta)
+	country.collect()
+	country.mason_mat.set_shader_parameter("night", smoothstep(0.06, -0.12, daylight.sun_dir.dot(runner.up)))
 	planet.update_around(runner.position, runner.velocity(), delta)
 	cam.follow(runner, planet, delta)
 	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, delta)
@@ -210,9 +213,7 @@ func _build_net() -> void:
 	hud.menu.mic = mic
 	hud.menu.updater = updater
 	hud.menu.visit.connect(_visit)
-	hud.menu.color_picked.connect(func(c: Color) -> void:
-		runner.model.accent = c
-		_scarf.color = c)
+	hud.menu.color_picked.connect(func(c: Color) -> void: runner.model.accent = c)
 	hud.chat.sent.connect(net.say)
 	mic.packet.connect(net.send_voice)
 	net.said.connect(hud.chat.add)
@@ -233,7 +234,6 @@ func _arrive(d: Vector3, heading: Vector3) -> void:
 	cam.snap(runner)
 	for t in _trails:
 		t.reset()
-	_scarf.reset()
 	hud.clear_trail()
 	planet.load_all(runner.position)
 	places.fill(runner.up)
@@ -268,7 +268,6 @@ func _on_shifted(offset: Vector3) -> void:
 	cam.position -= offset
 	for t in _trails:
 		t.shift(offset)
-	_scarf.shift(offset)
 	_ring.position -= offset
 	_splash.position -= offset
 	_sparks.position -= offset
@@ -335,8 +334,6 @@ func _build_effects() -> void:
 		var t := Ribbon.new(Color(0.55, 0.95, 1.0), 0.08, true)
 		_trails.append(t)
 		add_child(t)
-	_scarf = Ribbon.new(Color(1.0, 0.30, 0.16), 0.085, false)
-	add_child(_scarf)
 
 	# Runder Schatten direkt unter der Figur: zeigt im Flug den Landepunkt.
 	var q := CylinderMesh.new()
@@ -443,7 +440,6 @@ func _update_effects(delta: float) -> void:
 		_trails[i].strength = clampf((s - 45.0) / 40.0, 0.0, 1.0) * 0.55
 		_trails[i].width = lerpf(0.07, 0.16, clampf(s / 900.0, 0.0, 1.0))
 		_trails[i].trail(runner.model.trail_point(i), delta, eye)
-	_scarf.chain(runner.model.neck(), -runner.velocity().limit_length(120.0) - up * 4.0, delta, eye)
 
 	var p := runner.position
 	var n := planet.normal(p)

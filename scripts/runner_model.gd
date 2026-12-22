@@ -354,10 +354,6 @@ func trail_point(i: int) -> Vector3:
 	return craft.to_global(Vector3(side * lerpf(0.3, 1.75, craft.wings), lerpf(0.45, 0.66, craft.wings), 1.1))
 
 
-func neck() -> Vector3:
-	return _chest.to_global(Vector3(0, 0.5, 0.16))
-
-
 func _joint(parent: Node3D, p: Vector3) -> Node3D:
 	var n := Node3D.new()
 	n.position = p
