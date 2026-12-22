@@ -278,7 +278,7 @@ func _teach() -> void:
 	if _known.has("board") and r.speed > 25.0:
 		_first("drift", "Halt die linke Maustaste oder Umschalt und lenk dazu: So driftest du durch enge Kurven.", has.call("drift"))
 	if _known.has("drift") and _near_entry():
-		_first("auffahrt", "Die gelben Pfeile auf der kleinen Karte sind Auffahrten. Fahr mit Board oder Bike vorn in die offene Röhre, dann zieht sie dich auf die Autobahn.",
+		_first("auffahrt", "Eine Auffahrt! Auf der Karte ist sie gelb. Fahr mit Schwung durch den gelben Bogen, dann führt sie dich von selbst auf die Autobahn.",
 			func() -> bool: return r.on_rail, func() -> bool: return r.on_rail or _near_entry())
 	if _known.has("drift") and _drive_time > 90.0:
 		_first("karte", "M öffnet die Weltkarte. Ein Rechtsklick darauf setzt ein Ziel, das dir den Weg zeigt.", has.call("karte"))
@@ -294,6 +294,6 @@ func _near_entry() -> bool:
 	if not _runner.roads:
 		return false
 	for q in _runner.roads.near:
-		if not q.from_way and q.dirs[0].distance_to(_runner.up) * Planet.RADIUS < 900.0:
+		if not q.from_way and q.dirs[0].distance_to(_runner.up) * Planet.RADIUS < 1300.0:
 			return true
 	return false

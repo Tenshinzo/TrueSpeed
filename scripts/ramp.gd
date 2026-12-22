@@ -1,16 +1,20 @@
 class_name Ramp
 extends RefCounted
-## Eine Auffahrt, Abfahrt oder Verbindung im Autobahnkreuz: einspurig, vom Rechner geführt.
+## Eine Auffahrt, Abfahrt oder Verbindung im Autobahnkreuz, vom Rechner geführt.
+## Am Boden öffnet sie sich als Trichter, an der Autobahn wird sie so schmal wie deren äußere Spur.
 
 const STEP := 20.0
-const HALF_WIDTH := 3.6
-const MOUTH := 120.0            ## so lang ist das Ende am Boden offen
-const TUBE := 5.0
+const MOUTH := 300.0            ## so lang ist der Trichter am Boden
+const OPEN := 160.0             ## so weit davon hat er noch kein Glas
+const JOIN := 4.1               ## halbe Breite an der Autobahn
 const TUBE_Y := 1.6
+const TOP := 8.0                ## Höhe des Glases über TUBE_Y
 
 var title := ""
 var speed := 340.0              ## so schnell darf man hier höchstens fahren
 var length := 0.0
+var half := 10.0                ## halbe Breite unterwegs
+var flare := 38.0               ## halbe Breite ganz außen am Trichter
 var dirs := PackedVector3Array()
 var alts := PackedFloat32Array()
 var from_way: Highway           ## null = beginnt am Boden
@@ -21,6 +25,8 @@ var to_dir := 1.0
 var to_phi := 0.0
 var middle := Vector3.UP
 var reach := 0.0                ## Umkreis um die Mitte in Metern
+var bare := PackedVector3Array()     ## hier wächst kein Gras
+var free := PackedVector3Array()     ## hier stehen keine Bäume und Felsen, auch nicht im Auslauf
 
 
 func finish() -> void:
@@ -28,6 +34,34 @@ func finish() -> void:
 	middle = dirs[dirs.size() / 2]
 	for d in dirs:
 		reach = maxf(reach, d.distance_to(middle) * Planet.RADIUS)
+	if not from_way or not to_way:
+		reach += 350.0
+	for i in dirs.size():
+		_across(bare, dirs[i], along(i * STEP), width_at(i * STEP))
+	free = bare.duplicate()
+	for k in range(1, 18):
+		if not from_way:
+			_across(free, dirs[0] - along(0.0) * (k * STEP / Planet.RADIUS), along(0.0), flare)
+		if not to_way:
+			_across(free, dirs[-1] + along(length) * (k * STEP / Planet.RADIUS), along(length), flare + k)
+
+
+static func _across(out: PackedVector3Array, d: Vector3, f: Vector3, wide: float) -> void:
+	var r := f.cross(d)
+	var n := maxi(1, ceili(wide / 9.0))
+	for k in n:
+		out.append((d + r * (lerpf(-wide, wide, (k + 0.5) / n) / Planet.RADIUS)).normalized())
+
+
+## Halbe Breite der Fahrbahn
+func width_at(s: float) -> float:
+	var w := half
+	for end: Array in [[s, from_way], [length - s, to_way]]:
+		if end[1]:
+			w -= (half - JOIN) * (1.0 - smoothstep(0.0, 320.0, end[0]))
+		else:
+			w += (flare - half) * (1.0 - smoothstep(0.0, MOUTH, end[0]))
+	return w
 
 
 func dir_at(s: float) -> Vector3:
@@ -63,16 +97,20 @@ func mesh(center: PackedFloat64Array) -> Mesh:
 		var r := along(i * STEP).cross(up).normalized()
 		var p := (up * Planet.RADIUS - cv) + up * alts[i]
 		# Neben der Autobahn beginnt die Fahrbahn erst an deren Rand, damit sich nichts überdeckt.
-		var left := -HALF_WIDTH
+		var wide := width_at(i * STEP)
+		var left := -wide
 		for way: Highway in [from_way, to_way]:
 			if way and absf(way.alt_at(way.phi_of(up)) - alts[i]) < 6.0:
 				var side := absf(way.side_distance((up + r * (left / Planet.RADIUS)).normalized()))
 				if side < Highway.HALF_WIDTH:
-					left = minf(left + Highway.HALF_WIDTH - side, HALF_WIDTH + 0.2)
-		var right := HALF_WIDTH + 0.4
-		for v: Array in [[left, 0.0, left], [right, 0.0, right], [right, -1.0, 99.0], [left, -1.0, 99.0]]:
+					left = minf(left + Highway.HALF_WIDTH - side, wide + 0.2)
+		var right := wide + 0.4
+		# Am Trichter reicht die Kante tiefer, damit am Hang kein Spalt bleibt.
+		var deep := 1.0 + maxf(wide - half, 0.0) * 0.25
+		for v: Array in [[left, 0.0, left], [right, 0.0, right], [right, -deep, 99.0], [left, -deep, 99.0]]:
 			st.set_normal(up)
 			st.set_uv(Vector2(v[2], i * STEP))
+			st.set_uv2(Vector2(wide, 0))
 			st.add_vertex(p + r * v[0] + up * v[1])
 	for i in dirs.size() - 1:
 		for k in 4:
@@ -85,7 +123,7 @@ func mesh(center: PackedFloat64Array) -> Mesh:
 
 ## Verglaster Teil, von und bis in Metern
 func glazed() -> Vector2:
-	return Vector2(0.0 if from_way else MOUTH, length if to_way else length - MOUTH)
+	return Vector2(0.0 if from_way else OPEN, length if to_way else length - OPEN)
 
 
 ## Wie Highway.solid_at
@@ -95,31 +133,37 @@ func solid_at(up: Vector3, height: float) -> Vector4:
 	var i := 0
 	while i < dirs.size():
 		var gap := dirs[i].distance_to(up) * Planet.RADIUS
-		if gap > 30.0:
-			i += maxi(1, int((gap - 15.0) / STEP))
+		if gap > 60.0:
+			i += maxi(1, int((gap - 45.0) / STEP))
 			continue
 		var t := along(i * STEP)
 		var s := i * STEP + (up - dirs[i]).dot(t) * Planet.RADIUS
 		var span := glazed()
+		# Im Bogen und im breiten Trichter ist der erste nahe Punkt noch nicht der nächste.
+		if absf(s - i * STEP) > STEP * 0.75 and i < dirs.size() - 1:
+			i += 1
+			continue
 		if s < span.x or s > span.y:
 			return Vector4.ZERO
 		var d := dir_at(s)
 		var right := t.cross(d).normalized()
 		var side := (up - d).dot(right) * Planet.RADIUS
 		var h := height - alt_at(s)
-		var away := sqrt(side * side + (h - TUBE_Y) * (h - TUBE_Y))
-		var deep := TUBE + 0.4 - away
+		# Flache Röhre: seitlich so breit wie die Fahrbahn, oben immer gleich hoch
+		var flat := width_at(s) + 1.4
+		var away := sqrt(side * side / (flat * flat) + (h - TUBE_Y) * (h - TUBE_Y) / (TOP * TOP))
+		var deep := (1.0 - away) * TOP + 0.4
 		if deep <= 0.0 or h < -1.4:
 			return Vector4.ZERO
 		if h + 1.4 < minf(deep, 1.0):
 			return Vector4(-up.x, -up.y, -up.z, h + 1.4)
-		var v := (right * side + up * (h - TUBE_Y)) / maxf(away, 0.01)
+		var v := (right * side / (flat * flat) + up * (h - TUBE_Y) / (TOP * TOP)).normalized()
 		return Vector4(v.x, v.y, v.z, deep)
 	return Vector4.ZERO
 
 
 func glass(center: PackedFloat64Array) -> Mesh:
-	const WIDE := 11
+	const WIDE := 15
 	var cv := Vector3(center[0], center[1], center[2])
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -130,8 +174,10 @@ func glass(center: PackedFloat64Array) -> Mesh:
 		var up := dirs[i]
 		var r := along(i * STEP).cross(up).normalized()
 		var p := (up * Planet.RADIUS - cv) + up * alts[i]
+		var flat := width_at(i * STEP) + 1.4
 		for k in WIDE:
-			var v := Highway._arc(k, WIDE, TUBE, TUBE_Y)
+			var a := lerpf(PI + 0.2, -0.2, float(k) / (WIDE - 1))
+			var v := Vector2(cos(a) * flat, TUBE_Y + sin(a) * TOP)
 			# In der Röhre der Autobahn braucht es kein eigenes Glas.
 			var inside := false
 			for way: Highway in [from_way, to_way]:
@@ -145,4 +191,35 @@ func glass(center: PackedFloat64Array) -> Mesh:
 			var q := i * WIDE + e
 			for v: int in [q, q + WIDE, q + 1, q + 1, q + WIDE, q + WIDE + 1]:
 				st.add_index(v)
+	return st.commit()
+
+
+## Gelbe Bögen über dem Trichter, damit man die Auffahrt von weitem sieht
+func gate(center: PackedFloat64Array) -> Mesh:
+	const WIDE := 25
+	var cv := Vector3(center[0], center[1], center[2])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var q := 0
+	for at: float in [0.0, 80.0]:
+		var up := dir_at(at)
+		var f := along(at)
+		var r := f.cross(up).normalized()
+		var p := (up * Planet.RADIUS - cv) + up * alt_at(at)
+		var wide := width_at(at) + 3.0
+		var tall := wide * 0.55
+		for k in WIDE:
+			var a := lerpf(PI + 0.25, -0.25, float(k) / (WIDE - 1))
+			var out := r * cos(a) + up * sin(a)
+			var c := p + r * cos(a) * wide + up * sin(a) * tall
+			# Vierkantprofil, 1,6 m dick
+			for v: Vector3 in [out - f, out + f, -out + f, -out - f]:
+				st.add_vertex(c + v * 0.8)
+			if k < WIDE - 1:
+				for e in 4:
+					var i := q + e
+					var j := q + (e + 1) % 4
+					for x: int in [i, i + 4, j, j, i + 4, j + 4]:
+						st.add_index(x)
+			q += 4
 	return st.commit()

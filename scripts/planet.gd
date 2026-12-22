@@ -651,7 +651,7 @@ func _build_trees(key: int, face: int, i: int, j: int) -> void:
 	var density := clampf(_hill.get_noise_3dv(cv * 1.7) * 0.9 + 0.12, 0.03, 0.75)
 	var bio := biome(cv)
 	density = lerpf(density, 0.0, desert(cv))
-	var clear := _roads_near(cv, 420.0)
+	var clear := _roads_near(cv, 420.0, true)
 	for t in 170:
 		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
 		var roll := rng.randf()
@@ -659,7 +659,7 @@ func _build_trees(key: int, face: int, i: int, j: int) -> void:
 		var yaw := rng.randf() * TAU
 		if roll > 0.05 + density:
 			continue
-		if _on_road(q, clear, 26.0, 17.0):
+		if _on_road(q, clear, 26.0, 18.0):
 			continue
 		var h := height(q)
 		var kind := 2
@@ -691,11 +691,11 @@ func _build_grass(key: int, face: int, i: int, j: int) -> void:
 		_push({key = key, center = center, bufs = [buf], trees = PackedVector4Array()})
 		return
 	var col := grass_color(biome(cv))
-	var clear := _roads_near(cv, 60.0)
+	var clear := _roads_near(cv, 60.0, false)
 	for t in 420:
 		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
 		var h := height(q)
-		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 10.6) or _in_tunnel(q, h, clear):
+		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 8.0) or _in_tunnel(q, h, clear):
 			continue
 		# Gleiche Farbflächen wie der Boden darunter
 		var patch := smoothstep(0.34, 0.64, _patches(q))
@@ -709,13 +709,13 @@ func _build_grass(key: int, face: int, i: int, j: int) -> void:
 
 
 ## Autobahnen und Rampen in der Umgebung eines Feldes
-func _roads_near(cv: Vector3, radius: float) -> Dictionary:
+func _roads_near(cv: Vector3, radius: float, trees: bool) -> Dictionary:
 	var d := cv.normalized()
 	var ways: Array[Highway] = []
 	for way in highways:
 		if absf(way.side_distance(d)) < radius:
 			ways.append(way)
-	return {ways = ways, points = roads.points_near(d, radius) if roads else PackedVector3Array(),
+	return {ways = ways, points = roads.points_near(d, radius, trees) if roads else PackedVector3Array(),
 		lanes = country.lanes_near(d, radius) if country else PackedVector3Array(),
 		sites = country.sites_near(d, radius) if country else PackedVector4Array()}
 

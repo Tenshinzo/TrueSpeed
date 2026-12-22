@@ -117,7 +117,7 @@ func restart() -> void:
 
 ## Startplatz: grüne Wiese vor einer Auffahrt, Blick möglichst nach Westen in die tiefe Sonne
 func _find_home() -> void:
-	const RUN_UP := 420.0
+	const RUN_UP := 330.0
 	var score := -INF
 	for r in roads.ramps:
 		if r.from_way:
@@ -131,7 +131,7 @@ func _find_home() -> void:
 		var value := f.dot(Vector3.UP.cross(d)) * -60.0
 		for k in range(1, 9):
 			var g := planet.height((d + f * (k * 50.0 / Planet.RADIUS)).normalized() * Planet.RADIUS)
-			value -= absf(g - h) + (300.0 if g < 4.0 else 0.0)
+			value -= absf(g - h) + maxf(g - h, 0.0) * 4.0 + (300.0 if g < 4.0 else 0.0)
 		if value > score:
 			score = value
 			_home = d

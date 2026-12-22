@@ -108,7 +108,7 @@ func _free(d: Vector3, size: float) -> bool:
 	for w in ways:
 		if absf(w.side_distance(d)) < size + 90.0:
 			return false
-	if not roads.points_near(d, size + 60.0).is_empty():
+	if not roads.points_near(d, size + 60.0, true).is_empty():
 		return false
 	for list: Array[Dictionary] in [towns, ruins]:
 		for s in list:

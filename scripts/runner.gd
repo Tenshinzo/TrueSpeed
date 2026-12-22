@@ -640,7 +640,7 @@ func _swim_step(dt: float) -> void:
 # --- Autobahn -----------------------------------------------------------------
 
 func _try_tracks() -> void:
-	if gear == RUN or gear == FLIGHT or _track_block > 0.0 or dive_held:
+	if gear == RUN or _track_block > 0.0 or dive_held:
 		return
 	if speed > 6.0:
 		for r in roads.near:
@@ -656,15 +656,15 @@ func _try_ramp(r: Ramp) -> void:
 	while i * Ramp.STEP < Ramp.MOUTH:
 		var d := r.dirs[i]
 		var gap := d.distance_to(up) * Planet.RADIUS
-		if gap > 60.0:
-			i += maxi(1, int(gap / Ramp.STEP) - 1)
+		if gap > 80.0:
+			i += maxi(1, int((gap - 60.0) / Ramp.STEP))
 			continue
 		var s := i * Ramp.STEP
 		var t := r.along(s)
 		s += (up - d).dot(t) * Planet.RADIUS
 		var off := position - planet.from_dir(r.dir_at(s), r.alt_at(s))
 		i += 1
-		if s < 0.0 or t.dot(fwd) < 0.6 or absf(off.dot(t.cross(up))) > 8.0 or absf(off.dot(up)) > 5.0:
+		if s < 0.0 or s > (i - 0.4) * Ramp.STEP or t.dot(fwd) < 0.5 or absf(off.dot(t.cross(up))) > r.width_at(s) or off.dot(up) < -6.0 or off.dot(up) > (Ramp.TOP if s > Ramp.OPEN else 14.0):
 			continue
 		_start_track(r)
 		_along = s
@@ -673,6 +673,10 @@ func _try_ramp(r: Ramp) -> void:
 
 
 func _start_track(r: Ramp) -> void:
+	if gear == FLIGHT:
+		# Wer tief genug in den Trichter hineinfliegt, landet als Bike in der Röhre.
+		_set_gear(BIKE, false)
+		flight_pitch = 0.0
 	on_rail = true
 	airborne = false
 	_ramp = r
@@ -742,7 +746,7 @@ func _rail_step(dt: float) -> void:
 	else:
 		position = planet.from_dir(_rail.beside(_phi, _rail_dir, _side), _rail.alt_at(_phi))
 		ahead = _rail.heading(_phi, _rail_dir)
-	position += _offset * exp(-_track_time * 3.5)
+	position += _offset * exp(-_track_time * 2.3)
 	up = planet.up_at(position)
 	alt = planet.altitude(position) + 0.12
 	position = planet.at_altitude(position, alt)

@@ -4,8 +4,10 @@ extends RefCounted
 ## Ein Kreuz ist ein Kleeblatt: vor der Brücke rechts ab, hinter der Brücke über die Schleife links ab.
 
 const SLOTS := 24               ## Anschlussstellen pro Autobahn
-const RAMP := 1500.0
-const SPREAD := 95.0            ## so weit neben der Autobahn erreicht die Abfahrt den Boden
+const BEND := 700.0             ## Halbmesser des Bogens zwischen Zufahrt und Autobahn
+const RUN := 520.0              ## gerades Stück quer zur Autobahn
+const APART := 90.0             ## Ab- und Auffahrt liegen so weit links und rechts der Mitte
+const MARGIN := 400.0           ## So weit muss die Autobahn neben dem Bogen noch frei liegen.
 
 var planet: Planet
 var highways: Array[Highway] = []
@@ -37,11 +39,11 @@ func update(up: Vector3) -> void:
 
 
 ## Punkte aller Fahrbahnen rund um einen Ort, damit dort keine Bäume und kein Gras wachsen
-func points_near(d: Vector3, radius: float) -> PackedVector3Array:
+func points_near(d: Vector3, radius: float, trees := false) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for r in ramps:
 		if r.middle.distance_to(d) * Planet.RADIUS < r.reach + radius:
-			for q in r.dirs:
+			for q in (r.free if trees else r.bare):
 				if q.distance_to(d) * Planet.RADIUS < radius:
 					out.append(q)
 	return out
@@ -68,12 +70,18 @@ func _try_exit(way: Highway, slot: int) -> void:
 		var phi := (slot + 0.5 + (k - 5) * 0.06) * TAU / SLOTS
 		var cost := absf(k - 5) * 2.0
 		for dir: float in [-1.0, 1.0]:
-			for m: float in [-400.0, -1000.0, 400.0, 1900.0, 1100.0]:
-				var at := way.walk(phi, m * dir)
-				var ground := planet.height(way.beside(at, dir, SPREAD) * Planet.RADIUS)
-				cost += absf(way.alt_at(at) - ground) + (4000.0 if ground < 4.0 else 0.0)
+			var high := way.alt_at(phi)
+			for m: float in [-APART, APART]:
+				for side: float in [120.0, 350.0, 700.0, 1000.0, 1220.0, 1500.0]:
+					# Zufahrt über möglichst ebenes Land
+					var at := way.walk(phi, m * dir)
+					var ground := planet.height(way.beside(at, dir, side) * Planet.RADIUS)
+					cost += absf(high - ground) * 0.7 + (4000.0 if ground < 4.0 else 0.0)
+					if side > 1000.0:
+						for w: float in [-40.0, 40.0]:
+							cost += absf(planet.height(way.beside(way.walk(at, w), dir, side) * Planet.RADIUS) - ground) * 3.0
 			# Keine Anschlussstelle mitten im Berg oder unter dem Meer
-			for m in range(0, 2001, 200):
+			for m in range(0, int(BEND + APART + MARGIN), 150):
 				for back: float in [-1.0, 1.0]:
 					var at := way.walk(phi, m * back)
 					var rock := planet.height(way.beside(at, dir, Highway.OUTER) * Planet.RADIUS)
@@ -88,32 +96,48 @@ func _try_exit(way: Highway, slot: int) -> void:
 	if best > 900.0:
 		return
 	for dir: float in [-1.0, 1.0]:
-		ramps.append(_side_ramp(way, dir, way.walk(where, -1900.0 * dir), true))
-		ramps.append(_side_ramp(way, dir, way.walk(where, 400.0 * dir), false))
+		ramps.append(_side_ramp(way, dir, where, true))
+		ramps.append(_side_ramp(way, dir, where, false))
 
 
-func _side_ramp(way: Highway, dir: float, phi: float, off: bool) -> Ramp:
+## Zufahrt quer zur Autobahn mit einem weiten Bogen auf die äußere Spur, die Abfahrt spiegelbildlich davor
+func _side_ramp(way: Highway, dir: float, middle: float, off: bool) -> Ramp:
+	# Gezeichnet wird die Auffahrt: x = Meter entlang der Autobahn ab dem Ende der Geraden, y = Meter daneben
+	var pts := PackedVector2Array([Vector2(0, BEND + RUN), Vector2(0, BEND)])
+	for i in range(1, 101):
+		# Längere Griffe als beim Kreis: Die Kurve setzt weich ein und läuft weich aus.
+		pts.append(Vector2(0, BEND).bezier_interpolate(Vector2(0, BEND * 0.32), Vector2(BEND * 0.32, 0), Vector2(BEND, 0), i / 100.0))
+	var total := 0.0
+	for i in range(1, pts.size()):
+		total += pts[i].distance_to(pts[i - 1])
 	var r := Ramp.new()
-	var count := int(RAMP / Ramp.STEP) + 1
-	var at := phi
-	for i in count:
-		var x := float(i) / (count - 1)
-		var k := x if off else 1.0 - x
-		var d := way.beside(at, dir, Highway.OUTER + (SPREAD - Highway.OUTER) * k * k)
-		var ground := planet.floor_height_at(d * Planet.RADIUS) + 0.35
+	r.speed = 340.0 if off else 420.0
+	r.flare = 26.0 if off else 38.0
+	var count := roundi(total / Ramp.STEP) + 1
+	var gap := total / (count - 1)
+	var k := 0
+	var done := 0.0
+	for n in count:
+		var goal := minf(n * gap, total - 0.001)
+		while done + pts[k].distance_to(pts[k + 1]) < goal:
+			done += pts[k].distance_to(pts[k + 1])
+			k += 1
+		var p := pts[k].lerp(pts[k + 1], (goal - done) / pts[k].distance_to(pts[k + 1]))
+		var at := way.walk(middle, (p.x + APART) * dir * (-1.0 if off else 1.0))
+		var d := way.beside(at, dir, Highway.OUTER + p.y)
 		r.dirs.append(d)
-		r.alts.append(lerpf(way.alt_at(at), ground, smoothstep(0.12, 0.97, k)))
-		if i < count - 1:
-			at = way.walk(at, Ramp.STEP * dir)
-	_clear_ground(r, off, not off)
+		r.alts.append(lerpf(planet.floor_height_at(d * Planet.RADIUS) + 0.35, way.alt_at(at), smoothstep(0.08, 0.86, float(n) / (count - 1))))
 	if off:
+		r.dirs.reverse()
+		r.alts.reverse()
 		r.from_way = way
 		r.from_dir = dir
-		r.from_phi = phi
+		r.from_phi = way.walk(middle, -(BEND + APART) * dir)
 	else:
 		r.to_way = way
 		r.to_dir = dir
-		r.to_phi = at
+		r.to_phi = way.walk(middle, (BEND + APART) * dir)
+	_clear_ground(r, off, not off)
 	r.finish()
 	return r
 
@@ -122,8 +146,16 @@ func _side_ramp(way: Highway, dir: float, phi: float, off: bool) -> Ramp:
 func _clear_ground(r: Ramp, keep_start: bool, keep_end: bool) -> void:
 	var n := r.alts.size()
 	var ground := PackedFloat32Array()
-	for d in r.dirs:
-		ground.append(planet.floor_height_at(d * Planet.RADIUS))
+	r.length = (n - 1) * Ramp.STEP
+	for i in n:
+		# Die ganze Breite muss frei liegen, nur ganz außen am Boden zählt allein die Mitte.
+		var here := planet.floor_height_at(r.dirs[i] * Planet.RADIUS)
+		var side := r.along(i * Ramp.STEP).cross(r.dirs[i]) * (r.width_at(i * Ramp.STEP) / Planet.RADIUS)
+		var most := here
+		for k: float in [-1.0, -0.5, 0.5, 1.0]:
+			most = maxf(most, planet.floor_height_at((r.dirs[i] + side * k).normalized() * Planet.RADIUS))
+		var end := minf(99.0 if keep_start else float(i), 99.0 if keep_end else float(n - 1 - i))
+		ground.append(lerpf(here, most, clampf(end / 6.0, 0.0, 1.0)))
 	for turn in 6:
 		for i in range(1, n - 1):
 			var edge := minf(float(i) if keep_start else 99.0, float(n - 1 - i) if keep_end else 99.0)
@@ -175,6 +207,7 @@ func _cross(c: Vector3) -> void:
 func _connect(c: Vector3, way: Highway, dir: float, start: float, other: Highway, to: float, end: float, pull: float, speed: float) -> void:
 	var r := Ramp.new()
 	r.speed = speed
+	r.half = 7.0
 	r.from_way = way
 	r.from_dir = dir
 	r.from_phi = way.walk(way.phi_of(c), start * dir)

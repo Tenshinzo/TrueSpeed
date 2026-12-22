@@ -209,7 +209,7 @@ func open_for(r: Ramp) -> void:
 	for i in r.dirs.size():
 		var side := side_distance(r.dirs[i])
 		var phi := phi_of(r.dirs[i])
-		if absf(side) < TUBE + Ramp.TUBE + 0.5 and absf(alt_at(phi) - r.alts[i]) < 6.0:
+		if absf(side) < TUBE + r.width_at(i * Ramp.STEP) + 2.0 and absf(alt_at(phi) - r.alts[i]) < 6.0:
 			# In den Kurven des Querschnitts zählt "rechts" in Zählrichtung.
 			var right := signf(heading(phi, 1.0).cross(r.dirs[i]).dot(n) * side)
 			var at := fposmod(phi / TAU, 1.0) * SAMPLES

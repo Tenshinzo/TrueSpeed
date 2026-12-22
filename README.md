@@ -61,7 +61,7 @@ Flug zu nah am Boden. Der Magnet hält in Gang 2 und 3 immer.
 ## Autobahnen
 
 - Zwei Glastunnel führen um den Planeten, stellenweise unter dem Meer und durch Berge. Rechtsverkehr mit zwei Spuren je Richtung, Höchsttempo Mach 4.
-- Hinein und hinaus geht es nur über Auf- und Abfahrten. Wer von außen gegen das Glas fährt, stürzt. Danach fährst du von selbst auf der inneren Spur und folgst der Bahn.
+- Hinein und hinaus geht es nur über Auf- und Abfahrten. Sie liegen quer zur Autobahn; durch den gelben Bogen einer Auffahrt kann man mit vollem Tempo fahren. Danach fährst du von selbst auf der inneren Spur und folgst der Bahn. Wer von außen gegen das Glas fährt, stürzt.
 - A und D wechseln die Spur. Auf der äußeren Spur nimmst du automatisch die nächste Abfahrt.
 - An den zwei Kreuzen führen Abfahrten auf die andere Autobahn: vor der Brücke rechts ab, dahinter über
   die Schleife in die Gegenrichtung.

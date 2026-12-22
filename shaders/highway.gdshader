@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
-// UV.x = Meter ab der Mitte (99 = Seitenwand), UV.y = Meter entlang der Bahn
+// UV.x = Meter ab der Mitte (99 = Seitenwand), UV.y = Meter entlang der Bahn, bei Rampen UV2.x = halbe Breite
 uniform bool ramp = false;
 
 float line(float x, float at, float width, float px) {
@@ -20,10 +20,12 @@ void fragment() {
 	float white = 0.0;
 	float glow;
 	if (ramp) {
-		white = line(abs(x), 3.1, 0.25, px);
-		glow = smoothstep(3.55, 3.65, abs(x));
-		float arrow = step(abs(fract(UV.y / 60.0 + abs(x) * 0.022) - 0.5), 0.03) * step(abs(x), 1.4);
-		white = max(white, arrow * (1.0 - smoothstep(200.0, 500.0, dist)));
+		float w = UV2.x;
+		white = line(abs(x), w - 0.7, 0.3, px);
+		glow = smoothstep(w - 0.15, w, abs(x));
+		// Große Pfeile zeigen in Fahrtrichtung, im Trichter besonders breit
+		float arrow = step(abs(fract(UV.y / 60.0 + abs(x) / w * 0.12) - 0.5), 0.045) * step(abs(x), w * 0.55);
+		white = max(white, arrow * (1.0 - smoothstep(350.0, 800.0, dist)) * 0.8);
 	} else {
 		float a = abs(x);
 		white = max(line(a, 1.6, 0.3, px), line(a, 12.6, 0.3, px));

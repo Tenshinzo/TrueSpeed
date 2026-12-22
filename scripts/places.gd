@@ -39,6 +39,7 @@ var towns := PackedVector3Array()      ## Städte mit Auftraggeber
 var _items: Array[Item] = []
 var _next := 0.0
 var _ramp_mat := ShaderMaterial.new()
+var _gate_mat := StandardMaterial3D.new()
 var _glass_mat := ShaderMaterial.new()
 var _board_mat: Material
 var _pole_mat: Material
@@ -51,6 +52,9 @@ func setup(p: Planet, h: Array[Highway], r: Roads) -> void:
 	roads = r
 	_ramp_mat.shader = preload("res://shaders/highway.gdshader")
 	_ramp_mat.set_shader_parameter("ramp", true)
+	_gate_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_gate_mat.albedo_color = Color(1.0, 0.80, 0.20)
+	_gate_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_glass_mat.shader = preload("res://shaders/glass.gdshader")
 	# Ohne Lichtberechnung, damit die Schrift bei jedem Sonnenstand lesbar bleibt.
 	var board := StandardMaterial3D.new()
@@ -189,7 +193,7 @@ func _name_ramps() -> void:
 		else:
 			var f := r.along(0.0)
 			var d := r.dirs[0]
-			_road_sign(d + f.cross(d) * (13.0 / Planet.RADIUS), r.alts[0], f, "Auffahrt\n" + r.title.replace("  ", "\n"))
+			_road_sign(d + f.cross(d) * ((r.flare + 12.0) / Planet.RADIUS), r.alts[0], f, "Auffahrt\n" + r.title.replace("  ", "\n"))
 
 
 ## Erstes neues Gebiet in Fahrtrichtung
@@ -212,6 +216,11 @@ func _make_ramp(center: PackedFloat64Array, r: Ramp) -> Node3D:
 	glass.material_override = _glass_mat
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(glass)
+	if not r.from_way:
+		var gate := MeshInstance3D.new()
+		gate.mesh = r.gate(center)
+		gate.material_override = _gate_mat
+		node.add_child(gate)
 	var cv := Vector3(center[0], center[1], center[2])
 	for i in range(3, r.dirs.size(), 5):
 		var up := r.dirs[i]

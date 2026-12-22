@@ -325,7 +325,7 @@ func _mini_line(dirs: PackedVector3Array, step: int, c: Color, width: float, fad
 func _draw_mini() -> void:
 	for r in places.roads.ramps:
 		if r.middle.angle_to(runner.up) < _reach + 0.03:
-			_draw_ramp(_mini_mark, r, _inside_mini, 5.5 if r == runner.exit_ahead else 4.0, 13.0)
+			_draw_ramp(_mini_mark, r, _inside_mini, 5.5 if r == runner.exit_ahead else 4.0)
 	_mini_line(_trail + PackedVector3Array([runner.up]), 1, PAPER, 3.5, true)
 	for r: RemotePlayer in net.remotes.values():
 		if r.visible:
@@ -475,28 +475,15 @@ func _ramp_color(r: Ramp) -> Color:
 	return OFF if r.from_way else ONTO
 
 
-## Rampe auf der Karte. In Wirklichkeit liegt sie dicht neben der Autobahn, darum rückt sie hier nach
-## rechts ab, sonst würde sie von der blauen Linie verdeckt. Ein Pfeil zeigt die Fahrtrichtung.
-func _draw_ramp(on: Control, r: Ramp, to_map: Callable, width: float, apart: float) -> void:
+## Rampe auf der Karte mit einem Pfeil in Fahrtrichtung
+func _draw_ramp(on: Control, r: Ramp, to_map: Callable, width: float) -> void:
 	var pts := PackedVector2Array()
 	var link := r.from_way != null and r.to_way != null
 	var last := r.dirs.size() - 1
 	for i in range(0, last + 1, 5):
 		var p: Vector2 = to_map.call(r.dirs[i])
-		if not p.is_finite():
-			continue
-		if not link:
-			var next: Vector2 = to_map.call(r.dirs[mini(i + 5, last)]) if i < last else p * 2.0 - to_map.call(r.dirs[last - 5])
-			if not next.is_finite():
-				continue
-			# Weit weg von der Autobahn = 1
-			var k := float(i) / last if r.from_way else 1.0 - float(i) / last
-			var shift := apart
-			if on == _mini_mark:
-				# In der Nähe zählt die echte Lage, damit man die Auffahrt auch trifft.
-				shift *= smoothstep(12.0, 60.0, p.distance_to(Vector2(MINI, MINI)))
-			p += (next - p).normalized().orthogonal() * -shift * smoothstep(0.0, 0.45, k)
-		pts.append(p)
+		if p.is_finite():
+			pts.append(p)
 	if pts.size() < 2:
 		return
 	on.draw_polyline(pts, INK, width + 4.0, true)
@@ -547,7 +534,7 @@ func _globe_line(dirs: PackedVector3Array, step: int, c: Color, width: float) ->
 func _draw_globe_mark() -> void:
 	for r in places.roads.ramps:
 		if r.middle.dot(_globe_center) > 0.05:
-			_draw_ramp(_globe_mark, r, _to_globe, 4.0 if _zoom > 1.6 else 2.5, 14.0 if _zoom > 1.6 else 7.0)
+			_draw_ramp(_globe_mark, r, _to_globe, 4.0 if _zoom > 1.6 else 2.5)
 	_globe_line(_trail + PackedVector3Array([runner.up]), 1, INK, 8.0)
 	_globe_line(_trail + PackedVector3Array([runner.up]), 1, PAPER, 4.0)
 	var font := _globe_mark.get_theme_default_font()
