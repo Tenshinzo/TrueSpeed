@@ -83,6 +83,8 @@ zueinander: `LOOP_DB` in `sounds.gd`.
   gibt keine Physik-Kollisionen, deshalb kann man auch bei Mach 4 nicht durch den Boden fallen.
   Wer `height()` oder `biome()` ändert, muss danach die Karte neu zeichnen:
   `godot --headless --path . -s tools/bake_map.gd`
+- Städte, Ruinen und Landstraßen neu verlegen, nötig nach Änderungen an Gelände oder Autobahnen:
+  `godot --headless --path . -s tools/bake_country.gd`
 - `highway.gd`: Verlauf und Fahrbahn der Autobahnen. Die Kurve `sway` steht ein zweites Mal in `shaders/map.gdshader`.
 - `roads.gd` legt Auf- und Abfahrten und die Kreuze an, `ramp.gd` ist eine einzelne Rampe. `places.gd` stellt
   sie in die Welt, dazu Schilder und Gebietsnamen.
