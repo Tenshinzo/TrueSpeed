@@ -8,6 +8,7 @@ signal jumped
 signal stepped
 signal gear_changed(from: int, to: int, perfect: bool)
 signal shift_denied(needed: float)
+signal flight_denied                      ## Fracht muss am Boden bleiben
 signal boomed
 signal splashed(speed: float)
 signal rail_changed(on: bool)
@@ -56,6 +57,8 @@ var move_input := Vector2.ZERO       ## x = rechts, y = vor
 var jump_held := false
 var dive_held := false
 var drift_held := false
+var burden := 0.0                    ## Fracht: 0 = leicht, 1 = so träge wie möglich
+var no_flight := false               ## Fracht darf nicht fliegen
 
 var gear := 0
 var speed := 0.0
@@ -166,6 +169,9 @@ func shift_up() -> void:
 	if speed < next.ab:
 		shift_denied.emit(next.ab)
 		return
+	if gear + 1 == FLIGHT and no_flight:
+		flight_denied.emit()
+		return
 	if gear + 1 == FLIGHT and on_track():
 		_leave_track()
 	var perfect := shift_ready >= 0.0 and shift_ready < perfect_window
@@ -228,7 +234,7 @@ func advance(delta: float) -> void:
 
 ## Der Extraschub zählt nur, wenn man die Schwelle gerade erst durch Beschleunigen erreicht hat.
 func _update_shift_window(delta: float) -> void:
-	if gear >= FLIGHT or gear == RUN:
+	if gear >= FLIGHT or gear == RUN or (gear == BIKE and no_flight):
 		shift_ready = -1.0
 		return
 	var ready: bool = speed >= GEARS[gear + 1].ab
@@ -297,7 +303,7 @@ func _travel(d: Vector3) -> void:
 func _drive(dt: float) -> void:
 	var g := GEARS[gear]
 	if braking:
-		speed = maxf(0.0, speed - maxf(brake_min if gear != RUN else 14.0, speed * brake_rate) * dt)
+		speed = maxf(0.0, speed - maxf(brake_min if gear != RUN else 14.0, speed * brake_rate) * (1.0 - 0.35 * burden) * dt)
 		if climb > 0.0 and gear == FLIGHT:
 			climb *= exp(-brake_rate * dt)
 		return
@@ -307,7 +313,10 @@ func _drive(dt: float) -> void:
 	elif drifting():
 		speed *= exp(-drift_drag * dt)
 	elif speed < g.top:
-		var push: float = g.schub * maxf(0.35, 1.0 - pow(speed / g.top, 3.0))
+		var push: float = g.schub * maxf(0.35, 1.0 - pow(speed / g.top, 3.0)) * (1.0 - 0.4 * burden)
+		if not airborne and climb < 0.0:
+			# Schweres schiebt bergab.
+			push += -climb / maxf(speed, 10.0) * gravity * 4.0 * burden
 		speed = minf(g.top, speed + push * dt)
 	if speed > g.top:
 		# Zu Fuß wird Überschuss schnell abgebaut, sonst rollt er sanft aus.
@@ -327,6 +336,7 @@ func _steer(dt: float) -> void:
 	var rate: float = GEARS[gear].drift if drift else GEARS[gear].lenken
 	if gear == BIKE:
 		rate *= lerpf(1.35, 0.85, clampf(speed / MACH, 0.0, 1.0))
+	rate *= 1.0 - 0.3 * burden
 	# Nur im Schritttempo wendig genug zum Rangieren
 	rate = lerpf(7.0, rate, smoothstep(0.0, 30.0 if gear != RUN else 200.0, speed))
 	var diff := fwd.signed_angle_to(want, up)

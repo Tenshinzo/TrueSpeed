@@ -34,6 +34,7 @@ var _hips: Node3D
 var _chest: Node3D
 var _head: Node3D
 var _antenna: Node3D
+var _cargo: Node3D
 var _legs: Array[Node3D] = []
 var _knees: Array[Node3D] = []
 var _arms: Array[Node3D] = []
@@ -341,6 +342,18 @@ func _relax() -> void:
 	_legs[1].rotation += Vector3(0.0, -0.1, -0.075) * k
 	_arms[1].rotation = _arms[1].rotation.lerp(Vector3(-0.52, 0.0, 0.42), k)
 	_elbows[1].rotation = _elbows[1].rotation.lerp(Vector3(0.95, 0.0, -0.62), k)
+
+
+## Pakete auf dem Rücken, das größte unten
+func show_cargo(colors: Array) -> void:
+	if _cargo:
+		_cargo.queue_free()
+	_cargo = _joint(_chest, Vector3(0, 0.06, 0.26))
+	for i in colors.size():
+		var size := Vector3(0.38, 0.24, 0.24) * (1.0 - i * 0.14)
+		var p := Vector3(0, i * 0.235, -i * 0.012)
+		_box(_cargo, p, size, colors[i])
+		_box(_cargo, p, size * Vector3(0.18, 1.03, 1.03), SHIRT)
 
 
 func shoulder(i: int) -> Vector3:

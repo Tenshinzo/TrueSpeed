@@ -1,0 +1,290 @@
+class_name Courier
+extends Node
+## Lieferungen: Aufträge in den Städten, Zustand der Pakete unterwegs, Lohn und Spielstand.
+
+signal giver_near                          ## zum ersten Mal in der Nähe eines Auftraggebers
+signal accepted(order: Dictionary)
+signal parcel_hurt(order: Dictionary, why: String)
+signal delivered(order: Dictionary, pay: int)
+signal opened_inventory
+signal jumped                              ## mit Fracht gesprungen
+signal changed                             ## Pakete, Geld oder Ziel sind anders
+
+const SAVE := "user://courier.cfg"
+const SLOTS := 3
+const OFFERS := 3
+const REACH := 16.0                        ## So nah am Auftraggeber kann man reden ...
+const CALM := 9.0                          ## ... und höchstens so schnell, in m/s
+const NEAR := 220.0
+const JUMP := 1000.0                       ## Weiter kommt man in einem Bild nur durch Springen
+
+## Schäden in Prozent
+const SOFT_LANDING := 9.0                  ## m/s, die auch ein Teller aushält
+const LANDING_HURT := 1.1                  ## pro m/s darüber
+const SPILL_BRAKE := 5.0                   ## pro Sekunde
+const SPILL_DRIFT := 3.5
+const WATER_HURT := 2.5
+const SWIM_HURT := 15.0
+const BOOM_HURT := 15.0
+
+var planet: Planet
+var country: Country
+var runner: Runner
+var money := 0
+var done := 0                              ## abgelieferte Pakete
+var parcels: Array[Dictionary] = []
+var target := 0                            ## Paket, dessen Ziel auf der Karte steht
+var here := -1                             ## Stadt, mit deren Auftraggeber man gerade reden kann
+var save_path := SAVE                      ## Tests schreiben woanders hin
+
+var _offers := {}
+var _rng := RandomNumberGenerator.new()
+var _last := Vector3.ZERO
+var _climb := 0.0
+var _was_near := false
+var _pending := {}                         ## Paket -> {sum, why, wait}: Schäden gesammelt melden
+var _swam := false
+
+
+func setup(p: Planet, c: Country, r: Runner) -> void:
+	planet = p
+	country = c
+	runner = r
+	_rng.randomize()
+	runner.landed.connect(_on_landed)
+	runner.boomed.connect(func() -> void: _hurt_all(Orders.ASLEEP, BOOM_HURT, "Der Knall hat geweckt"))
+	if runner.has_signal(&"crashed"):
+		runner.connect(&"crashed", _on_crashed)
+	_load()
+	_refresh()
+
+
+func giver_dir(town: int) -> Vector3:
+	return country.givers[town]
+
+
+func town_name(town: int) -> String:
+	return country.towns[town].name
+
+
+func distance_to(town: int) -> float:
+	return runner.up.angle_to(giver_dir(town)) * Planet.RADIUS
+
+
+## Pakete, die in diese Stadt gehören
+func due(town: int) -> Array[Dictionary]:
+	return parcels.filter(func(o: Dictionary) -> bool: return o.to == town)
+
+
+func offers(town: int) -> Array:
+	if not _offers.has(town):
+		_offers[town] = []
+	while _offers[town].size() < OFFERS:
+		_offers[town].append(_new_offer(town, _offers[town]))
+	return _offers[town]
+
+
+func accept(town: int, i: int) -> bool:
+	if parcels.size() >= SLOTS:
+		return false
+	var o: Dictionary = _offers[town][i]
+	_offers[town][i] = {}
+	parcels.append(o)
+	_offers[town][i] = _new_offer(town, _offers[town])
+	target = parcels.size() - 1
+	_refresh()
+	_store()
+	accepted.emit(o)
+	return true
+
+
+## Alle Pakete für diese Stadt abgeben. Liefert je Paket {order, pay}
+func deliver(town: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if due(town).is_empty():
+		return out
+	var goal: Dictionary = parcels[target] if target < parcels.size() else {}
+	for o in due(town):
+		var pay := Orders.payout(o)
+		money += pay
+		done += 1
+		parcels.erase(o)
+		_pending.erase(o.get("id", 0))
+		out.append({order = o, pay = pay})
+	target = maxi(0, parcels.find(goal))
+	_refresh()
+	_store()
+	for r in out:
+		delivered.emit(r.order, r.pay)
+	return out
+
+
+## Auftrag zurückgeben: kein Lohn, sonst keine Folgen
+func drop(i: int) -> void:
+	parcels.remove_at(i)
+	if target > i or target >= parcels.size():
+		target = maxi(0, target - 1)
+	_refresh()
+	_store()
+
+
+func aim_at(i: int) -> void:
+	target = i
+	changed.emit()
+
+
+func has_trait(t: StringName) -> bool:
+	return parcels.any(func(o: Dictionary) -> bool: return t in o.traits)
+
+
+func update(delta: float) -> void:
+	# Mit Fracht gesprungen: Der Weg zählt nicht mehr ganz.
+	if _last != Vector3.ZERO and _last.angle_to(runner.up) * Planet.RADIUS > JUMP:
+		for o in parcels:
+			o.jumped = true
+		if parcels:
+			jumped.emit()
+	_last = runner.up
+	for o in parcels:
+		o.time += delta
+	if runner.on_water and not runner.airborne and runner.gear != Runner.FLIGHT and not runner.swimming:
+		_hurt_all(Orders.DRY, WATER_HURT * delta, "Spritzwasser")
+	if runner.swimming and not _swam:
+		_hurt_all(Orders.DRY, SWIM_HURT, "Ins Wasser gefallen")
+	_swam = runner.swimming
+	if runner.braking and runner.speed > 25.0:
+		_hurt_all(Orders.SPILLS, SPILL_BRAKE * delta, "Zu hart gebremst")
+	elif runner.drifting() and absf(runner.slip) > 0.25:
+		_hurt_all(Orders.SPILLS, SPILL_DRIFT * delta, "Beim Driften verschüttet")
+	_climb = runner.climb
+	_tell(delta)
+	_look_around()
+
+
+func _look_around() -> void:
+	here = -1
+	var near := false
+	for i in country.givers.size():
+		var d := distance_to(i)
+		if d < NEAR:
+			near = runner.height_above() < 60.0
+			if d < REACH and runner.speed < CALM and runner.height_above() < 4.0 and not runner.swimming:
+				here = i
+			break
+	if near and not _was_near:
+		giver_near.emit()
+	_was_near = near
+
+
+# --- Aufträge ----------------------------------------------------------------------
+
+func _new_offer(town: int, others: Array) -> Dictionary:
+	# Der erste Platz bleibt immer einfach, die anderen werden mit der Erfahrung kniffliger.
+	var easy := not others.any(func(o: Dictionary) -> bool: return o.get("easy", false))
+	var order := range(country.towns.size())
+	order.erase(town)
+	order.sort_custom(func(a: int, b: int) -> bool: return _between(town, a) < _between(town, b))
+	var reach := 3 if easy else (6 if done < 5 else order.size())
+	var o := {}
+	for attempt in 12:
+		var to: int = order[_rng.randi() % mini(reach, order.size())]
+		o = Orders.make(_rng, town, to, _between(town, to), 0 if easy else _rng.randi_range(0, 1 if done < 3 else 2), easy)
+		if not others.any(func(x: Dictionary) -> bool: return x.get("name", "") == o.name):
+			break
+	o.easy = easy
+	o.id = _rng.randi()
+	return o
+
+
+func _between(a: int, b: int) -> float:
+	return giver_dir(a).angle_to(giver_dir(b)) * Planet.RADIUS
+
+
+# --- Schäden -----------------------------------------------------------------------
+
+func _on_landed(_air: float) -> void:
+	var impact := _impact()
+	if impact > SOFT_LANDING:
+		_hurt_all(Orders.FRAGILE, minf((impact - SOFT_LANDING) * LANDING_HURT, 25.0), "Harte Landung")
+
+
+## Wie schnell der Boden beim Aufsetzen entgegenkam, in m/s
+func _impact() -> float:
+	var known: Variant = runner.get(&"landing_impact")
+	if known != null:
+		return known
+	var step := 3.0
+	var rise := (planet.floor_alt(runner.position + runner.fwd * step) - planet.floor_alt(runner.position)) / step * runner.speed
+	return rise - _climb
+
+
+func _on_crashed(impact: float) -> void:
+	for o in parcels:
+		_hurt(o, clampf(6.0 + impact * 0.08, 6.0, 20.0) * (1.8 if Orders.FRAGILE in o.traits else 1.0), "Sturz")
+
+
+func _hurt_all(t: StringName, amount: float, why: String) -> void:
+	for o in parcels:
+		if t in o.traits:
+			_hurt(o, amount, why)
+
+
+func _hurt(o: Dictionary, amount: float, why: String) -> void:
+	var lost := Orders.hurt(o, amount)
+	if lost <= 0.0:
+		return
+	var p: Dictionary = _pending.get_or_add(o.id, {order = o, sum = 0.0, why = why, wait = 0.0})
+	p.sum += lost
+	p.why = why
+
+
+## Meldet Schäden gesammelt, damit langes Bremsen nicht in jedem Bild einen Text zeigt.
+func _tell(delta: float) -> void:
+	for id: int in _pending.keys():
+		var p: Dictionary = _pending[id]
+		p.wait -= delta
+		if p.sum >= 1.0 and p.wait <= 0.0:
+			parcel_hurt.emit(p.order, p.why)
+			p.sum = 0.0
+			p.wait = 3.0
+
+
+# --- Fahrzeug und Spielstand -------------------------------------------------------------
+
+func _refresh() -> void:
+	var kg := 0.0
+	runner.no_flight = false
+	for o in parcels:
+		kg += o.kg
+		runner.no_flight = runner.no_flight or Orders.grounded(o.traits)
+	runner.burden = clampf((kg - 20.0) / Orders.FULL_LOAD, 0.0, 1.0)
+	runner.model.show_cargo(parcels.map(func(o: Dictionary) -> Color: return o.color))
+	changed.emit()
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_EXIT_TREE, NOTIFICATION_WM_CLOSE_REQUEST] and runner:
+		_store()
+
+
+func _store() -> void:
+	var f := ConfigFile.new()
+	f.set_value("kurier", "geld", money)
+	f.set_value("kurier", "geliefert", done)
+	f.set_value("kurier", "pakete", parcels)
+	f.set_value("kurier", "ziel", target)
+	f.save(save_path)
+
+
+func _load() -> void:
+	var f := ConfigFile.new()
+	if f.load(save_path) != OK:
+		return
+	money = f.get_value("kurier", "geld", 0)
+	done = f.get_value("kurier", "geliefert", 0)
+	# Städte können nach einem Update woanders liegen, dann verfällt der Auftrag.
+	for o: Dictionary in f.get_value("kurier", "pakete", []):
+		if o.has_all(["name", "id", "to", "traits", "state", "pay"]) and o.to < country.towns.size() and o.from < country.towns.size() \
+				and absf(_between(o.from, o.to) - o.meters) < 500.0 and parcels.size() < SLOTS:
+			parcels.append(o)
+	target = clampi(f.get_value("kurier", "ziel", 0), 0, maxi(0, parcels.size() - 1))

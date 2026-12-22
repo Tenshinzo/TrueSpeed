@@ -20,6 +20,8 @@ const HELP := [
 	["Strg oder rechte Maustaste", "Schneller landen, im Flug sinken"],
 	["F", "Automatisch fahren"],
 	["M", "Weltkarte, dort setzt ein Rechtsklick den Navigationspunkt"],
+	["G", "Mit dem Auftraggeber reden, Pakete abgeben"],
+	["I", "Inventar mit Geld und Paketen"],
 	["R", "Zurück zum Start"],
 	["Enter oder T", "Chat schreiben"],
 	["V", "Mikrofon an und aus"],

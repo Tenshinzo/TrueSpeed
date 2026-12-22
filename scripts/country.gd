@@ -26,6 +26,7 @@ class Site:
 var planet: Planet
 var towns: Array[Dictionary] = []
 var ruins: Array[Dictionary] = []
+var givers := PackedVector3Array()   ## je Stadt der Platz des Auftraggebers
 var mason_mat := ShaderMaterial.new()
 var lane_mat := ShaderMaterial.new()
 
@@ -55,6 +56,8 @@ func setup(p: Planet, places: Places) -> void:
 	for i in towns.size():
 		var s := _site(towns[i].dir, TOWN_SIZE)
 		places._add(s.dir, planet.height(s.dir * Planet.RADIUS), _make_town.bind(s, i))
+		givers.append(_giver_spot(s))
+		places._add(givers[i], planet.height(givers[i] * Planet.RADIUS), _make_giver.bind(s, i))
 	for i in ruins.size():
 		var s := _site(ruins[i].dir, RUIN_SIZE)
 		places._add(s.dir, planet.height(s.dir * Planet.RADIUS), _make_ruin.bind(s, i))
@@ -236,6 +239,41 @@ static func _frame(d: Vector3, yaw: float) -> Basis:
 	return Basis(a, d, a.cross(d))
 
 
+## Platz am Straßenrand nahe der Stadtmitte
+func _giver_spot(s: Site) -> Vector3:
+	var frame := _frame(s.dir, 0.0)
+	var lane := lanes_near(s.dir, 40.0)
+	var best := INF
+	var where := s.dir
+	for r: float in [8.0, 10.0, 12.0, 14.0]:
+		for k in 24:
+			var a := TAU * k / 24.0
+			var d := (s.dir + (frame.x * cos(a) + frame.z * sin(a)) * (r / Planet.RADIUS)).normalized()
+			var gap := 9.0
+			for q in lane:
+				gap = minf(gap, q.distance_to(d) * Planet.RADIUS)
+			var score := absf(gap - 8.0) * 3.0 + r * 0.2
+			if score < best:
+				best = score
+				where = d
+	return where
+
+
+func _make_giver(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
+	var node := Giver.new(id, mason_mat)
+	var up := givers[id]
+	# Schaut zur Straße, ohne Straße zur Stadtmitte
+	var to := s.dir
+	var near := INF
+	for q in lanes_near(up, 30.0):
+		if q.distance_to(up) < near:
+			near = q.distance_to(up)
+			to = q
+	var f := to - up
+	node.basis = Basis.looking_at(-(f - up * f.dot(up)).normalized(), up)
+	return node
+
+
 ## Eine Stadt hat über 30 Häuser, deshalb entsteht sie nebenher in einem Thread.
 func _make_town(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 	var node := MeshInstance3D.new()
@@ -294,6 +332,9 @@ func _build_town(s: Site, id: int, out: Dictionary) -> void:
 	var m := Mason.new()
 	var col := ROOFS[id % ROOFS.size()]
 	var taken: Array[Vector3] = [Vector3(0, 0, 11.0)]
+	var stand := inv * ((givers[id] - s.dir) * Planet.RADIUS)
+	taken.append(Vector3(stand.x, stand.z, 4.0))
+	_put(m, s, solids, frame, stand.x, stand.z, 0.0, 1.9)
 	# Brunnen am Platz, Wahrzeichen daneben
 	var spot := _free_spot(rng, lane, taken, 14.0, 34.0, 7.0)
 	if spot != Vector2.INF:

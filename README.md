@@ -36,12 +36,14 @@ Aus dem Quellcode: `Spielen.bat` lädt beim ersten Mal Godot 4.8 (etwa 70 MB) na
 | Strg, C oder rechte Maustaste | Abtauchen, im Flug sinken |
 | F | Automatisch fahren |
 | M | Weltkarte (ziehen dreht, Mausrad zoomt, Rechtsklick setzt oder entfernt den Navigationspunkt) |
+| G | Mit dem Auftraggeber reden, Pakete abgeben |
+| I | Inventar |
 | R | Zurück zum Start |
 | Enter oder T | Chat |
 | V | Mikrofon an und aus |
 | Esc | Menü (die Welt läuft weiter), Lautstärke, Einstellungen, Fehler melden |
 
-Gamepad: linker Stick lenken, RT Gas, LT driften, RB / LB schalten, A springen, B abtauchen, Y automatisch, Back Karte.
+Gamepad: linker Stick lenken, RT Gas, LT driften, RB / LB schalten, A springen, B abtauchen, Y automatisch, X Auftraggeber, Steuerkreuz hoch Inventar, Back Karte.
 
 ## Gänge
 
@@ -64,6 +66,15 @@ Flug zu nah am Boden. Der Magnet hält in Gang 2 und 3 immer.
 - An den zwei Kreuzen führen Abfahrten auf die andere Autobahn: vor der Brücke rechts ab, dahinter über
   die Schleife in die Gegenrichtung.
 - S bremst, die Leertaste springt über die Leitplanke.
+
+## Lieferungen
+
+- In jeder Stadt steht ein Auftraggeber an einem Stand mit Ausrufezeichen. Halte dort an und drück G.
+- Du trägst bis zu drei Pakete. Jedes hat bis zu drei Eigenschaften, zum Beispiel zerbrechlich, schwer oder Express.
+- Ein Paket geht nie verloren: Der Zustand fällt höchstens auf 50 %, zu späte Expresspakete bringen weniger Lohn.
+- Wer mit Fracht zum Start oder zu Mitspielern springt, bekommt für diese Pakete den halben Lohn.
+
+Pakete, Eigenschaften und Lohn stehen oben in `scripts/orders.gd`, die Schäden in `scripts/courier.gd`.
 
 ## Gelände
 
@@ -89,6 +100,8 @@ zueinander: `LOOP_DB` in `sounds.gd`.
 - `roads.gd` legt Auf- und Abfahrten und die Kreuze an, `ramp.gd` ist eine einzelne Rampe. `places.gd` stellt
   sie in die Welt, dazu Schilder und Gebietsnamen.
 - `runner.gd` Bewegung, `runner_model.gd` Figur und Posen, `craft.gd` Board, Bike und Flügel.
+- `orders.gd` Pakete und Eigenschaften, `courier.gd` Ablauf der Lieferungen, `courier_ui.gd` Fenster und Anzeige dazu,
+  `giver.gd` Auftraggeber mit Stand.
 - `net.gd` gemeinsame Sitzung, `remote_player.gd` Mitspieler, `lan.gd` und `online.gd` Verbindung, `mic.gd`,
   `voice_codec.gd`, `voice_out.gd` Stimme, `updater.gd` Aktualisierung. Ordner `server`: Vermittlung fürs Internet.
 - `menu.gd` Menü, `chat.gd` Chat, `reporter.gd` Fehlermeldungen als Tickets auf GitHub.
@@ -98,6 +111,7 @@ zueinander: `LOOP_DB` in `sounds.gd`.
 ## Dauertest
 
 `godot --headless --max-fps 60 --path . -s tests/soak.gd -- 80` lässt einen Bot durch alle Gänge fahren.
+`godot --headless --path . -s tests/orders.gd` prüft die Lieferungen.
 
 ## Neue Version veröffentlichen
 

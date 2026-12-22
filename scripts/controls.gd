@@ -16,6 +16,8 @@ static func setup() -> void:
 	_add("map", [KEY_M], [JOY_BUTTON_BACK])
 	_add("chat", [KEY_ENTER, KEY_KP_ENTER, KEY_T], [])
 	_add("talk", [KEY_V], [JOY_BUTTON_LEFT_STICK])
+	_add("interact", [KEY_G], [JOY_BUTTON_X])
+	_add("inventory", [KEY_I], [JOY_BUTTON_DPAD_UP])
 	_add("restart", [KEY_R], [])
 	_add("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
 	_add("look_left", [], [], JOY_AXIS_RIGHT_X, -1.0)

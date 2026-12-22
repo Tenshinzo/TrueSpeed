@@ -34,6 +34,7 @@ var planet: Planet
 var highways: Array[Highway] = []
 var roads: Roads
 var areas: Array[Dictionary] = []      ## {name, dir}
+var towns := PackedVector3Array()      ## Städte mit Auftraggeber
 
 var _items: Array[Item] = []
 var _next := 0.0

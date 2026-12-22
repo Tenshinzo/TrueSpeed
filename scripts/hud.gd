@@ -23,6 +23,7 @@ var net: Net
 var mic: Mic
 var menu := Menu.new()
 var chat := Chat.new()
+var deliveries := CourierUi.new()
 
 var _speed := Label.new()
 var _mach := Label.new()
@@ -92,6 +93,9 @@ func _ready() -> void:
 	_mic_mark.draw.connect(_draw_mic)
 	add_child(_mic_mark)
 
+	add_child(deliveries)
+	deliveries.toggled.connect(func(on: bool) -> void:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED)
 	_build_globe()
 	menu.net = net
 	menu.describe = _describe
@@ -153,6 +157,7 @@ func update(delta: float) -> void:
 	m.set_shader_parameter("sun_dir", sun)
 	_reach = lerpf(_reach, lerpf(2600.0, 11000.0, clampf(s / 1000.0, 0.0, 1.0)) / Planet.RADIUS, 1.0 - exp(-2.0 * delta))
 	m.set_shader_parameter("reach", _reach)
+	deliveries.update(delta)
 	_mini_mark.queue_redraw()
 	_mic_mark.queue_redraw()
 	if map_open:
@@ -173,7 +178,7 @@ func clear_trail() -> void:
 
 ## true, solange Menü, Karte oder Chatzeile offen sind. Die Welt läuft dabei weiter.
 func busy() -> bool:
-	return menu.visible or map_open or chat.typing
+	return menu.visible or map_open or chat.typing or deliveries.panel_open
 
 
 func _check_area() -> void:
@@ -320,6 +325,10 @@ func _draw_mini() -> void:
 			# Wer weiter weg ist, sitzt am Rand und zeigt die Richtung.
 			var p := (_to_mini(r.dir) - Vector2(MINI, MINI)).limit_length(MINI - 9.0) + Vector2(MINI, MINI)
 			_dot(_mini_mark, p, r.color, 7.0)
+	for d in places.towns:
+		var p := _inside_mini(d)
+		if p.is_finite():
+			_house(_mini_mark, p, 7.0)
 	if goal != Vector3.ZERO:
 		var m := Vector2(MINI, MINI)
 		var p := _to_mini(goal) - m
@@ -381,7 +390,7 @@ func _build_globe() -> void:
 	_globe_mark.draw.connect(_draw_globe_mark)
 	_globe_back.add_child(_globe_mark)
 	var info := Label.new()
-	info.text = "Weltkarte    Ziehen: drehen    Mausrad: zoomen    M oder Esc: schließen\nRechtsklick: Navigationspunkt setzen, nochmal darauf: entfernen\nblau: Autobahnen    gelb: Auffahrten    pink: Abfahrten    weiß: deine letzten 40 Sekunden"
+	info.text = "Weltkarte    Ziehen: drehen    Mausrad: zoomen    M oder Esc: schließen    gelbe Häuser: Städte mit Aufträgen\nRechtsklick: Navigationspunkt setzen, nochmal darauf: entfernen\nblau: Autobahnen    gelb: Auffahrten    pink: Abfahrten    weiß: deine letzten 40 Sekunden"
 	info.position = Vector2(40, 30)
 	info.add_theme_font_size_override("font_size", 22)
 	info.add_theme_color_override("font_outline_color", INK)
@@ -433,6 +442,13 @@ func _click_goal(at: Vector2) -> void:
 func _goal_text() -> String:
 	var way := runner.up.angle_to(goal) * Planet.RADIUS
 	return "%d m" % (roundi(way / 10.0) * 10) if way < 1000.0 else ("%.1f km" % (way / 1000.0)).replace(".", ",")
+
+
+## Stadt mit Auftraggeber
+func _house(on: Control, p: Vector2, s: float) -> void:
+	var pts := PackedVector2Array([p + Vector2(-s, s), p + Vector2(-s, -s * 0.2), p + Vector2(0, -s * 1.2), p + Vector2(s, -s * 0.2), p + Vector2(s, s)])
+	on.draw_polyline(pts + PackedVector2Array([pts[0], pts[1]]), INK, 5.0, true)
+	on.draw_colored_polygon(pts, ONTO)
 
 
 ## Nadel, deren Spitze auf dem Ort steht
@@ -536,6 +552,15 @@ func _draw_globe_mark() -> void:
 		p.x -= w * 0.5
 		_globe_mark.draw_string_outline(font, p, area.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 8, INK)
 		_globe_mark.draw_string(font, p, area.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, PAPER)
+	for i in places.towns.size():
+		var p := _to_globe(places.towns[i])
+		if not p.is_finite():
+			continue
+		_house(_globe_mark, p, 7.0)
+		if _zoom > 1.4:
+			var title: String = deliveries.courier.town_name(i)
+			_globe_mark.draw_string_outline(font, p + Vector2(13, 6), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 7, INK)
+			_globe_mark.draw_string(font, p + Vector2(13, 6), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, ONTO.lightened(0.5))
 	for r: RemotePlayer in net.remotes.values():
 		var p := _to_globe(r.dir) if r.visible else Vector2.INF
 		if p.is_finite():
@@ -568,12 +593,19 @@ func open_menu(on: bool) -> void:
 		set_map(false)
 	if on:
 		chat.close()
+		deliveries.close()
 	menu.open(on)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("map") and not menu.visible:
+	if event.is_action_pressed("inventory") and (deliveries.panel_open or not busy()):
+		deliveries.toggle_inventory()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("interact") and not busy():
+		deliveries.interact()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("map") and not menu.visible and not deliveries.panel_open:
 		set_map(not map_open)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("chat") and not busy():
@@ -587,6 +619,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			chat.close()
 		elif map_open:
 			set_map(false)
+		elif deliveries.panel_open:
+			deliveries.close()
 		else:
 			open_menu(not menu.visible)
 		get_viewport().set_input_as_handled()
