@@ -5,6 +5,7 @@ const RECENTER := 2000.0
 
 var planet := Planet.new()
 var highways: Array[Highway] = [Highway.new(), Highway.new()]
+var roads := Roads.new()
 var places := Places.new()
 var runner := Runner.new()
 var cam := ChaseCamera.new()
@@ -44,12 +45,15 @@ func _ready() -> void:
 	highways[0].setup(planet)
 	highways[1].across(highways[0])
 	highways[1].setup(planet, highways[0])
+	roads.setup(planet, highways)
+	planet.highways = highways
+	planet.roads = roads
 	_find_home()
-	places.setup(planet, highways, _home, _home_heading)
+	places.setup(planet, highways, roads)
 	add_child(places)
 	runner.planet = planet
 	runner.highways = highways
-	runner.places = places
+	runner.roads = roads
 	add_child(runner)
 	add_child(cam)
 	cam.near = 0.25
@@ -73,9 +77,10 @@ func _ready() -> void:
 	runner.boomed.connect(_on_boom)
 	runner.splashed.connect(_on_splash)
 	runner.rail_changed.connect(_on_rail)
-	runner.pipe_changed.connect(func(on: bool) -> void: _on_track(on, "PIPELINE"))
-	runner.stunt_changed.connect(func(on: bool, title: String) -> void: _on_track(on, title.to_upper()))
-	runner.launched.connect(_on_launch)
+	runner.road_changed.connect(func(text: String) -> void:
+		sounds.whoosh(1.3)
+		if text:
+			hud.toast(text.to_upper(), Hud.CYAN))
 	runner.ceiling_reached.connect(_on_ceiling)
 	restart()
 	if not bot.is_valid():
@@ -93,33 +98,30 @@ func restart() -> void:
 	if not net.active():
 		daylight.start_at(runner.up, 0.42)
 	planet.load_all(runner.position)
+	places.fill(runner.up)
 
 
-## Startplatz: Wiese neben dem Highway, Blick nach Westen in die tiefe Sonne
+## Startplatz: grüne Wiese vor einer Auffahrt, Blick möglichst nach Westen in die tiefe Sonne
 func _find_home() -> void:
-	var best := 0.0
+	const RUN_UP := 420.0
 	var score := -INF
-	for i in 400:
-		var phi := i * TAU / 400.0
-		var d := _beside(phi)
-		var h := planet.height(d * Planet.RADIUS)
-		if h < 12.0 or h > 160.0 or planet.biome(d * Planet.RADIUS) > 0.35:
+	for r in roads.ramps:
+		if r.from_way:
 			continue
-		# Gesucht ist möglichst ebenes Land für die ersten Strecken.
-		var rough := 0.0
-		for k in range(1, 12):
-			var q := planet.height(_beside(phi - k * 0.022) * Planet.RADIUS)
-			rough += absf(q - h) + (200.0 if q < 4.0 else 0.0)
-		if -rough > score:
-			score = -rough
-			best = phi
-	_home = _beside(best)
-	# Leicht vom Highway weg, sonst fängt er einen vor der ersten Pipeline ein.
-	_home_heading = (_beside(best - 0.006) - _home).rotated(_home, deg_to_rad(-16.0))
-
-
-func _beside(phi: float) -> Vector3:
-	return (highways[0].dir_at(phi) + highways[0].n * 0.009).normalized()
+		var f := r.along(0.0)
+		var d := (r.dirs[0] - f * (RUN_UP / Planet.RADIUS)).normalized()
+		var q := d * Planet.RADIUS
+		var h := planet.height(q)
+		if h < 12.0 or h > 170.0 or planet.biome(q) > 0.38 or planet.desert(q) > 0.1:
+			continue
+		var value := f.dot(Vector3.UP.cross(d)) * -60.0
+		for k in range(1, 9):
+			var g := planet.height((d + f * (k * 50.0 / Planet.RADIUS)).normalized() * Planet.RADIUS)
+			value -= absf(g - h) + (300.0 if g < 4.0 else 0.0)
+		if value > score:
+			score = value
+			_home = d
+			_home_heading = f
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -155,7 +157,7 @@ func _process(delta: float) -> void:
 	runner.advance(delta)
 	if runner.position.length() > RECENTER:
 		planet.recenter(runner.position)
-	places.update(runner.position, runner.up, delta)
+	places.update(runner.up, delta)
 	planet.update_around(runner.position, runner.velocity(), delta)
 	cam.follow(runner, planet, delta)
 	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, delta)
@@ -175,6 +177,7 @@ func _read_input(delta: float) -> void:
 		runner.move_input = _held
 		runner.jump_held = false
 		runner.dive_held = false
+		runner.drift_held = false
 		return
 	_was_busy = false
 	var v := Input.get_vector("left", "right", "back", "forward")
@@ -185,6 +188,7 @@ func _read_input(delta: float) -> void:
 	runner.move_input = v
 	runner.jump_held = Input.is_action_pressed("jump")
 	runner.dive_held = Input.is_action_pressed("dive")
+	runner.drift_held = Input.is_action_pressed("drift")
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
 	if look != Vector2.ZERO:
 		cam.look(look * delta * Vector2(2.8, 1.8), runner)
@@ -232,6 +236,7 @@ func _arrive(d: Vector3, heading: Vector3) -> void:
 	_scarf.reset()
 	hud.clear_trail()
 	planet.load_all(runner.position)
+	places.fill(runner.up)
 
 
 ## Zu einem Mitspieler springen und gleich sein Tempo mitnehmen
@@ -310,19 +315,6 @@ func _on_splash(speed: float) -> void:
 	_splash.restart()
 
 
-func _on_track(on: bool, title: String) -> void:
-	sounds.whoosh(1.6 if on else 1.1)
-	if on:
-		cam.kick(0.5)
-		hud.toast(title, Hud.PINK)
-
-
-func _on_launch() -> void:
-	sounds.whoosh(1.9)
-	cam.kick(0.8)
-	hud.toast("ABFLUG!", Hud.PINK)
-
-
 func _on_ceiling() -> void:
 	if _ceiling_wait <= 0.0:
 		_ceiling_wait = 8.0
@@ -333,7 +325,7 @@ func _on_rail(on: bool) -> void:
 	sounds.whoosh(1.7 if on else 1.1)
 	if on:
 		cam.kick(0.8)
-		hud.toast("HIGHWAY  Spur wird gehalten", Hud.CYAN)
+		hud.toast("AUTOBAHN", Hud.CYAN)
 
 
 # --- Effekte ----------------------------------------------------------------
@@ -467,6 +459,7 @@ func _update_effects(delta: float) -> void:
 	_dust.emitting = s > 25.0 and runner.height_above() < 14.0 and not runner.on_track() and not runner.swimming
 	# Beim Querstellen fliegt richtig Dreck.
 	var skid := runner.braking and s > 8.0 and runner.gear in [Runner.BOARD, Runner.BIKE] and not runner.airborne and not runner.on_track()
+	skid = skid or runner.drifting() and absf(runner.slip) > 0.15
 	sounds.skid(skid)
 	_dust.emitting = _dust.emitting or skid
 	var fast := clampf(s / 600.0, 0.0, 1.0)

@@ -16,8 +16,8 @@ var _frames := 0
 var _slowest := 0
 var _last := 0
 var _rail := 0.0
-var _pipe := 0.0
-var _stunt := 0.0
+var _ramps := 0
+var _drift := 0.0
 var _seen := {}
 var _booms := 0
 var _swims := 0
@@ -32,6 +32,7 @@ func _initialize() -> void:
 	_main.bot = _drive
 	root.add_child(_main)
 	_main.runner.boomed.connect(func() -> void: _booms += 1)
+	_main.runner.road_changed.connect(func(text: String) -> void: _ramps += int(text != ""))
 	_main.runner.splashed.connect(func(_s: float) -> void: _swims += 1)
 
 
@@ -43,6 +44,10 @@ func _drive(m: Node, _delta: float) -> void:
 	r.dive_held = r.gear == Runner.FLIGHT and c > 56.0
 	if _t > 1.0 and (r.gear < Runner.BIKE or (c > 40.0 and c < 45.0)):
 		r.shift_up()
+	r.drift_held = c > 60.0 and c < 64.0
+	if r.on_rail:
+		# Zwischen den Spuren wechseln, damit auch Abfahrten vorkommen
+		r.move_input.x = signf(sin(_t * 0.4)) if fmod(_t, 2.0) > 1.0 else 0.0
 	if c > 68.0:
 		r.move_input = Vector2(0, -1)
 	if r.swimming:
@@ -56,8 +61,7 @@ func _process(delta: float) -> bool:
 	_top = maxf(_top, r.speed)
 	_dist += r.speed * delta
 	_rail += delta * float(r.on_rail)
-	_pipe += delta * float(r.on_pipe)
-	_stunt += delta * float(r.on_stunt)
+	_drift += delta * float(r.drifting())
 	_seen[r.gear + 1] = true
 	var real: float = _main.planet.altitude(r.position)
 	var low: float = -3.1 if r.swimming else _main.planet.floor_alt(r.position) - 0.05
@@ -76,8 +80,8 @@ func _process(delta: float) -> bool:
 		return false
 	var gears := _seen.keys()
 	gears.sort()
-	print("Sekunden %d | %.0f km | Spitze Mach %.2f | Gänge %s | Highway %.0f s, Pipeline %.0f s, Looping und Co. %.0f s | Knalle %d | Wasser %d" % [
-		_t, _dist / 1000.0, _top / 343.0, gears, _rail, _pipe, _stunt, _booms, _swims])
+	print("Sekunden %d | %.0f km | Spitze Mach %.2f | Gänge %s | Autobahn %.0f s, Rampen %d, Drift %.0f s | Knalle %d | Wasser %d" % [
+		_t, _dist / 1000.0, _top / 343.0, gears, _rail, _ramps, _drift, _booms, _swims])
 	print("Fehler %d | Boden fehlte %d, zu grob %d von %d | längstes Bild %.1f ms | Speicher %.0f MB | Nodes %d | %s" % [
 		_errors, _missing, _coarse, _frames, _slowest / 1000.0, OS.get_static_memory_usage() / 1e6,
 		Performance.get_monitor(Performance.OBJECT_NODE_COUNT), _main.planet.stats()])

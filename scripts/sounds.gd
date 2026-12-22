@@ -41,6 +41,11 @@ func _ready() -> void:
 	_setup(_boom, _wav(_level(_shape(_noise(1.8, 0.035), 3.2), 0.17)), 0.0)
 	_setup(_splash, _wav(_level(_shape(_noise(0.9, 0.35), 5.0), 0.13)), -2.0)
 	randomize()
+	for p: AudioStreamPlayer in _loops + [_rail]:
+		p.bus = bus(&"Antrieb")
+	_wind.bus = bus(&"Wind")
+	for p: AudioStreamPlayer in [_step, _land, _whoosh, _click, _boom, _splash, _skid]:
+		p.bus = bus(&"Effekte")
 	_step.max_polyphony = 3
 	for p: AudioStreamPlayer in _loops + [_wind, _rail, _skid]:
 		p.play()
@@ -57,16 +62,21 @@ static func set_volume(value: float) -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(value * value, 0.0001)))
 
 
-## Eigener Kanal für Stimmen, damit sie sich getrennt regeln lassen
-static func voice_bus() -> StringName:
-	if AudioServer.get_bus_index(&"Stimmen") < 0:
+## Eigene Kanäle, damit sich jede Gruppe getrennt regeln lässt
+static func bus(title: StringName) -> StringName:
+	if AudioServer.get_bus_index(title) < 0:
 		AudioServer.add_bus()
-		AudioServer.set_bus_name(AudioServer.bus_count - 1, &"Stimmen")
-	return &"Stimmen"
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, title)
+	return title
 
 
-static func set_voice_volume(value: float) -> void:
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(voice_bus()), linear_to_db(maxf(value * value * 4.0, 0.0001)))
+static func voice_bus() -> StringName:
+	return bus(&"Stimmen")
+
+
+## value 0 bis 1, bei 0.5 unverändert
+static func set_group(title: StringName, value: float) -> void:
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(bus(title)), linear_to_db(maxf(value * value * 4.0, 0.0001)))
 
 
 func update(r: Runner, delta: float) -> void:

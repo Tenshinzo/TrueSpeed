@@ -5,15 +5,13 @@ extends Node3D
 
 signal landed(air: float)
 signal jumped
-signal launched
 signal stepped
 signal gear_changed(from: int, to: int, perfect: bool)
 signal shift_denied(needed: float)
 signal boomed
 signal splashed(speed: float)
 signal rail_changed(on: bool)
-signal pipe_changed(on: bool)
-signal stunt_changed(on: bool, title: String)
+signal road_changed(text: String)          ## Abfahrt oder Autobahnkreuz
 signal ceiling_reached
 
 const MACH := 343.0
@@ -23,12 +21,12 @@ const BIKE := 2
 const FLIGHT := 3
 
 ## Pro Gang: ab = Mindesttempo zum Hochschalten, top = Höchsttempo,
-## schub = Beschleunigung, lenken = Drehrate in rad/s
+## schub = Beschleunigung, lenken = Drehrate in rad/s, drift = Drehrate beim Driften
 const GEARS: Array[Dictionary] = [
-	{name = "Laufen", ab = 0.0, top = 4.2, schub = 14.0, lenken = 5.0},
-	{name = "Board", ab = 0.0, top = 125.0, schub = 34.0, lenken = 1.9},
-	{name = "Bike", ab = 111.0, top = 343.0, schub = 48.0, lenken = 1.25},
-	{name = "Flug", ab = 319.0, top = 1029.0, schub = 85.0, lenken = 0.75},
+	{name = "Laufen", ab = 0.0, top = 4.2, schub = 14.0, lenken = 5.0, drift = 5.0},
+	{name = "Board", ab = 0.0, top = 125.0, schub = 34.0, lenken = 0.55, drift = 1.9},
+	{name = "Bike", ab = 111.0, top = 343.0, schub = 48.0, lenken = 0.24, drift = 0.95},
+	{name = "Flug", ab = 319.0, top = 1029.0, schub = 85.0, lenken = 0.6, drift = 0.6},
 ]
 
 @export var shift_pause := 0.5       ## Sekunden zwischen zwei Schaltvorgängen
@@ -38,8 +36,10 @@ const GEARS: Array[Dictionary] = [
 @export var brake_rate := 3.2        ## Bremsen: Anteil des Tempos pro Sekunde ...
 @export var brake_min := 95.0        ## ... aber mindestens so viele m/s²
 @export var sink_speed := 28.0       ## Darunter trägt das Wasser nicht mehr
-@export var rail_speed := 1372.0     ## Highway: Mach 4
+@export var drift_drag := 0.10       ## Tempoverlust pro Sekunde beim Driften
+@export var rail_speed := 1372.0     ## Autobahn: Mach 4
 @export var rail_accel := 190.0
+@export var rail_brake := 300.0      ## so bremst der Rechner vor einer Abfahrt
 @export var ceiling := 6000.0        ## Rand der Atmosphäre
 
 const SPEED_LIMIT := 1372.0          ## Schneller geht es nirgends
@@ -48,11 +48,12 @@ const MAX_PITCH := 1.25
 
 var planet: Planet
 var highways: Array[Highway] = []
-var places: Places
+var roads: Roads
 
 var move_input := Vector2.ZERO       ## x = rechts, y = vor
 var jump_held := false
 var dive_held := false
+var drift_held := false
 
 var gear := 0
 var speed := 0.0
@@ -66,13 +67,14 @@ var airborne := false                ## nach Sprung oder Rampe
 var swimming := false
 var on_water := false
 var on_rail := false
-var on_pipe := false
-var on_stunt := false
-var ride_frame := Basis.IDENTITY    ## Lage auf Loopings und Co.
+var lane := 0                        ## Autobahn: 0 = innere Spur, 1 = äußere Spur
+var exit_ahead: Ramp                 ## nächste Ausfahrt, solange man auf der Autobahn ist
+var exit_distance := 0.0
+var slip := 0.0                      ## Driftwinkel des Fahrzeugs, positiv = nach links gedreht
 var braking := false
 var air_time := 0.0
 var turn := 0.0
-var surface_up := Vector3.UP         ## oben aus Sicht des Fahrzeugs, in Pipelines gekippt
+var surface_up := Vector3.UP         ## oben aus Sicht des Fahrzeugs
 var floor_height := 0.0
 var shift_ready := -1.0              ## Sekunden, seit das Tempo den nächsten Gang erlaubt
 var shift_cooldown := 0.0
@@ -83,19 +85,17 @@ var _jump_buffer := 0.0
 var _boom_armed := true
 var _was_below := true
 var _rail: Highway
+var _ramp: Ramp
 var _phi := 0.0
 var _rail_dir := 1.0
+var _side := 0.0                     ## Meter rechts neben dem Mittelstreifen
+var _side_speed := 0.0
+var _along := 0.0
+var _steered := false                ## A oder D ist noch vom letzten Spurwechsel gedrückt
 var _offset := Vector3.ZERO
 var _track_time := 0.0
 var _track_block := 0.0
-var _track_steer := 0.0
-var _pipe: Pipeline
-var _stunt: Stunt
-var _lateral := 0.0
-var _lateral_speed := 0.0
-var _along := 0.0
-var _angle := 0.0
-var _angle_speed := 0.0
+var _yaw := 0.0
 var _flight_time := 0.0
 var _swim_gear := BOARD
 
@@ -115,7 +115,15 @@ func height_above() -> float:
 
 
 func on_track() -> bool:
-	return on_rail or on_pipe or on_stunt
+	return on_rail
+
+
+func on_ramp() -> bool:
+	return on_rail and _ramp != null
+
+
+func drifting() -> bool:
+	return drift_held and (gear == BOARD or gear == BIKE) and speed > 14.0 and not (airborne or swimming or on_rail or braking)
 
 
 func press_jump() -> void:
@@ -137,8 +145,9 @@ func place(d: Vector3, heading: Vector3) -> void:
 	airborne = false
 	swimming = false
 	on_rail = false
-	on_pipe = false
-	on_stunt = false
+	_ramp = null
+	_yaw = 0.0
+	slip = 0.0
 	_set_gear(RUN, false)
 
 
@@ -207,8 +216,7 @@ func advance(delta: float) -> void:
 		boomed.emit()
 	elif speed < MACH * 0.85:
 		_boom_armed = true
-	if not on_pipe and not on_stunt:
-		surface_up = surface_up.lerp(_ground_up(), 1.0 - exp(-7.0 * delta)).normalized()
+	surface_up = surface_up.lerp(_ground_up(), 1.0 - exp(-7.0 * delta)).normalized()
 	model.animate(self, delta)
 
 
@@ -230,9 +238,10 @@ func _update_shift_window(delta: float) -> void:
 
 
 func _ground_up() -> Vector3:
-	if airborne or gear >= BIKE or swimming or speed > 90.0:
+	if on_rail or airborne or gear >= BIKE or swimming or speed > 90.0:
 		return up
-	return planet.normal(position)
+	# Zu Fuß steht man auch am Hang fast aufrecht.
+	return up.slerp(planet.normal(position), 0.3 if gear == RUN else 0.9)
 
 
 func _step(dt: float) -> void:
@@ -246,12 +255,6 @@ func _step(dt: float) -> void:
 		_rail_step(dt)
 		return
 	_drive(dt)
-	if on_pipe:
-		_pipe_step(dt)
-		return
-	if on_stunt:
-		_stunt_step(dt)
-		return
 	_steer(dt)
 	var flat := speed * cos(flight_pitch) if gear == FLIGHT else speed
 	_travel(fwd * flat * dt + _swerve(flat) * dt)
@@ -289,6 +292,8 @@ func _drive(dt: float) -> void:
 	if move_input.length() < 0.15:
 		if not airborne:
 			speed = maxf(0.0, speed - ((5.0 if gear != RUN else 16.0) + speed * 0.06) * dt)
+	elif drifting():
+		speed *= exp(-drift_drag * dt)
 	elif speed < g.top:
 		var push: float = g.schub * maxf(0.35, 1.0 - pow(speed / g.top, 3.0))
 		speed = minf(g.top, speed + push * dt)
@@ -306,12 +311,18 @@ func _steer(dt: float) -> void:
 		if speed > 12.0:
 			offset = clampf(offset, -1.1, 1.1)
 	var want := aim.rotated(up, offset)
-	var rate: float = GEARS[gear].lenken
+	var drift := drifting()
+	var rate: float = GEARS[gear].drift if drift else GEARS[gear].lenken
 	if gear == BIKE:
-		rate = lerpf(1.7, 0.55, clampf(speed / 600.0, 0.0, 1.0))
-	rate = lerpf(7.0, rate, clampf(speed / 46.0, 0.0, 1.0))
+		rate *= lerpf(1.35, 0.85, clampf(speed / MACH, 0.0, 1.0))
+	# Nur im Schritttempo wendig genug zum Rangieren
+	rate = lerpf(7.0, rate, smoothstep(0.0, 30.0 if gear != RUN else 200.0, speed))
 	var diff := fwd.signed_angle_to(want, up)
-	fwd = fwd.rotated(up, clampf(diff * 5.0, -rate, rate) * dt).normalized()
+	var goal := clampf(diff * (5.0 if speed < 12.0 or drift else 2.5), -rate, rate)
+	# Die Lenkung baut sich weich auf und ab.
+	_yaw = lerpf(_yaw, goal, 1.0 - exp(-(16.0 if speed < 12.0 else (7.0 if drift else 5.0)) * dt))
+	fwd = fwd.rotated(up, _yaw * dt).normalized()
+	slip = lerpf(slip, clampf(_yaw / rate, -1.0, 1.0) * 0.75 if drift else 0.0, 1.0 - exp(-(6.0 if drift else 4.0) * dt))
 
 
 # --- Zu Fuß -------------------------------------------------------------------
@@ -339,7 +350,7 @@ func _tightness() -> float:
 
 
 func _clearance() -> float:
-	return lerpf(0.0, 20.0, smoothstep(40.0, 700.0, speed))
+	return lerpf(0.0, 12.0, smoothstep(60.0, 700.0, speed))
 
 
 ## Ruhige Zielhöhe: weicher Höchstwert des Geländes in einem Fenster voraus.
@@ -372,10 +383,25 @@ func _ride_step(dt: float) -> void:
 		return
 	var w := _tightness()
 	var goal := _ride_height(w)
+	if speed > 30.0 and _edge_below():
+		# Der Boden bricht weg: Die Kante wird zur Absprungrampe.
+		airborne = true
+		air_time = 0.0
+		_air_step(dt)
+		return
 	# Kritisch gedämpfte Feder: folgt ohne nachzuschwingen.
 	climb += (w * w * (goal - alt) - 2.0 * w * climb) * dt
 	alt += climb * dt
 	_stay_above(dt)
+
+
+## true, wenn direkt vor und unter dem Fahrzeug eine Kante abfällt
+func _edge_below() -> bool:
+	if height_above() < _clearance() + 5.0 or climb < -speed * 0.12:
+		return false
+	var far := maxf(speed * 0.12, 8.0)
+	var ahead := planet.floor_alt(position + fwd * far)
+	return floor_height - ahead > far * 0.32 and alt - ahead > _clearance() + 12.0
 
 
 ## Sanfter Boden: Je näher, desto stärker schiebt er weg, ohne harten Anschlag.
@@ -475,71 +501,153 @@ func _swim_step(dt: float) -> void:
 	position = planet.at_altitude(position, alt)
 
 
-# --- Highway und Pipelines ----------------------------------------------------
+# --- Autobahn -----------------------------------------------------------------
 
 func _try_tracks() -> void:
 	if gear == RUN or gear == FLIGHT or _track_block > 0.0 or dive_held:
 		return
 	for way in highways:
-		if absf(way.side_distance(up)) < 24.0:
+		if absf(way.side_distance(up)) < Highway.HALF_WIDTH:
 			_try_rail(way)
 			if on_rail:
 				return
-	if speed < 15.0:
-		return
-	for s in places.near_stunts:
-		_try_stunt(s)
-		if on_stunt:
-			return
-	for q in places.near_pipes:
-		_try_pipe(q)
-		if on_pipe:
-			return
+	if speed > 6.0:
+		for r in roads.near:
+			_try_ramp(r)
+			if on_rail:
+				return
 
 
+## Wer auf der Fahrbahn landet, wird mitgenommen.
 func _try_rail(way: Highway) -> void:
 	var phi := way.phi_of(up)
-	var p := way.point(phi)
-	var off := position - p
-	var high := off.dot(up)
-	if (off - up * high).length() > 22.0 or high > 40.0 or high < -50.0:
+	var high := alt - way.alt_at(phi)
+	if high > 9.0 or high < -2.5:
 		return
-	var tangent := (way.point(phi + 0.0004) - way.point(phi - 0.0004)).normalized()
-	var match := tangent.dot(fwd)
-	if absf(match) < 0.7:
+	var match := way.heading(phi, 1.0).dot(fwd)
+	if absf(match) < 0.6:
 		return
+	_start_track(null)
+	_join(way, phi, signf(match), 0)
+	_side = way.side_distance(up) * -_rail_dir
+	_offset = position - planet.from_dir(way.beside(_phi, _rail_dir, _side), way.alt_at(_phi))
+
+
+func _try_ramp(r: Ramp) -> void:
+	# Auffahren geht im vorderen Teil, solange die Rampe noch nah am Boden ist.
+	var i := 0
+	while i * Ramp.STEP < r.length * 0.6:
+		var d := r.dirs[i]
+		var gap := d.distance_to(up) * Planet.RADIUS
+		if gap > 60.0:
+			i += maxi(1, int(gap / Ramp.STEP) - 1)
+			continue
+		var s := i * Ramp.STEP
+		var t := r.along(s)
+		s += (up - d).dot(t) * Planet.RADIUS
+		var off := position - planet.from_dir(r.dir_at(s), r.alt_at(s))
+		i += 1
+		if s < 0.0 or t.dot(fwd) < 0.6 or absf(off.dot(t.cross(up))) > 11.0 or absf(off.dot(up)) > 9.0:
+			continue
+		_start_track(r)
+		_along = s
+		_offset = off
+		return
+
+
+func _start_track(r: Ramp) -> void:
 	on_rail = true
 	airborne = false
+	_ramp = r
+	_track_time = 0.0
+	_steered = true
+	_yaw = 0.0
+	slip = 0.0
+	rail_changed.emit(true)
+
+
+func _join(way: Highway, phi: float, dir: float, to_lane: int) -> void:
+	_ramp = null
 	_rail = way
 	_phi = phi
-	_rail_dir = signf(match)
-	_offset = off
-	_track_time = 0.0
-	_track_steer = 0.0
-	rail_changed.emit(true)
+	_rail_dir = dir
+	_side_speed = 0.0
+	lane = to_lane
 
 
 func _rail_step(dt: float) -> void:
 	_track_time += dt
-	speed = minf(rail_speed, speed + rail_accel * dt)
-	_phi = wrapf(_phi + _rail_dir * speed * dt / _rail.meters_per_phi(_phi), -PI, PI)
+	var most := rail_speed
+	if _ramp:
+		most = _ramp.speed
+		exit_ahead = null
+	else:
+		var next := Roads.next_exit(_rail, _phi, _rail_dir)
+		exit_ahead = next[0]
+		exit_distance = next[1]
+		_change_lane()
+		if lane == 1 and exit_ahead:
+			most = minf(most, sqrt(exit_ahead.speed * exit_ahead.speed + 2.0 * rail_brake * maxf(exit_distance - 60.0, 0.0)))
+	if braking:
+		speed = maxf(0.0, speed - maxf(brake_min, speed * 0.8) * dt)
+	elif speed > most:
+		speed = maxf(most, speed - rail_brake * 1.3 * dt)
+	else:
+		speed = minf(most, speed + rail_accel * dt)
+	var go := speed * dt
+	if _ramp:
+		_along += go
+		if _along >= _ramp.length:
+			var over := _along - _ramp.length
+			if not _ramp.to_way:
+				_leave_ramp()
+				_travel(fwd * go)
+				return
+			# Von der Rampe geht es gleich weiter auf die innere Spur.
+			_join(_ramp.to_way, _ramp.to_way.walk(_ramp.to_phi, over * _ramp.to_dir), _ramp.to_dir, 0)
+			_side = Highway.OUTER
+			road_changed.emit("")
+	elif lane == 1 and exit_ahead and go >= exit_distance and absf(_side - Highway.OUTER) < 3.0:
+		_ramp = exit_ahead
+		_along = go - exit_distance
+		road_changed.emit(_ramp.title)
+	else:
+		_phi = wrapf(_phi + _rail_dir * go / _rail.meters_per_phi(_phi), -PI, PI)
+		# Spurwechsel: weich hinüberziehen, ohne zu überschwingen
+		var goal := Highway.INNER if lane == 0 else Highway.OUTER
+		_side_speed += (16.0 * (goal - _side) - 8.0 * _side_speed) * dt
+		_side += _side_speed * dt
 	var before := alt
-	position = _rail.point(_phi) + _offset * exp(-_track_time * 3.5)
+	var ahead: Vector3
+	if _ramp:
+		position = planet.from_dir(_ramp.dir_at(_along), _ramp.alt_at(_along))
+		ahead = _ramp.along(_along)
+	else:
+		position = planet.from_dir(_rail.beside(_phi, _rail_dir, _side), _rail.alt_at(_phi))
+		ahead = _rail.heading(_phi, _rail_dir)
+	position += _offset * exp(-_track_time * 3.5)
 	up = planet.up_at(position)
-	alt = planet.altitude(position) + 0.8
+	alt = planet.altitude(position) + 0.12
 	position = planet.at_altitude(position, alt)
 	climb = lerpf(climb, (alt - before) / dt, 1.0 - exp(-10.0 * dt))
-	_turn_to(_rail.point(_phi + _rail_dir * 0.0015) - _rail.point(_phi - _rail_dir * 0.0015), 8.0, dt)
+	_turn_to(ahead, 8.0 if _track_time < 0.8 else 30.0, dt)
 	floor_height = planet.floor_alt(position)
 	on_water = false
 	if gear == BOARD and speed > 300.0:
 		_set_gear(BIKE, false)
-	_track_steer = _track_steer + dt if absf(move_input.x) > 0.6 else 0.0
 	if _jump_buffer > 0.0:
+		# Mit einem Satz über die rechte Leitplanke
+		fwd = fwd.rotated(up, -0.14)
 		_leave_track()
-		_hop(45.0)
-	elif move_input.y < -0.3 or _track_steer > 0.35:
-		_leave_track()
+		_hop(32.0)
+
+
+func _change_lane() -> void:
+	if absf(move_input.x) < 0.3:
+		_steered = false
+	elif absf(move_input.x) > 0.6 and not _steered:
+		_steered = true
+		lane = 1 if move_input.x > 0.0 else 0
 
 
 func _turn_to(dir: Vector3, rate: float, dt: float) -> void:
@@ -549,169 +657,22 @@ func _turn_to(dir: Vector3, rate: float, dt: float) -> void:
 	aim = (aim - up * aim.dot(up)).normalized()
 
 
+## Ende einer Abfahrt: am Boden einfach weiterfahren
+func _leave_ramp() -> void:
+	_leave_track()
+	airborne = false
+	if gear == BOARD:
+		speed = minf(speed, GEARS[BOARD].top)
+
+
 func _leave_track() -> void:
 	_track_block = 2.5
 	airborne = true
 	air_time = 0.0
-	if on_rail:
-		on_rail = false
-		rail_changed.emit(false)
-	if on_pipe:
-		on_pipe = false
-		pipe_changed.emit(false)
-	if on_stunt:
-		on_stunt = false
-		stunt_changed.emit(false, "")
-
-
-## Loopings und Co.: Der Magnet hält in jeder Lage, seitlich hat man etwas Spielraum.
-func _try_stunt(s: Stunt) -> void:
-	var c := s.center
-	var here := position - Vector3(c[0] - planet.ox, c[1] - planet.oy, c[2] - planet.oz)
-	# Einstieg nur auf dem flachen Anlauf
-	for i in range(0, 44, 2):
-		var off := here - s.points[i]
-		if off.length_squared() > 900.0:
-			continue
-		var t := s.along(i * Stunt.STEP)
-		var u := s.ups[i]
-		var r := t.cross(u)
-		# Erst ab dem Anfang einrasten, sonst gäbe es einen Ruck nach vorn.
-		if off.dot(t) < 0.0 or t.dot(fwd) < 0.75 or absf(off.dot(r)) > Stunt.HALF_WIDTH + 4.0 or absf(off.dot(u)) > 14.0:
-			continue
-		on_stunt = true
-		airborne = false
-		_stunt = s
-		_along = maxf(i * Stunt.STEP + off.dot(t), 0.0)
-		_lateral = clampf(off.dot(r), -Stunt.HALF_WIDTH + 2.0, Stunt.HALF_WIDTH - 2.0)
-		_lateral_speed = 0.0
-		_track_time = 0.0
-		_offset = here - _stunt_point()
-		stunt_changed.emit(true, s.title)
-		return
-
-
-func _stunt_point() -> Vector3:
-	var t := _stunt.along(_along)
-	var u := _stunt.up_at(_along)
-	return _stunt.point(_along) + t.cross(u).normalized() * _lateral + u * (0.15 + _hover_gap() * 0.6)
-
-
-func _stunt_step(dt: float) -> void:
-	_track_time += dt
-	_along += speed * dt
-	_lateral_speed = lerpf(_lateral_speed, (0.0 if braking else move_input.x) * 17.0, 1.0 - exp(-7.0 * dt))
-	_lateral += _lateral_speed * dt
-	var most := Stunt.HALF_WIDTH - 2.0
-	if absf(_lateral) > most:
-		_lateral = signf(_lateral) * most
-		_lateral_speed = 0.0
-	var c := _stunt.center
-	var before := alt
-	position = Vector3(c[0] - planet.ox, c[1] - planet.oy, c[2] - planet.oz) + _stunt_point() + _offset * exp(-_track_time * 6.0)
-	up = planet.up_at(position)
-	alt = planet.altitude(position)
-	climb = lerpf(climb, (alt - before) / dt, 1.0 - exp(-20.0 * dt))
-	var t := _stunt.along(_along)
-	surface_up = _stunt.up_at(_along)
-	ride_frame = Basis.looking_at(t, surface_up)
-	# Kopfüber zeigt die Fahrt rückwärts über den Boden, die Laufrichtung bleibt dabei stehen.
-	if surface_up.dot(up) > 0.35:
-		_turn_to(t, 14.0, dt)
-	else:
-		fwd = (fwd - up * fwd.dot(up)).normalized()
-		aim = (aim - up * aim.dot(up)).normalized()
-	floor_height = planet.floor_alt(position)
-	on_water = false
-	if _along >= _stunt.length - 3.0:
-		var steep := t.dot(up)
-		_turn_to(t, 1000.0, dt)
-		var open := _stunt.launch
-		_leave_track()
-		climb = speed * steep
-		if open:
-			launched.emit()
-		else:
-			airborne = false
-	elif _jump_buffer > 0.0:
-		var push := surface_up
-		_leave_track()
-		climb = speed * t.dot(up) + push.dot(up) * 26.0
-		_jump_buffer = 0.0
-		jumped.emit()
-
-
-func _try_pipe(q: Pipeline) -> void:
-	var u := q.nearest(up)
-	if u < 0.0 or u > q.length - Pipeline.RAMP - 200.0:
-		return
-	var f := q.along(u)
-	if f.dot(fwd) < 0.6:
-		return
-	var d := q.dir_at(u)
-	var rad := q.radius_at(u)
-	var x := (position - planet.from_dir(d, q.alt_at(u))).dot(f.cross(d).normalized())
-	var y := alt - q.alt_at(u)
-	if absf(x) > rad * 0.95 or y < -20.0 or y > rad * 1.5:
-		return
-	on_pipe = true
-	airborne = false
-	_pipe = q
-	_along = u
-	_angle = asin(clampf(x / rad, -0.95, 0.95))
-	_angle_speed = 0.0
-	_track_time = 0.0
-	_offset = position - _pipe_point()
-	pipe_changed.emit(true)
-
-
-func _pipe_point() -> Vector3:
-	var d := _pipe.dir_at(_along)
-	var f := _pipe.along(_along)
-	var r := f.cross(d).normalized()
-	var rad := _pipe.radius_at(_along)
-	return planet.from_dir(d, _pipe.alt_at(_along) + rad) + (r * sin(_angle) - d * cos(_angle)) * (rad - _hover_gap())
-
-
-func _hover_gap() -> float:
-	return lerpf(0.0, 1.0, clampf(speed / 200.0, 0.0, 1.0))
-
-
-## In der Röhre: vorwärts wie auf Schienen, seitlich frei die Wände hinauf.
-func _pipe_step(dt: float) -> void:
-	_track_time += dt
-	_along += speed * dt
-	var rad := _pipe.radius_at(_along)
-	# Fliehkraft drückt nach außen, der Magnet zieht zur Sohle zurück.
-	var pull := 40.0 + speed * 0.28
-	var out := speed * speed * _pipe.bend_at(_along)
-	var push := move_input.x * (45.0 + speed * 0.22) if not braking else 0.0
-	_angle_speed += ((out + push) * cos(_angle) - pull * sin(_angle)) / rad * dt
-	_angle_speed *= exp(-2.2 * dt)
-	_angle += _angle_speed * dt
-	if absf(_angle) > 1.6:
-		_angle = signf(_angle) * 1.6
-		_angle_speed = 0.0
-	var before := alt
-	position = _pipe_point() + _offset * exp(-_track_time * 5.0)
-	up = planet.up_at(position)
-	alt = planet.altitude(position)
-	climb = lerpf(climb, (alt - before) / dt, 1.0 - exp(-12.0 * dt))
-	_turn_to(_pipe.along(_along), 9.0, dt)
-	floor_height = planet.floor_alt(position)
-	on_water = false
-	var r := fwd.cross(up).normalized()
-	var tilt := up * cos(_angle) - r * sin(_angle)
-	surface_up = surface_up.lerp(tilt, 1.0 - exp(-12.0 * dt)).normalized()
-	if _along >= _pipe.length - 2.0:
-		_leave_track()
-		climb = maxf(climb, speed * Pipeline.RAMP_SLOPE * 0.94)
-		launched.emit()
-	elif _jump_buffer > 0.0:
-		_leave_track()
-		_hop(26.0)
-	elif speed < 8.0 and _track_time > 1.0:
-		_leave_track()
+	on_rail = false
+	_ramp = null
+	exit_ahead = null
+	rail_changed.emit(false)
 
 
 # --- Hindernisse ------------------------------------------------------------

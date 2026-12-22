@@ -132,20 +132,14 @@ func animate(r: Runner, delta: float) -> void:
 	var want_up := r.surface_up
 	_up = _up.lerp(want_up, 1.0 - exp(-10.0 * delta)).normalized()
 	var f := (r.fwd - _up * r.fwd.dot(_up)).normalized()
-	var bank := 0.0 if on_foot else r.turn * (0.55 if r.gear == Runner.BOARD else 1.2)
+	var bank := 0.0 if on_foot else r.turn * (0.7 if r.gear == Runner.BOARD else 1.7)
 	var most := 0.6 if r.gear < Runner.BIKE else 1.1
-	if r.on_stunt:
-		bank = -r._lateral_speed * 0.035
-	elif r.on_pipe:
-		bank = -r._angle_speed * 0.4
 	_roll = lerpf(_roll, clampf(bank, -most, most) * (1.0 - _brake), 1.0 - exp(-9.0 * delta))
 	var want_pitch := 0.0
 	if not r.swimming and not on_foot:
 		want_pitch = clampf(atan2(r.climb, maxf(s, 12.0)), -1.2, 1.2)
 	_pitch = lerpf(_pitch, want_pitch, 1.0 - exp(-7.0 * delta))
 	var frame := Basis.looking_at(f, _up) * Basis(Vector3.RIGHT, _pitch)
-	if r.on_stunt:
-		frame = r.ride_frame
 	_frame = Basis(_frame.get_rotation_quaternion().slerp(frame.get_rotation_quaternion(), 1.0 - exp(-24.0 * delta)))
 
 	# Querstellen beim Bremsen: erst nach hinten lehnen, dann das Fahrzeug drehen
@@ -166,7 +160,7 @@ func animate(r: Runner, delta: float) -> void:
 		yaw = 1.45 * e * _side
 	_spin = move_toward(_spin, 0.0, delta / 0.8)
 	var turn_over := smoothstep(0.0, 1.0, 1.0 - _spin) * TAU * _spin_dir if _spin > 0.0 else 0.0
-	basis = _frame * Basis(Vector3.RIGHT, lean) * Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, _roll + turn_over)
+	basis = _frame * Basis(Vector3.RIGHT, lean) * Basis(Vector3.UP, yaw + r.slip) * Basis(Vector3.BACK, _roll + turn_over)
 	# Rolle um den Schwerpunkt statt um die Füße, mit kleinem Hüpfer
 	var heart := Vector3(0, 0.8, 0)
 	position = _frame * (heart - Basis(Vector3.BACK, turn_over) * heart + Vector3(0, sin(_spin * PI) * 0.9, 0))

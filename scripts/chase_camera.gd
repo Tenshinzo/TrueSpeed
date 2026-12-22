@@ -2,7 +2,7 @@ class_name ChaseCamera
 extends Camera3D
 ## Verfolgerkamera: richtet sich von selbst hinter der Figur aus.
 
-const PITCH := -0.16
+const PITCH := -0.10
 
 var mouse_sensitivity := 0.0025
 var calm := false               ## Ruhige Kamera: weniger Sichtfeld-Zoom, kein Wackeln
@@ -13,12 +13,11 @@ var _lag := 0.0
 var _last_alt := 0.0
 var _fast := 0.0
 var _far := 0.0
-var _track := 0.0
 var _bump := 0.0
 var _kick := 0.0
 var _slope := 0.0
-var _ride := Basis.IDENTITY
-var _lean := 0.0
+var _hill := 0.0                ## Steigung in Blickrichtung
+var _lift := 0.0
 
 
 func look(rel: Vector2, r: Runner) -> void:
@@ -44,6 +43,8 @@ func snap(r: Runner) -> void:
 	pitch = PITCH
 	_lag = 0.0
 	_last_alt = r.alt
+	_hill = 0.0
+	_lift = 0.0
 
 
 func follow(r: Runner, planet: Planet, delta: float) -> void:
@@ -54,7 +55,7 @@ func follow(r: Runner, planet: Planet, delta: float) -> void:
 	if (_look_idle > 0.7 and s > 4.0) or r.on_track():
 		var k := smoothstep(0.7, 1.6, _look_idle)
 		var a := ahead.signed_angle_to(r.fwd, up)
-		ahead = ahead.rotated(up, a * (1.0 - exp(-2.4 * k * delta))).normalized()
+		ahead = ahead.rotated(up, a * (1.0 - exp(-(4.5 if r.drifting() else 2.4) * k * delta))).normalized()
 		pitch = lerpf(pitch, PITCH, 1.0 - exp(-1.2 * k * delta))
 	r.aim = ahead
 
@@ -68,29 +69,30 @@ func follow(r: Runner, planet: Planet, delta: float) -> void:
 	_bump = lerpf(_bump, 0.0, 1.0 - exp(-7.0 * delta))
 	_kick = lerpf(_kick, 0.0, 1.0 - exp(-3.0 * delta))
 
-	var p := clampf(pitch + _slope * (0.95 if r.gear == Runner.FLIGHT else 0.6), -1.2, 0.9)
+	# Am Hang neigt sich die Kamera mit dem Gelände. Gemessen wird weit und träge, damit beim
+	# Umsehen bergauf und bergab gleich ruhig bleiben.
+	var hill := 0.0
+	if r.gear != Runner.FLIGHT and not r.on_rail and not r.airborne:
+		hill = atan2(planet.floor_alt(r.position + ahead * 9.0) - planet.floor_alt(r.position - ahead * 9.0), 18.0)
+	_hill = lerpf(_hill, clampf(hill, -0.5, 0.5), 1.0 - exp(-2.2 * delta))
+	var tilt := _slope * 0.95 if r.gear == Runner.FLIGHT else lerpf(_hill * 0.8, _slope * 0.6, smoothstep(10.0, 60.0, s))
+	var p := clampf(pitch + tilt, -1.2, 0.9)
 	var frame := Basis.looking_at(ahead, up)
 	var b := frame * Basis(Vector3.RIGHT, p)
-	var focus := r.position + up * (_lag + 1.7)
+	var focus := r.position + up * (_lag + 1.25)
 	# Je schneller, desto weiter weg, damit man den Überblick behält.
 	_far = lerpf(_far, clampf(s / 1000.0, 0.0, 1.3), 1.0 - exp(-1.6 * delta))
-	var dist := 5.2 + 3.4 * _fast + 6.0 * _far + _kick * 1.6
-	var eye := focus + b * Vector3(0, 0.5 + dist * 0.05, dist)
-	# Auf Loopings und in Pipelines kippt die Kamera mit.
-	_track = move_toward(_track, 1.0 if r.on_stunt else 0.0, delta * 3.0)
-	if r.on_stunt:
-		_ride = r.ride_frame
-	if _track > 0.0:
-		var tilt := Basis(b.get_rotation_quaternion().slerp((_ride * Basis(Vector3.RIGHT, PITCH)).get_rotation_quaternion(), smoothstep(0.0, 1.0, _track)))
-		b = tilt
-		eye = focus.lerp(r.position + _ride.y * 1.9, _track) + b * Vector3(0, 0.5, dist)
-	if r.on_pipe or _lean != 0.0:
-		var side := -r.surface_up.dot(b.x) if r.on_pipe else 0.0
-		_lean = lerpf(_lean, side * 0.55, 1.0 - exp(-5.0 * delta))
-		b = b * Basis(Vector3.BACK, _lean)
-		if absf(_lean) < 0.001 and not r.on_pipe:
-			_lean = 0.0
-	var low := planet.floor_alt(eye) + 0.9
+	# Tief hinter der Figur: Je näher das Auge am Boden, desto schneller wirkt dasselbe Tempo.
+	var dist := 4.6 + 1.9 * _fast + 4.5 * _far + _kick * 1.6
+	var eye := focus + b * Vector3(0, 0.55 + dist * 0.03, dist)
+	# Boden zwischen Kamera und Figur: zügig ausweichen, langsam zurücksinken.
+	var need := 0.0
+	for k: float in [1.0, 0.65]:
+		var q := focus.lerp(eye, k)
+		need = maxf(need, planet.floor_alt(q) + 0.7 - planet.altitude(q))
+	_lift = lerpf(_lift, need, 1.0 - exp(-(14.0 if need > _lift else 2.5) * delta))
+	eye += up * _lift
+	var low := planet.floor_alt(eye) + 0.3
 	if planet.altitude(eye) < low:
 		eye = planet.at_altitude(eye, low)
 	position = eye
