@@ -594,7 +594,8 @@ func _update_effects(delta: float) -> void:
 
 	_boom_time += delta
 	_cone.visible = _boom_time < 0.75
-	_ring.visible = _boom_time < 1.6
+	# Im Tunnel ist kein Platz für den Ring, der sich über den Boden ausbreitet.
+	_ring.visible = _boom_time < 1.6 and not runner.on_rail
 	if _cone.visible:
 		var t := _boom_time / 0.75
 		_cone.position = p + up * 0.8 + runner.fwd * (1.5 - t * 3.0)
