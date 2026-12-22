@@ -72,6 +72,13 @@ func _try_exit(way: Highway, slot: int) -> void:
 				var at := way.walk(phi, m * dir)
 				var ground := planet.height(way.beside(at, dir, SPREAD) * Planet.RADIUS)
 				cost += absf(way.alt_at(at) - ground) + (4000.0 if ground < 4.0 else 0.0)
+			# Keine Anschlussstelle mitten im Berg oder unter dem Meer
+			for m in range(0, 2001, 200):
+				for back: float in [-1.0, 1.0]:
+					var at := way.walk(phi, m * back)
+					var rock := planet.height(way.beside(at, dir, Highway.OUTER) * Planet.RADIUS)
+					if rock > way.alt_at(at) + 1.0 or way.alt_at(at) < 3.0:
+						cost += 5000.0
 		for c in crossings:
 			if c.distance_to(way.dir_at(phi)) * Planet.RADIUS < 6500.0:
 				cost += 9000.0

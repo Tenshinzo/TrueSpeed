@@ -5,13 +5,15 @@ extends ColorRect
 signal grass_toggled(on: bool)
 signal calm_toggled(on: bool)
 signal effects_toggled(on: bool)
+signal guide_toggled(on: bool)
+signal guide_reset
 signal closed
 signal visit(id: int)
 signal color_picked(c: Color)
 
 const SETTINGS := "user://settings.cfg"
 const HELP := [
-	["W A S D", "Fahren, lenken, bremsen. Autobahn: A und D wechseln die Spur"],
+	["W A S D", "Fahren, lenken, bremsen. Autobahntunnel: A und D wechseln die Spur"],
 	["Maus", "Umsehen und lenken, im Flug auch hoch und runter"],
 	["Linke Maustaste oder Shift", "Driften, für enge Kurven mit Board und Bike"],
 	["E oder Mausrad", "Hochschalten"],
@@ -20,6 +22,8 @@ const HELP := [
 	["Strg oder rechte Maustaste", "Schneller landen, im Flug sinken"],
 	["F", "Automatisch fahren"],
 	["M", "Weltkarte, dort setzt ein Rechtsklick den Navigationspunkt"],
+	["G", "Mit dem Auftraggeber reden, Pakete abgeben"],
+	["I", "Inventar mit Geld und Paketen"],
 	["R", "Zurück zum Start"],
 	["Enter oder T", "Chat schreiben"],
 	["V", "Mikrofon an und aus"],
@@ -103,6 +107,8 @@ func _ready() -> void:
 	_check(game, "gras", "Gras anzeigen", true, func(on: bool) -> void: grass_toggled.emit(on))
 	_check(game, "effekte", "Tempo-Effekte am Bildrand", true, func(on: bool) -> void: effects_toggled.emit(on))
 	_check(game, "ruhig", "Ruhige Kamera", false, func(on: bool) -> void: calm_toggled.emit(on))
+	_check(game, "infotexte", "Infotexte bei neuen Situationen", true, func(on: bool) -> void: guide_toggled.emit(on))
+	_button(game, "Alle Infotexte noch einmal zeigen", func() -> void: guide_reset.emit(), 420).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var help := GridContainer.new()
 	help.columns = 2
 	help.add_theme_constant_override("h_separation", 28)

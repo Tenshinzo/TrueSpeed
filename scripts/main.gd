@@ -16,6 +16,8 @@ var daylight := Daylight.new()
 var net := Net.new()
 var mic := Mic.new()
 var updater := Updater.new()
+var courier := Courier.new()
+var _beam: MeshInstance3D        ## Lichtsäule über dem Ziel der Lieferung
 var auto_run := false
 var _held := Vector2.ZERO       ## Eingabe, die beim Öffnen von Menü oder Karte anlag
 var _was_busy := false
@@ -68,8 +70,14 @@ func _ready() -> void:
 	hud.places = places
 	hud.runner = runner
 	hud.menu.grass_toggled.connect(func(on: bool) -> void: planet.grass_enabled = on)
+	hud.menu.guide_toggled.connect(func(on: bool) -> void: hud.guide.enabled = on)
+	hud.menu.guide_reset.connect(hud.guide.forget)
+	if bot.is_valid():
+		hud.guide.save_path = ""
 	hud.menu.calm_toggled.connect(func(on: bool) -> void: cam.calm = on)
 	_build_net()
+	_build_courier()
+	hud.guide.cam = cam
 	add_child(hud)
 
 	planet.shifted.connect(_on_shifted)
@@ -176,6 +184,7 @@ func _process(delta: float) -> void:
 	hud.sun = daylight.sun_dir
 	sounds.update(runner, delta)
 	net.update(delta, cam.position)
+	courier.update(delta)
 	hud.update(delta)
 	_update_effects(delta)
 
@@ -204,6 +213,83 @@ func _read_input(delta: float) -> void:
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
 	if look != Vector2.ZERO:
 		cam.look(look * delta * Vector2(2.8, 1.8), runner)
+
+
+# --- Lieferungen -------------------------------------------------------------
+
+func _build_courier() -> void:
+	if bot.is_valid():
+		courier.save_path = "user://courier_test.cfg"
+	add_child(courier)
+	places.towns = country.givers
+	hud.deliveries.courier = courier
+	courier.changed.connect(_aim_courier)
+	courier.setup(planet, country, runner)
+	courier.accepted.connect(func(o: Dictionary) -> void:
+		sounds.shift(2, false)
+		hud.toast("AUF NACH " + courier.town_name(o.to).to_upper(), Hud.ONTO))
+	courier.delivered.connect(func(_o: Dictionary, _pay: int) -> void: sounds.whoosh(1.5))
+	courier.parcel_hurt.connect(func(o: Dictionary, why: String) -> void:
+		hud.toast("%s: %s, noch %d %%" % [why, o.name, roundi(o.state)], Hud.PINK))
+	courier.jumped.connect(func() -> void: hud.toast("Mit Fracht gesprungen: halber Lohn"))
+	_teach_courier()
+	runner.flight_denied.connect(func() -> void: hud.toast("Deine Fracht darf nicht fliegen"))
+
+	var m := CylinderMesh.new()
+	m.top_radius = 5.0
+	m.bottom_radius = 5.0
+	m.height = 1500.0
+	m.radial_segments = 16
+	m.cap_top = false
+	m.cap_bottom = false
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_color = Color(Hud.GOAL, 0.34)
+	mat.disable_fog = true
+	m.material = mat
+	_beam = MeshInstance3D.new()
+	_beam.mesh = m
+	_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beam.visible = false
+	add_child(_beam)
+
+
+## Infotexte zum ersten Auftrag
+func _teach_courier() -> void:
+	var guide: Variant = hud.get(&"guide")
+	if guide == null:
+		return
+	var seen := {}
+	courier.accepted.connect(func(_o: Dictionary) -> void:
+		seen.accepted = true
+		guide.show_tip("fracht", "Dein Ziel ist auf der Karte und mit einer Lichtsäule markiert. I öffnet dein Inventar.", func() -> bool: return seen.has("inventory")))
+	courier.opened_inventory.connect(func() -> void: seen.inventory = true)
+	courier.giver_near.connect(func() -> void:
+		guide.show_tip("auftrag", "Hier gibt es Aufträge. Halte am Stand mit dem Ausrufezeichen an und drück G.", func() -> bool: return seen.has("accepted")))
+
+
+## Setzt den Navigationspunkt auf das Ziel. Einen selbst gesetzten Punkt lässt es ohne Fracht stehen.
+func _aim_courier() -> void:
+	if courier.parcels:
+		hud.goal = courier.giver_dir(courier.parcels[courier.target].to)
+	elif hud.goal in country.givers:
+		hud.goal = Vector3.ZERO
+
+
+func _show_beam() -> void:
+	_beam.visible = false
+	if courier.parcels.is_empty():
+		return
+	var town: int = courier.parcels[courier.target].to
+	var way := courier.distance_to(town)
+	if way > 12000.0 or way < 40.0:
+		return
+	var d := courier.giver_dir(town)
+	_beam.visible = true
+	_beam.position = planet.from_dir(d, planet.height(d * Planet.RADIUS) + 740.0)
+	_beam.basis = Basis(Quaternion(Vector3.UP, d)) * Basis.from_scale(Vector3(1.0 + way / 700.0, 1.0, 1.0 + way / 700.0))
 
 
 # --- Mehrspieler ------------------------------------------------------------
@@ -458,6 +544,7 @@ func _vapor(rows: Array) -> MeshInstance3D:
 
 
 func _update_effects(delta: float) -> void:
+	_show_beam()
 	var s := runner.speed
 	var eye := cam.position
 	var up := runner.up

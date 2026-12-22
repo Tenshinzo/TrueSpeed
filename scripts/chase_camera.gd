@@ -20,6 +20,9 @@ var _hill := 0.0                ## Steigung in Blickrichtung
 var _lift := 0.0
 
 
+var looked := 0.0      ## so viel wurde schon umgesehen (rad)
+
+
 func look(rel: Vector2, r: Runner) -> void:
 	ahead = ahead.rotated(r.up, -rel.x).normalized()
 	if r.gear == Runner.FLIGHT:
@@ -27,6 +30,7 @@ func look(rel: Vector2, r: Runner) -> void:
 	else:
 		pitch = clampf(pitch - rel.y, -1.1, 0.45)
 	_look_idle = 0.0
+	looked += rel.length()
 
 
 func bump(amount: float) -> void:

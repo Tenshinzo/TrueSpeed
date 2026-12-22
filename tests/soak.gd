@@ -21,6 +21,7 @@ var _drift := 0.0
 var _seen := {}
 var _booms := 0
 var _swims := 0
+var _crashes := 0
 var _main: Node
 
 
@@ -33,6 +34,7 @@ func _initialize() -> void:
 	root.add_child(_main)
 	_main.runner.boomed.connect(func() -> void: _booms += 1)
 	_main.runner.road_changed.connect(func(text: String) -> void: _ramps += int(text != ""))
+	_main.runner.crashed.connect(func(_i: float) -> void: _crashes += 1)
 	_main.runner.splashed.connect(func(_s: float) -> void: _swims += 1)
 
 
@@ -65,6 +67,9 @@ func _process(delta: float) -> bool:
 	_seen[r.gear + 1] = true
 	var real: float = _main.planet.altitude(r.position)
 	var low: float = -3.1 if r.swimming else _main.planet.floor_alt(r.position) - 0.05
+	if r.on_rail:
+		# Der Tunnel führt auch unter Meer und Bergen hindurch.
+		low = -60.0
 	if not r.position.is_finite() or not is_finite(r.speed) or real < low or absf(r.fwd.dot(r.up)) > 0.01 or r.speed > Runner.SPEED_LIMIT:
 		_errors += 1
 	var d: int = _main.planet.depth_below(r.position)
@@ -80,8 +85,8 @@ func _process(delta: float) -> bool:
 		return false
 	var gears := _seen.keys()
 	gears.sort()
-	print("Sekunden %d | %.0f km | Spitze Mach %.2f | Gänge %s | Autobahn %.0f s, Rampen %d, Drift %.0f s | Knalle %d | Wasser %d" % [
-		_t, _dist / 1000.0, _top / 343.0, gears, _rail, _ramps, _drift, _booms, _swims])
+	print("Sekunden %d | %.0f km | Spitze Mach %.2f | Gänge %s | Autobahn %.0f s, Rampen %d, Drift %.0f s | Knalle %d | Wasser %d | Stürze %d" % [
+		_t, _dist / 1000.0, _top / 343.0, gears, _rail, _ramps, _drift, _booms, _swims, _crashes])
 	print("Fehler %d | Boden fehlte %d, zu grob %d von %d | längstes Bild %.1f ms | Speicher %.0f MB | Nodes %d | %s" % [
 		_errors, _missing, _coarse, _frames, _slowest / 1000.0, OS.get_static_memory_usage() / 1e6,
 		Performance.get_monitor(Performance.OBJECT_NODE_COUNT), _main.planet.stats()])
