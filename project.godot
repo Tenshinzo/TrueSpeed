@@ -34,4 +34,4 @@ driver/enable_input=true
 
 [truespeed]
 
-lobby=""
+lobby="wss://truespeed-lobby.truespeed.workers.dev/ws"

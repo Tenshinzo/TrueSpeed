@@ -51,6 +51,11 @@ var _mountain := FastNoiseLite.new()
 var _hill := FastNoiseLite.new()
 var _small := FastNoiseLite.new()
 var _biome := FastNoiseLite.new()
+var _region := FastNoiseLite.new()
+var _crag := FastNoiseLite.new()
+var _canyon := FastNoiseLite.new()
+var highways: Array[Highway] = []       ## dort wächst nichts
+var roads: Roads
 
 var _tiles := {}
 var _fields: Array[Dictionary] = [{}, {}]
@@ -74,7 +79,10 @@ var _tuft: Mesh
 
 func _init() -> void:
 	_setup_noise(_continent, 4, 1.0 / 42000.0)
-	_setup_noise(_mountain, 17, 1.0 / 11000.0)
+	_setup_noise(_region, 91, 1.0 / 30000.0)
+	_setup_noise(_mountain, 17, 1.0 / 7500.0)
+	_setup_noise(_crag, 53, 1.0 / 1700.0)
+	_setup_noise(_canyon, 29, 1.0 / 5200.0)
 	_setup_noise(_hill, 23, 1.0 / 2600.0)
 	_setup_noise(_small, 37, 1.0 / 500.0)
 	_setup_noise(_biome, 71, 1.0 / 38000.0)
@@ -108,13 +116,41 @@ func _exit_tree() -> void:
 # --- Form des Planeten ------------------------------------------------------
 
 ## Höhe über dem Meeresspiegel. q = Punkt auf der Kugel mit Radius RADIUS.
+## Eine sehr grobe Karte (_region) entscheidet, ob es hier gebirgig, hügelig oder flach ist.
 func height(q: Vector3) -> float:
 	var c := _continent.get_noise_3dv(q) + 0.12
 	var land := smoothstep(-0.25, 0.25, c)
-	var m := maxf(0.0, _mountain.get_noise_3dv(q) - 0.1)
-	return c * 190.0 + m * m * 900.0 * land \
-		+ _hill.get_noise_3dv(q) * (30.0 + 45.0 * land) \
-		+ _small.get_noise_3dv(q) * (10.0 + 31.0 * land)
+	var region := _region.get_noise_3dv(q)
+	var hill := _hill.get_noise_3dv(q)
+	var small := _small.get_noise_3dv(q)
+	var flat := smoothstep(0.0, -0.3, region) * land
+	var h := c * 190.0 + hill * (30.0 + 45.0 * land) * (1.0 - 0.85 * flat) + small * (10.0 + 28.0 * land) * (1.0 - 0.9 * flat)
+	var peaks := smoothstep(0.02, 0.38, region) * land
+	if peaks > 0.0 or flat > 0.0:
+		var away := _off_road(q)
+		if peaks > 0.0 and away > 0.0:
+			# Gebirge: lange Grate, dazwischen Täler und Pässe
+			var ridge := 1.0 - absf(_mountain.get_noise_3dv(q))
+			var crag := 1.0 - absf(_crag.get_noise_3dv(q))
+			ridge *= ridge
+			h += peaks * away * ridge * (560.0 * ridge + 270.0 * crag * crag)
+		elif flat > 0.0:
+			var dry := flat * smoothstep(12.0, 45.0, h)
+			var bed := _canyon.get_noise_3dv(q)
+			# Dünen: Kämme, über die man abheben kann
+			var dune := 1.0 - absf(small)
+			h += dune * dune * 17.0 * dry
+			# Tafelberge: auf einer Seite eine lange Rampe, auf der anderen eine Kante
+			h += smoothstep(0.30, lerpf(0.40, 0.85, smoothstep(-0.25, 0.25, bed)), hill) * 60.0 * dry * away
+			# Trockentäler: runde Rinnen, die sich kilometerweit schlängeln
+			h -= (1.0 - smoothstep(0.02, 0.12, absf(bed))) * 40.0 * dry
+	return h
+
+
+## 0 im breiten Streifen um die Autobahnen, damit sie nicht über Berggipfel müssen
+static func _off_road(q: Vector3) -> float:
+	return smoothstep(0.085, 0.17, absf(q.y * 0.91309 + q.z * 0.40776) / RADIUS) \
+		* smoothstep(0.075, 0.16, absf(q.x * 0.87758 + q.y * 0.19549 - q.z * 0.43776) / RADIUS)
 
 
 func floor_height_at(q: Vector3) -> float:
@@ -124,6 +160,11 @@ func floor_height_at(q: Vector3) -> float:
 ## 0 = grüne Hügel, 0.5 = goldene Steppe, 1 = violette Heide
 func biome(q: Vector3) -> float:
 	return clampf(_biome.get_noise_3dv(q) * 0.95 + 0.5, 0.0, 1.0)
+
+
+## 1 = Sandwüste
+func desert(q: Vector3) -> float:
+	return smoothstep(-0.10, -0.22, _region.get_noise_3dv(q)) * (1.0 - smoothstep(0.74, 0.80, absf(q.y) / RADIUS)) * smoothstep(0.30, 0.40, biome(q))
 
 
 static func face_dir(face: int, a: float, b: float) -> Vector3:
@@ -438,8 +479,11 @@ func _build_tile(key: int, face: int, depth: int, i: int, j: int) -> void:
 	var u0 := fposmod(i * 256.0 / n, 1.0)
 	var v0 := fposmod(j * 256.0 / n, 1.0)
 	var bio := PackedFloat32Array()
+	var dry := PackedFloat32Array()
 	for c in 4:
-		bio.append(biome((row[1 + (c & 1) * CELLS] + av * tan((b0 + (c >> 1) * CELLS * step) * PI * 0.25)).normalized() * RADIUS))
+		var corner := (row[1 + (c & 1) * CELLS] + av * tan((b0 + (c >> 1) * CELLS * step) * PI * 0.25)).normalized() * RADIUS
+		bio.append(biome(corner))
+		dry.append(desert(corner))
 	for y in m:
 		for x in m:
 			var g := (y + 1) * w + x + 1
@@ -452,7 +496,8 @@ func _build_tile(key: int, face: int, depth: int, i: int, j: int) -> void:
 			var up := (p + cv) / RADIUS
 			uv2[v] = Vector2(hs[g], 1.0 - nrm.dot(up.normalized()))
 			var fx := float(x) / CELLS
-			cols[v] = Color(lerpf(lerpf(bio[0], bio[1], fx), lerpf(bio[2], bio[3], fx), float(y) / CELLS), absf(up.y), 0.0)
+			cols[v] = Color(lerpf(lerpf(bio[0], bio[1], fx), lerpf(bio[2], bio[3], fx), float(y) / CELLS), absf(up.y),
+				lerpf(lerpf(dry[0], dry[1], fx), lerpf(dry[2], dry[3], fx), float(y) / CELLS))
 	var skirt := FACE_EDGE / (n * CELLS) * 0.45 + 1.0
 	for e in 4:
 		for x in m:
@@ -511,12 +556,16 @@ func _build_trees(key: int, face: int, i: int, j: int) -> void:
 	var trees := PackedVector4Array()
 	var density := clampf(_hill.get_noise_3dv(cv * 1.7) * 0.9 + 0.12, 0.03, 0.75)
 	var bio := biome(cv)
+	density = lerpf(density, 0.0, desert(cv))
+	var clear := _roads_near(cv, 420.0)
 	for t in 170:
 		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
 		var roll := rng.randf()
 		var s := rng.randf_range(0.8, 1.7)
 		var yaw := rng.randf() * TAU
 		if roll > 0.05 + density:
+			continue
+		if _on_road(q, clear, 26.0, 17.0):
 			continue
 		var h := height(q)
 		var kind := 2 if roll < 0.05 else (0 if bio < 0.42 or h > 190.0 else 1)
@@ -541,19 +590,44 @@ func _build_grass(key: int, face: int, i: int, j: int) -> void:
 	var center := _center(face, a0 + 1.0 / n, b0 + 1.0 / n)
 	var cv := Vector3(center[0], center[1], center[2])
 	var buf := PackedFloat32Array()
+	if desert(cv) > 0.5:
+		_push({key = key, center = center, bufs = [buf], trees = PackedVector4Array()})
+		return
 	var col := grass_color(biome(cv))
-	for t in 270:
+	var clear := _roads_near(cv, 60.0)
+	for t in 420:
 		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
 		var h := height(q)
-		if h < 2.5 or h > 400.0:
+		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 10.6):
 			continue
 		var c := col.lerp(col.lightened(0.35), rng.randf())
-		var s := rng.randf_range(0.6, 1.25)
+		var s := rng.randf_range(0.4, 0.95)
 		if rng.randf() < 0.06:
 			c = [Color(1.0, 0.86, 0.4), Color(1.0, 0.6, 0.55), Color(0.95, 0.93, 1.0)][rng.randi() % 3]
 			s *= 0.8
 		_append_instance(buf, (q - cv) + q * ((h - 0.05) / RADIUS), q / RADIUS, rng.randf() * TAU, s, c)
 	_push({key = key, center = center, bufs = [buf], trees = PackedVector4Array()})
+
+
+## Autobahnen und Rampen in der Umgebung eines Feldes
+func _roads_near(cv: Vector3, radius: float) -> Dictionary:
+	var d := cv.normalized()
+	var ways: Array[Highway] = []
+	for way in highways:
+		if absf(way.side_distance(d)) < radius:
+			ways.append(way)
+	return {ways = ways, points = roads.points_near(d, radius) if roads else PackedVector3Array()}
+
+
+static func _on_road(q: Vector3, clear: Dictionary, wide: float, narrow: float) -> bool:
+	var d := q / RADIUS
+	for way: Highway in clear.ways:
+		if absf(way.side_distance(d)) < wide:
+			return true
+	for p: Vector3 in clear.points:
+		if p.distance_squared_to(d) * RADIUS * RADIUS < narrow * narrow:
+			return true
+	return false
 
 
 static func grass_color(b: float) -> Color:

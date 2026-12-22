@@ -34,7 +34,7 @@ func _row(y: int) -> void:
 		if h < 0.0:
 			c = Color(0.36, 0.68, 0.70).lerp(Color(0.13, 0.36, 0.52), clampf(-h / 60.0, 0.0, 1.0))
 		else:
-			c = Planet.grass_color(_planet.biome(q)).lerp(Color(0.9, 0.82, 0.6), 1.0 - smoothstep(3.0, 9.0, h))
+			c = Planet.grass_color(_planet.biome(q)).lerp(Color(0.93, 0.75, 0.48), smoothstep(0.35, 0.65, _planet.desert(q))).lerp(Color(0.9, 0.82, 0.6), 1.0 - smoothstep(3.0, 9.0, h))
 			c = c.lerp(Color(0.60, 0.51, 0.47), smoothstep(230.0, 340.0, h))
 			c = c.lerp(Color(0.94, 0.96, 1.0), smoothstep(380.0, 450.0, h + smoothstep(0.82, 0.97, absf(sin(lat))) * 420.0))
 			var e := q + Vector3(60, 60, 0)

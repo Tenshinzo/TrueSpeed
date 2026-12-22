@@ -11,7 +11,7 @@ signal welcomed(place: Dictionary)      ## Startplatz neben dem Host
 
 enum { SOLO, JOINING, GUEST, HOST }
 
-const PROTOCOL := 1                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
+const PROTOCOL := 2                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
 const MAX_PLAYERS := 8
 const PORT := 47800
 const NAME_LENGTH := 18

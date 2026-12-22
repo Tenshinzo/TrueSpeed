@@ -11,9 +11,10 @@ signal color_picked(c: Color)
 
 const SETTINGS := "user://settings.cfg"
 const HELP := [
-	["W A S D", "Fahren, lenken, bremsen"],
+	["W A S D", "Fahren, lenken, bremsen. Autobahn: A und D wechseln die Spur"],
 	["Maus", "Umsehen und lenken, im Flug auch hoch und runter"],
-	["E oder linke Maustaste", "Hochschalten"],
+	["Linke Maustaste oder Shift", "Driften, für enge Kurven mit Board und Bike"],
+	["E oder Mausrad", "Hochschalten"],
 	["Q", "Herunterschalten"],
 	["Leertaste", "Springen, im Flug steigen"],
 	["Strg oder rechte Maustaste", "Schneller landen, im Flug sinken"],
@@ -22,7 +23,7 @@ const HELP := [
 	["R", "Zurück zum Start"],
 	["Enter oder T", "Chat schreiben"],
 	["V", "Mikrofon an und aus"],
-	["Gamepad", "RT Gas, RB / LB schalten, A springen, B abtauchen"],
+	["Gamepad", "RT Gas, LT driften, RB / LB schalten, A springen, B abtauchen"],
 ]
 const SIZE := 22
 
@@ -376,8 +377,10 @@ func _show_people() -> void:
 # --- Ton und Mikrofon ---------------------------------------------------------------
 
 func _build_sound(page: VBoxContainer) -> void:
-	_slider(page, "lautstaerke", "Lautstärke", 50.0, func(v: float) -> void: Sounds.set_volume(v / 100.0))
-	_slider(page, "stimmen", "Stimmen der anderen", 50.0, func(v: float) -> void: Sounds.set_voice_volume(v / 100.0))
+	_slider(page, "lautstaerke", "Gesamt", 50.0, func(v: float) -> void: Sounds.set_volume(v / 100.0))
+	for group: Array in [["stimmen", "Stimmen der anderen", &"Stimmen"], ["antrieb", "Motor und Fahrzeug", &"Antrieb"],
+			["wind", "Fahrtwind", &"Wind"], ["geraeusche", "Geräusche und Knall", &"Effekte"]]:
+		_slider(page, group[0], group[1], 50.0, func(v: float) -> void: Sounds.set_group(group[2], v / 100.0))
 	_text(page, "Mikrofon", 26)
 	# Wird nicht gespeichert: Nach dem Start ist das Mikrofon immer aus.
 	_mic_on = CheckButton.new()

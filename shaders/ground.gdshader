@@ -30,9 +30,19 @@ void fragment() {
 	float near = 1.0 - smoothstep(120.0, 420.0, dist);
 	grass = mix(grass, dark, cut(0.66, fine, 0.02) * 0.7 * near);
 	grass = mix(grass, light, cut(0.66, 1.0 - fine, 0.02) * 0.7 * near);
+	// Feine Tupfen direkt vor der Figur, an ihnen liest das Auge das Tempo ab
+	float close = 1.0 - smoothstep(25.0, 90.0, dist);
+	float grain = texture(noise_tex, UV * 151.0).r;
+	grass = mix(grass, dark, cut(0.63, grain, 0.02) * 0.55 * close);
 	vec3 rock = mix(vec3(0.55, 0.46, 0.50), vec3(0.72, 0.62, 0.60), cut(0.5, mid, soft));
 	vec3 sand = mix(vec3(0.96, 0.86, 0.66), vec3(0.90, 0.77, 0.56), cut(0.58, mid, soft));
 	vec3 snow = mix(vec3(0.95, 0.97, 1.0), vec3(0.80, 0.87, 0.98), cut(0.56, mid, soft));
+	// Wüste: gerippter Sand in warmen Tönen
+	vec3 dune = mix(vec3(0.95, 0.78, 0.50), vec3(0.88, 0.66, 0.40), cut(0.52, mid * 0.6 + broad * 0.4, soft));
+	dune = mix(dune, vec3(0.80, 0.57, 0.35), cut(0.62, fine, 0.02) * 0.5 * near);
+	dune = mix(dune, vec3(0.99, 0.87, 0.62), cut(0.62, grain, 0.02) * 0.6 * close);
+	grass = mix(grass, dune, cut(0.5, COLOR.b + (broad - 0.5) * 0.35, 0.02 + soft * 0.5));
+	rock = mix(rock, vec3(0.74, 0.47, 0.35) * (0.9 + 0.25 * cut(0.5, fract(h / 9.0), 0.05)), cut(0.5, COLOR.b, 0.2));
 	vec3 c = mix(grass, rock, cut(0.10, UV2.y + (mid - 0.5) * 0.05, 0.003 + soft * 0.1));
 	c = mix(c, rock, cut(285.0, h + (mid - 0.5) * 90.0, 2.0 + soft * 100.0));
 	c = mix(c, snow, cut(415.0, h + (mid - 0.5) * 110.0 + smoothstep(0.82, 0.97, COLOR.g) * 420.0, 2.0 + soft * 100.0));

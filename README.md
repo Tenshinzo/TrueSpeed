@@ -28,7 +28,8 @@ Aus dem Quellcode: `Spielen.bat` lädt beim ersten Mal Godot 4.8 (etwa 70 MB) na
 | Taste | Wirkung |
 |---|---|
 | W A S D, Maus | Fahren, lenken, bremsen, umsehen |
-| E, linke Maustaste oder Mausrad hoch | Hochschalten |
+| Linke Maustaste oder Shift | Driften, für enge Kurven mit Board und Bike |
+| E oder Mausrad hoch | Hochschalten |
 | Q oder Mausrad runter | Herunterschalten |
 | Leertaste | Springen. Im Flug: steigen. Im Wasser: raus aufs Board |
 | Maus im Flug | Nase hoch und runter |
@@ -40,7 +41,7 @@ Aus dem Quellcode: `Spielen.bat` lädt beim ersten Mal Godot 4.8 (etwa 70 MB) na
 | V | Mikrofon an und aus |
 | Esc | Menü (die Welt läuft weiter), Lautstärke, Einstellungen |
 
-Gamepad: linker Stick lenken, RT Gas, RB / LB schalten, A springen, B abtauchen, Y automatisch, Back Karte.
+Gamepad: linker Stick lenken, RT Gas, LT driften, RB / LB schalten, A springen, B abtauchen, Y automatisch, Back Karte.
 
 ## Gänge
 
@@ -55,18 +56,26 @@ Zwischen zwei Schaltvorgängen liegt eine halbe Sekunde. Wer kurz nach dem Signa
 etwas Extraschub, aber nie über das Limit des Gangs. Zurückgeschaltet wird nur von Hand, außer im
 Flug zu nah am Boden. Der Magnet hält in Gang 2 und 3 immer.
 
-## Strecken
+## Autobahnen
 
-- Zwei Highways kreuzen sich an zwei Stellen. Sie halten die Spur und fahren Mach 4.
-  Runter geht es mit Leertaste, S oder kurzem Halten von A oder D.
-- Pipelines (orange auf der Karte): Kurven an der Wand, am Ende eine Rampe.
-- Loopings, Spiralen, Schrauben, Brücken, Achterbahnen (pink): einfach in den Eingang fahren.
+- Zwei Autobahnen führen um den Planeten, Rechtsverkehr mit zwei Spuren je Richtung, Höchsttempo Mach 4.
+- Rauf geht es über die Auffahrten am Boden. Danach fährst du von selbst auf der inneren Spur und folgst der Bahn.
+- A und D wechseln die Spur. Auf der äußeren Spur nimmst du automatisch die nächste Abfahrt.
+- An den zwei Kreuzen führen Abfahrten auf die andere Autobahn: vor der Brücke rechts ab, dahinter über
+  die Schleife in die Gegenrichtung.
+- S bremst, die Leertaste springt über die Leitplanke.
+
+## Gelände
+
+Gebirge mit Graten und Pässen, Hügelland und flache Gebiete. In den Wüsten gibt es Dünen, Tafelberge mit einer
+Rampe auf der einen und einer Kante auf der anderen Seite und runde Trockentäler, die man wie eine Halfpipe fährt.
+An steilen Kanten hebt man von selbst ab, ein Sprung kurz vor einer Kuppe trägt weiter.
 
 ## Feintuning
 
 Tempo, Beschleunigung, Magnet, Bremsen, Wasser: oben in `scripts/runner.gd` (Tabelle `GEARS`).
 Kamera: `chase_camera.gd`. Tageslänge und Farben des Himmels: `daylight.gd`. Lautstärke der Gänge
-zueinander: `GEAR_DB` in `sounds.gd`.
+zueinander: `LOOP_DB` in `sounds.gd`.
 
 ## Aufbau (`scripts/`)
 
@@ -74,9 +83,9 @@ zueinander: `GEAR_DB` in `sounds.gd`.
   gibt keine Physik-Kollisionen, deshalb kann man auch bei Mach 4 nicht durch den Boden fallen.
   Wer `height()` oder `biome()` ändert, muss danach die Karte neu zeichnen:
   `godot --headless --path . -s tools/bake_map.gd`
-- `highway.gd`: Verlauf der Magnetbahn. Die Kurve `sway` steht ein zweites Mal in `shaders/map.gdshader`.
-- `pipeline.gd` und `stunt.gd`: Form der Pipelines und Loopings. `places.gd` verteilt sie, dazu Schilder
-  und Gebietsnamen.
+- `highway.gd`: Verlauf und Fahrbahn der Autobahnen. Die Kurve `sway` steht ein zweites Mal in `shaders/map.gdshader`.
+- `roads.gd` legt Auf- und Abfahrten und die Kreuze an, `ramp.gd` ist eine einzelne Rampe. `places.gd` stellt
+  sie in die Welt, dazu Schilder und Gebietsnamen.
 - `runner.gd` Bewegung, `runner_model.gd` Figur und Posen, `craft.gd` Board, Bike und Flügel.
 - `net.gd` gemeinsame Sitzung, `remote_player.gd` Mitspieler, `lan.gd` und `online.gd` Verbindung, `mic.gd`,
   `voice_codec.gd`, `voice_out.gd` Stimme, `updater.gd` Aktualisierung. Ordner `server`: Vermittlung fürs Internet.

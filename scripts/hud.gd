@@ -60,7 +60,7 @@ func _ready() -> void:
 	_label(_toast, 40, Control.PRESET_CENTER_TOP, Rect2(-500, 130, 1000, 60), HORIZONTAL_ALIGNMENT_CENTER)
 	_toast.modulate.a = 0.0
 	_label(_area_label, 30, Control.PRESET_BOTTOM_LEFT, Rect2(32, -322, 600, 44), HORIZONTAL_ALIGNMENT_LEFT)
-	_hint.text = "W fahren    E hochschalten    S bremsen    M Karte    Esc Menü und Mitspieler    Enter Chat"
+	_hint.text = "W fahren    E hochschalten    Maus links driften    M Karte    Esc Menü    Enter Chat"
 	create_tween().tween_property(_hint, "modulate:a", 0.0, 2.0).set_delay(16.0)
 
 	_dash.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -92,6 +92,7 @@ func _ready() -> void:
 	menu.net = net
 	menu.closed.connect(open_menu.bind(false))
 	menu.effects_toggled.connect(func(on: bool) -> void: effects = on)
+	chat.alone = func() -> bool: return not net.active()
 	add_child(chat)
 	add_child(menu)
 
@@ -246,11 +247,9 @@ func _state_name() -> String:
 	if runner.swimming:
 		return "Im Wasser"
 	if runner.on_rail:
-		return "Highway"
-	if runner.on_pipe:
-		return "Pipeline"
-	if runner.on_stunt:
-		return runner._stunt.title
+		if runner.on_ramp():
+			return "Rampe"
+		return "Innere Spur" if runner.lane == 0 else "Äußere Spur"
 	return Runner.GEARS[runner.gear].name
 
 
@@ -307,12 +306,9 @@ func _mini_line(dirs: PackedVector3Array, step: int, c: Color, width: float, fad
 
 
 func _draw_mini() -> void:
-	for q in places.pipes:
-		if q.middle.angle_to(runner.up) < _reach + 0.12:
-			_mini_line(q.dirs, 4, ACCENT, 4.0)
-	for s in places.stunts:
-		if s.middle.angle_to(runner.up) < _reach + 0.12:
-			_mini_line(s.dirs, 12, PINK, 4.0)
+	for r in places.roads.ramps:
+		if r.middle.angle_to(runner.up) < _reach + 0.03:
+			_mini_line(r.dirs, 8, CYAN, 2.5)
 	_mini_line(_trail + PackedVector3Array([runner.up]), 1, PAPER, 3.5, true)
 	for r: RemotePlayer in net.remotes.values():
 		if r.visible:
@@ -358,7 +354,7 @@ func _build_globe() -> void:
 	_globe_mark.draw.connect(_draw_globe_mark)
 	_globe_back.add_child(_globe_mark)
 	var info := Label.new()
-	info.text = "Weltkarte    Ziehen: drehen    Mausrad: zoomen    M oder Esc: schließen\nUmfang 200 km, blau: Highways    orange: Pipelines    pink: Loopings, Spiralen, Brücken    weiß: deine letzten 40 Sekunden"
+	info.text = "Weltkarte    Ziehen: drehen    Mausrad: zoomen    M oder Esc: schließen\nUmfang 200 km, blau: Autobahnen    weiß: deine letzten 40 Sekunden"
 	info.position = Vector2(40, 30)
 	info.add_theme_font_size_override("font_size", 22)
 	info.add_theme_color_override("font_outline_color", INK)
@@ -428,10 +424,9 @@ func _globe_line(dirs: PackedVector3Array, step: int, c: Color, width: float) ->
 
 
 func _draw_globe_mark() -> void:
-	for q in places.pipes:
-		_globe_line(q.dirs, 5, ACCENT, 4.0)
-	for s in places.stunts:
-		_globe_line(s.dirs, 16, PINK, 4.0)
+	for r in places.roads.ramps:
+		if r.to_way and r.from_way or _zoom > 3.0:
+			_globe_line(r.dirs, 10, CYAN, 2.0)
 	_globe_line(_trail + PackedVector3Array([runner.up]), 1, INK, 8.0)
 	_globe_line(_trail + PackedVector3Array([runner.up]), 1, PAPER, 4.0)
 	var font := _globe_mark.get_theme_default_font()
@@ -470,7 +465,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("map") and not menu.visible:
 		set_map(not map_open)
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("chat") and not busy() and net.active():
+	elif event.is_action_pressed("chat") and not busy():
 		chat.open()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("talk") and not chat.typing:

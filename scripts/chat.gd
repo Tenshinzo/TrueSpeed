@@ -8,9 +8,11 @@ const LINES := 9
 const STAY := 9.0
 
 var typing := false
+var alone := Callable()         ## true, wenn niemand mitliest
 
 var _box := VBoxContainer.new()
 var _edit := LineEdit.new()
+var _opened := 0
 
 
 func _ready() -> void:
@@ -34,6 +36,10 @@ func _ready() -> void:
 	_edit.add_theme_font_size_override("font_size", 21)
 	_edit.visible = false
 	_edit.text_submitted.connect(func(text: String) -> void:
+		# Wer Enter lange hält, soll das leere Feld nicht gleich wieder schließen.
+		if not text.strip_edges() and Time.get_ticks_msec() - _opened < 700:
+			_edit.edit.call_deferred()
+			return
 		if text.strip_edges():
 			sent.emit(text)
 		close())
@@ -49,9 +55,12 @@ func _process(delta: float) -> void:
 
 func open() -> void:
 	typing = true
+	_opened = Time.get_ticks_msec()
 	_edit.text = ""
 	_edit.visible = true
-	_edit.grab_focus.call_deferred()
+	if alone.is_valid() and alone.call():
+		note("Gerade liest niemand mit. Im Menü unter Mitspieler kannst du eine Welt öffnen.")
+	_edit.edit.call_deferred()
 
 
 func close() -> void:
