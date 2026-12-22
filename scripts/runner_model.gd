@@ -204,7 +204,8 @@ func animate(r: Runner, delta: float) -> void:
 	_roll = lerpf(_roll, clampf(bank, -most, most) * (1.0 - _brake), 1.0 - exp(-9.0 * delta))
 	var want_pitch := 0.0
 	if not r.swimming and not on_foot:
-		want_pitch = clampf(atan2(r.climb, maxf(s, 12.0)), -1.2, 1.2)
+		# f liegt schon am Hang, dazu kommt nur, was die Bahn davon abweicht.
+		want_pitch = clampf(atan2(r.climb, maxf(s, 12.0)) - asin(clampf(f.dot(r.up), -1.0, 1.0)), -1.2, 1.2)
 	_pitch = lerpf(_pitch, want_pitch, 1.0 - exp(-7.0 * delta))
 	var frame := Basis.looking_at(f, _up) * Basis(Vector3.RIGHT, _pitch)
 	_frame = Basis(_frame.get_rotation_quaternion().slerp(frame.get_rotation_quaternion(), 1.0 - exp(-24.0 * delta)))

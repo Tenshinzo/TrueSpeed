@@ -7,6 +7,9 @@ const PAPER := Color(1.0, 0.98, 0.93)
 const ACCENT := Color(1.0, 0.45, 0.2)
 const CYAN := Color(0.35, 0.95, 1.0)
 const PINK := Color(1.0, 0.42, 0.66)
+const ONTO := Color(1.0, 0.86, 0.2)       ## Auffahrten
+const OFF := Color(1.0, 0.36, 0.62)       ## Abfahrten
+const GOAL := Color(0.72, 0.45, 1.0)      ## Navigationspunkt
 const TRAIL_SECONDS := 40.0
 const MINI := 120.0             ## Radius der Minimap
 
@@ -15,6 +18,7 @@ var places: Places
 var runner: Runner
 var sun := Vector3.UP
 var map_open := false
+var goal := Vector3.ZERO        ## Richtung zum Navigationspunkt, null = keiner gesetzt
 var net: Net
 var mic: Mic
 var menu := Menu.new()
@@ -90,6 +94,7 @@ func _ready() -> void:
 
 	_build_globe()
 	menu.net = net
+	menu.describe = _describe
 	menu.closed.connect(open_menu.bind(false))
 	menu.effects_toggled.connect(func(on: bool) -> void: effects = on)
 	chat.alone = func() -> bool: return not net.active()
@@ -308,14 +313,36 @@ func _mini_line(dirs: PackedVector3Array, step: int, c: Color, width: float, fad
 func _draw_mini() -> void:
 	for r in places.roads.ramps:
 		if r.middle.angle_to(runner.up) < _reach + 0.03:
-			_mini_line(r.dirs, 8, CYAN, 2.5)
+			_draw_ramp(_mini_mark, r, _inside_mini, 5.5 if r == runner.exit_ahead else 4.0, 13.0)
 	_mini_line(_trail + PackedVector3Array([runner.up]), 1, PAPER, 3.5, true)
 	for r: RemotePlayer in net.remotes.values():
 		if r.visible:
 			# Wer weiter weg ist, sitzt am Rand und zeigt die Richtung.
 			var p := (_to_mini(r.dir) - Vector2(MINI, MINI)).limit_length(MINI - 9.0) + Vector2(MINI, MINI)
 			_dot(_mini_mark, p, r.color, 7.0)
+	if goal != Vector3.ZERO:
+		var m := Vector2(MINI, MINI)
+		var p := _to_mini(goal) - m
+		var far := p.length() > MINI - 12.0
+		p = p.limit_length(MINI - 12.0) + m
+		if far:
+			# Am Rand: Pfeil in die Richtung des Ziels
+			var f := (p - m).normalized() * 13.0
+			var pts := PackedVector2Array([p + f, p - f * 0.6 + f.orthogonal() * 0.85, p - f * 0.6 - f.orthogonal() * 0.85])
+			_mini_mark.draw_polyline(pts + PackedVector2Array([pts[0], pts[1]]), INK, 6.0, true)
+			_mini_mark.draw_colored_polygon(pts, GOAL)
+		else:
+			_pin(_mini_mark, p, 8.0)
+		var font := _mini_mark.get_theme_default_font()
+		var at := Vector2(0, MINI * 2.0 + 22.0)
+		_mini_mark.draw_string_outline(font, at, _goal_text(), HORIZONTAL_ALIGNMENT_CENTER, MINI * 2.0, 20, 8, INK)
+		_mini_mark.draw_string(font, at, _goal_text(), HORIZONTAL_ALIGNMENT_CENTER, MINI * 2.0, 20, GOAL.lightened(0.35))
 	_arrow(_mini_mark, Vector2(MINI, MINI), 0.0)
+
+
+func _inside_mini(d: Vector3) -> Vector2:
+	var p := _to_mini(d)
+	return p if p.distance_to(Vector2(MINI, MINI)) < MINI * 0.9 else Vector2.INF
 
 
 ## Mikrofon: grau und durchgestrichen = aus, hell = an, türkis mit Ring = deine Stimme wird gesendet.
@@ -354,7 +381,7 @@ func _build_globe() -> void:
 	_globe_mark.draw.connect(_draw_globe_mark)
 	_globe_back.add_child(_globe_mark)
 	var info := Label.new()
-	info.text = "Weltkarte    Ziehen: drehen    Mausrad: zoomen    M oder Esc: schließen\nUmfang 200 km, blau: Autobahnen    weiß: deine letzten 40 Sekunden"
+	info.text = "Weltkarte    Ziehen: drehen    Mausrad: zoomen    M oder Esc: schließen\nRechtsklick: Navigationspunkt setzen, nochmal darauf: entfernen\nblau: Autobahnen    gelb: Auffahrten    pink: Abfahrten    weiß: deine letzten 40 Sekunden"
 	info.position = Vector2(40, 30)
 	info.add_theme_font_size_override("font_size", 22)
 	info.add_theme_color_override("font_outline_color", INK)
@@ -387,7 +414,78 @@ func _globe_input(e: InputEvent) -> void:
 			_zoom = minf(_zoom * 1.2, 8.0)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_zoom = maxf(_zoom / 1.2, 1.0)
+		elif e.button_index == MOUSE_BUTTON_RIGHT:
+			_click_goal(e.position)
 	_refresh_globe()
+
+
+## Rechtsklick auf der Karte: setzt den Navigationspunkt, auf dem Punkt selbst entfernt er ihn.
+func _click_goal(at: Vector2) -> void:
+	var there := _to_globe(goal) if goal != Vector3.ZERO else Vector2.INF
+	if there.is_finite() and there.distance_to(at) < 24.0:
+		goal = Vector3.ZERO
+		return
+	var p := (at - _globe_back.size * 0.5) / (_globe_radius() * _zoom)
+	if p.length() < 0.99:
+		goal = (_globe_north.cross(_globe_center) * p.x - _globe_north * p.y + _globe_center * sqrt(1.0 - p.length_squared())).normalized()
+
+
+func _goal_text() -> String:
+	var way := runner.up.angle_to(goal) * Planet.RADIUS
+	return "%d m" % (roundi(way / 10.0) * 10) if way < 1000.0 else ("%.1f km" % (way / 1000.0)).replace(".", ",")
+
+
+## Nadel, deren Spitze auf dem Ort steht
+func _pin(on: Control, p: Vector2, size: float) -> void:
+	var tip := PackedVector2Array([p, p + Vector2(-0.75, -1.35) * size, p + Vector2(0.75, -1.35) * size])
+	var top := p + Vector2(0, -1.8 * size)
+	on.draw_polyline(tip + PackedVector2Array([p]), INK, 6.0, true)
+	on.draw_circle(top, size + 3.0, INK)
+	on.draw_colored_polygon(tip, GOAL)
+	on.draw_circle(top, size, GOAL)
+	on.draw_circle(top, size * 0.4, PAPER)
+
+
+func _ramp_color(r: Ramp) -> Color:
+	if r.from_way and r.to_way:
+		return CYAN
+	return OFF if r.from_way else ONTO
+
+
+## Rampe auf der Karte. In Wirklichkeit liegt sie dicht neben der Autobahn, darum rückt sie hier nach
+## rechts ab, sonst würde sie von der blauen Linie verdeckt. Ein Pfeil zeigt die Fahrtrichtung.
+func _draw_ramp(on: Control, r: Ramp, to_map: Callable, width: float, apart: float) -> void:
+	var pts := PackedVector2Array()
+	var link := r.from_way != null and r.to_way != null
+	var last := r.dirs.size() - 1
+	for i in range(0, last + 1, 5):
+		var p: Vector2 = to_map.call(r.dirs[i])
+		if not p.is_finite():
+			continue
+		if not link:
+			var next: Vector2 = to_map.call(r.dirs[mini(i + 5, last)]) if i < last else p * 2.0 - to_map.call(r.dirs[last - 5])
+			if not next.is_finite():
+				continue
+			# Weit weg von der Autobahn = 1
+			var k := float(i) / last if r.from_way else 1.0 - float(i) / last
+			var shift := apart
+			if on == _mini_mark:
+				# In der Nähe zählt die echte Lage, damit man die Auffahrt auch trifft.
+				shift *= smoothstep(12.0, 60.0, p.distance_to(Vector2(MINI, MINI)))
+			p += (next - p).normalized().orthogonal() * -shift * smoothstep(0.0, 0.45, k)
+		pts.append(p)
+	if pts.size() < 2:
+		return
+	on.draw_polyline(pts, INK, width + 4.0, true)
+	on.draw_polyline(pts, _ramp_color(r), width, true)
+	if link or width < 3.0 or pts.size() < 4:
+		return
+	var at := pts.size() - 1 if r.from_way else pts.size() / 2
+	var f := (pts[at] - pts[at - 1]).normalized() * (width + 4.0)
+	var side := f.orthogonal() * 0.8
+	var head := PackedVector2Array([pts[at] + f, pts[at] - f * 0.7 + side, pts[at] - f * 0.7 - side])
+	on.draw_polyline(head + PackedVector2Array([head[0], head[1]]), INK, 4.0, true)
+	on.draw_colored_polygon(head, _ramp_color(r))
 
 
 func _globe_radius() -> float:
@@ -425,8 +523,8 @@ func _globe_line(dirs: PackedVector3Array, step: int, c: Color, width: float) ->
 
 func _draw_globe_mark() -> void:
 	for r in places.roads.ramps:
-		if r.to_way and r.from_way or _zoom > 3.0:
-			_globe_line(r.dirs, 10, CYAN, 2.0)
+		if r.middle.dot(_globe_center) > 0.05:
+			_draw_ramp(_globe_mark, r, _to_globe, 4.0 if _zoom > 1.6 else 2.5, 14.0 if _zoom > 1.6 else 7.0)
 	_globe_line(_trail + PackedVector3Array([runner.up]), 1, INK, 8.0)
 	_globe_line(_trail + PackedVector3Array([runner.up]), 1, PAPER, 4.0)
 	var font := _globe_mark.get_theme_default_font()
@@ -444,10 +542,23 @@ func _draw_globe_mark() -> void:
 			_dot(_globe_mark, p, r.color, 9.0)
 			_globe_mark.draw_string_outline(font, p + Vector2(14, 8), r.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 8, INK)
 			_globe_mark.draw_string(font, p + Vector2(14, 8), r.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, r.color)
+	var there := _to_globe(goal) if goal != Vector3.ZERO else Vector2.INF
+	if there.is_finite():
+		_pin(_globe_mark, there, 11.0)
+		_globe_mark.draw_string_outline(font, there + Vector2(18, -12), _goal_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 8, INK)
+		_globe_mark.draw_string(font, there + Vector2(18, -12), _goal_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, GOAL.lightened(0.35))
 	var me := _to_globe(runner.up)
 	if me.is_finite():
 		var f := Vector2(runner.fwd.dot(_globe_north.cross(_globe_center)), -runner.fwd.dot(_globe_north))
 		_arrow(_globe_mark, me, f.angle() + PI * 0.5)
+
+
+## Lage im Spiel für eine Fehlermeldung
+func _describe() -> PackedStringArray:
+	var r := runner
+	return ["Ort: %s (%.4f, %.4f, %.4f), %d m über dem Boden" % [places.areas[places.area_at(r.up)].name, r.up.x, r.up.y, r.up.z, roundi(r.height_above())],
+		"Fahrt: %s, %d km/h" % [_state_name(), roundi(r.speed * 3.6)],
+		"Mitspieler: %d" % net.players.size()]
 
 
 # --- Menü und Chat ------------------------------------------------------------------

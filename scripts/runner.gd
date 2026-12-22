@@ -35,6 +35,8 @@ const GEARS: Array[Dictionary] = [
 @export var jump_speed := 9.0
 @export var brake_rate := 3.2        ## Bremsen: Anteil des Tempos pro Sekunde ...
 @export var brake_min := 95.0        ## ... aber mindestens so viele m/s²
+@export var smooth_time := 0.13      ## Bodenwellen glätten: so viele Sekunden vor und zurück ...
+@export var smooth_fast := 0.28      ## ... und so viele ab Mach 1
 @export var sink_speed := 28.0       ## Darunter trägt das Wasser nicht mehr
 @export var drift_drag := 0.10       ## Tempoverlust pro Sekunde beim Driften
 @export var rail_speed := 1372.0     ## Autobahn: Mach 4
@@ -95,6 +97,9 @@ var _steered := false                ## A oder D ist noch vom letzten Spurwechse
 var _offset := Vector3.ZERO
 var _track_time := 0.0
 var _track_block := 0.0
+var _held := false                   ## fährt auf der Bahn über dem Boden
+var _float := 0.0                    ## Abstand zu dieser Bahn, klingt aus
+var _float_speed := 0.0
 var _yaw := 0.0
 var _flight_time := 0.0
 var _swim_gear := BOARD
@@ -143,6 +148,7 @@ func place(d: Vector3, heading: Vector3) -> void:
 	climb = 0.0
 	flight_pitch = 0.0
 	airborne = false
+	_held = false
 	swimming = false
 	on_rail = false
 	_ramp = null
@@ -238,13 +244,16 @@ func _update_shift_window(delta: float) -> void:
 
 
 func _ground_up() -> Vector3:
-	if on_rail or airborne or gear >= BIKE or swimming or speed > 90.0:
+	if on_rail or airborne or gear == FLIGHT or swimming:
 		return up
-	# Zu Fuß steht man auch am Hang fast aufrecht.
-	return up.slerp(planet.normal(position), 0.3 if gear == RUN else 0.9)
+	# Zu Fuß steht man auch am Hang fast aufrecht. Schnell zählt nur noch der grobe Hang.
+	var much := 0.3 if gear == RUN else lerpf(0.9, 0.6, clampf(speed / MACH, 0.0, 1.0))
+	return up.slerp(planet.normal(position, maxf(1.0, speed * 0.08)), much)
 
 
 func _step(dt: float) -> void:
+	if swimming or on_rail:
+		_held = false
 	_jump_buffer = maxf(0.0, _jump_buffer - dt)
 	_track_block = maxf(0.0, _track_block - dt)
 	braking = move_input.y < -0.3 and not swimming
@@ -261,6 +270,7 @@ func _step(dt: float) -> void:
 	var h := planet.ground(position)
 	floor_height = maxf(h, 0.0)
 	on_water = h < 0.0
+	var riding := false
 	if gear == FLIGHT:
 		_fly_step(dt)
 	elif airborne:
@@ -269,6 +279,8 @@ func _step(dt: float) -> void:
 		_run_step(dt)
 	else:
 		_ride_step(dt)
+		riding = not airborne
+	_held = riding
 	position = planet.at_altitude(position, alt)
 	if on_water and not airborne and gear < FLIGHT and height_above() < 16.0 and (speed < sink_speed or braking):
 		_fall_in()
@@ -344,16 +356,41 @@ func _hop(strength: float) -> void:
 
 # --- Board und Bike: Der Magnet hält immer ---------------------------------------
 
-## Wie straff das Fahrzeug der Bahn folgt. Langsam eng am Boden, schnell wie auf Schienen.
+## Wie straff Landungen und Übergänge ausschwingen. Langsam zügig, schnell weich.
 func _tightness() -> float:
 	return lerpf(12.0, 1.7, pow(clampf(speed / 750.0, 0.0, 1.0), 0.28))
 
 
+## So hoch schwebt das Fahrzeug über dem Boden.
 func _clearance() -> float:
-	return lerpf(0.0, 12.0, smoothstep(60.0, 700.0, speed))
+	return lerpf(0.0, 3.0, smoothstep(60.0, 700.0, speed))
 
 
-## Ruhige Zielhöhe: weicher Höchstwert des Geländes in einem Fenster voraus.
+## Bahn direkt über dem Boden: x = Höhe, y = Steigrate. Das Gelände wird gleich weit nach vorn und
+## hinten geglättet, dadurch steigt und sinkt das Fahrzeug zusammen mit dem Boden unter ihm.
+func _track_height() -> Vector2:
+	const N := 6
+	var gap := maxf(speed * lerpf(smooth_time, smooth_fast, clampf(speed / MACH, 0.0, 1.0)), 1.5) / 2.5
+	var hs := PackedFloat64Array()
+	for i in range(-N - 1, N + 2):
+		hs.append(planet.floor_alt(position + fwd * gap * i))
+	var wide := Vector3.ZERO      # Höhe, Steigung, Gewicht
+	var near := Vector3.ZERO
+	for i in range(1, 2 * N + 2):
+		var x := float(i - N - 1) / 2.5
+		var v := Vector3(hs[i], (hs[i + 1] - hs[i - 1]) / (2.0 * gap), 1.0)
+		wide += v * exp(-0.5 * x * x)
+		near += v * exp(-2.5 * x * x)
+	wide /= wide.z
+	# Auf Kuppen läge das breite Mittel im Boden: Dort zählt weich der Boden direkt darunter.
+	var bump := near / near.z - wide
+	var clear := _clearance()
+	var soft := 0.3 + clear * 2.0
+	var root := sqrt(bump.x * bump.x + soft * soft)
+	return Vector2(wide.x + (bump.x + root - soft) * 0.5 + clear, (wide.y + bump.y * 0.5 * (1.0 + bump.x / root)) * speed)
+
+
+## Für den Flug: weicher Höchstwert des Geländes in einem Fenster voraus.
 func _ride_height(w: float) -> float:
 	const N := 13
 	var clear := _clearance()
@@ -381,27 +418,34 @@ func _ride_step(dt: float) -> void:
 		_hop(14.0 + speed * 0.06)
 		_air_step(dt)
 		return
-	var w := _tightness()
-	var goal := _ride_height(w)
-	if speed > 30.0 and _edge_below():
+	if speed > 30.0 and _edge_ahead():
 		# Der Boden bricht weg: Die Kante wird zur Absprungrampe.
 		airborne = true
 		air_time = 0.0
 		_air_step(dt)
 		return
-	# Kritisch gedämpfte Feder: folgt ohne nachzuschwingen.
-	climb += (w * w * (goal - alt) - 2.0 * w * climb) * dt
-	alt += climb * dt
-	_stay_above(dt)
+	var track := _track_height()
+	if not _held:
+		_held = true
+		_float = alt - track.x
+		_float_speed = climb - track.y
+	# Was von Sprung oder Übergang übrig ist, klingt kritisch gedämpft aus.
+	var w := _tightness()
+	_float_speed -= (w * w * _float + 2.0 * w * _float_speed) * dt
+	_float += _float_speed * dt
+	alt = maxf(track.x + _float, floor_height)
+	climb = track.y + _float_speed
 
 
-## true, wenn direkt vor und unter dem Fahrzeug eine Kante abfällt
-func _edge_below() -> bool:
-	if height_above() < _clearance() + 5.0 or climb < -speed * 0.12:
+## true, wenn der Boden direkt voraus viel steiler abfällt als unter dem Fahrzeug
+func _edge_ahead() -> bool:
+	if height_above() > _clearance() + 6.0:
 		return false
-	var far := maxf(speed * 0.12, 8.0)
-	var ahead := planet.floor_alt(position + fwd * far)
-	return floor_height - ahead > far * 0.32 and alt - ahead > _clearance() + 12.0
+	var far := maxf(speed * 0.12, 14.0)
+	var drop := floor_height - planet.floor_alt(position + fwd * far)
+	if drop < maxf(far * 0.32, 9.0):
+		return false
+	return drop - (planet.floor_alt(position - fwd * far) - floor_height) > far * 0.4
 
 
 ## Sanfter Boden: Je näher, desto stärker schiebt er weg, ohne harten Anschlag.
@@ -426,9 +470,10 @@ func _air_step(dt: float) -> void:
 			alt = floor_height
 			_land()
 		return
-	var w := _tightness()
 	# Der Magnet fängt genau so früh ab, dass man ohne Aufprall ausschwingt.
-	if climb < 0.0 and alt - _ride_height(w) <= -climb / w:
+	var track := _track_height()
+	var fall := track.y - climb
+	if fall > 0.0 and alt - track.x <= fall / _tightness():
 		_land()
 	_stay_above(dt)
 

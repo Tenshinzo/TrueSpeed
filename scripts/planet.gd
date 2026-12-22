@@ -221,13 +221,14 @@ func floor_alt(p: Vector3) -> float:
 	return maxf(ground(p), 0.0)
 
 
-func normal(p: Vector3) -> Vector3:
+## Bodennormale, gemessen über reach Meter in jede Richtung
+func normal(p: Vector3, reach := 1.0) -> Vector3:
 	var up := up_at(p)
 	var a := up.cross(Vector3.RIGHT if absf(up.x) < 0.8 else Vector3.UP).normalized()
 	var b := up.cross(a)
-	var da := floor_alt(p + a) - floor_alt(p - a)
-	var db := floor_alt(p + b) - floor_alt(p - b)
-	return (up * 2.0 - a * da - b * db).normalized()
+	var da := floor_alt(p + a * reach) - floor_alt(p - a * reach)
+	var db := floor_alt(p + b * reach) - floor_alt(p - b * reach)
+	return (up * 2.0 * reach - a * da - b * db).normalized()
 
 
 func recenter(p: Vector3) -> void:

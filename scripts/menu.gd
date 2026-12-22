@@ -1,6 +1,6 @@
 class_name Menu
 extends ColorRect
-## Menü mit vier Seiten: Mitspieler, Ton und Mikrofon, Spiel, Steuerung.
+## Menü mit fünf Seiten: Mitspieler, Ton und Mikrofon, Spiel, Steuerung, Fehler melden.
 
 signal grass_toggled(on: bool)
 signal calm_toggled(on: bool)
@@ -19,7 +19,7 @@ const HELP := [
 	["Leertaste", "Springen, im Flug steigen"],
 	["Strg oder rechte Maustaste", "Schneller landen, im Flug sinken"],
 	["F", "Automatisch fahren"],
-	["M", "Weltkarte"],
+	["M", "Weltkarte, dort setzt ein Rechtsklick den Navigationspunkt"],
 	["R", "Zurück zum Start"],
 	["Enter oder T", "Chat schreiben"],
 	["V", "Mikrofon an und aus"],
@@ -32,6 +32,8 @@ var mic: Mic
 var updater: Updater
 var lan := Lan.new()
 var online := Online.new()
+var reporter := Reporter.new()
+var describe := Callable()               ## liefert die Lage im Spiel als Zeilen
 
 var _config := ConfigFile.new()
 var _resume: Button
@@ -54,6 +56,12 @@ var _echo := VoiceOut.new()
 var _test: CheckButton
 var _mic_on: CheckButton
 var _swatches: Array[Button] = []
+var _report := TextEdit.new()
+var _details: CheckButton
+var _preview := Label.new()
+var _send: Button
+var _answer := Label.new()
+var _ticket: Button
 var _wait := 0.0
 
 
@@ -65,6 +73,7 @@ func _ready() -> void:
 	add_child(lan)
 	add_child(online)
 	add_child(_echo)
+	add_child(reporter)
 	_echo.bus = Sounds.voice_bus()
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -103,6 +112,8 @@ func _ready() -> void:
 		for i in 2:
 			_text(help, row[i], 20, 1.0 if i == 0 else 0.8)
 
+	_build_report(_page(tabs, "Fehler melden"))
+
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 14)
 	box.add_child(foot)
@@ -127,6 +138,7 @@ func open(on: bool) -> void:
 	if on:
 		_resume.grab_focus()
 		_fill_devices()
+		_show_details()
 	else:
 		_test.button_pressed = false
 		_store_profile()
@@ -135,7 +147,7 @@ func open(on: bool) -> void:
 
 ## true, solange in einem Textfeld geschrieben wird
 func writing() -> bool:
-	return visible and get_viewport().gui_get_focus_owner() is LineEdit
+	return visible and (get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit)
 
 
 func _process(delta: float) -> void:
@@ -430,6 +442,62 @@ func _fill_devices() -> void:
 		_devices.add_item(d)
 		if d == AudioServer.input_device:
 			_devices.select(_devices.item_count - 1)
+
+
+# --- Fehler melden -------------------------------------------------------------------
+
+func _build_report(page: VBoxContainer) -> void:
+	_text(page, "Was ist passiert, und was hättest du erwartet?", SIZE)
+	_report.custom_minimum_size.y = 150
+	_report.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	_report.placeholder_text = "Beschreib den Fehler so, dass man ihn nachstellen kann"
+	_report.add_theme_font_size_override("font_size", 20)
+	_report.text_changed.connect(func() -> void: _send.disabled = _report.text.strip_edges().length() < Reporter.LEAST or reporter.busy)
+	page.add_child(_report)
+	_details = _check(page, "technik", "Diese technischen Angaben mitschicken", true, func(on: bool) -> void: _preview.modulate.a = 0.75 if on else 0.25)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 120
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(scroll)
+	_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preview.add_theme_font_size_override("font_size", 16)
+	scroll.add_child(_preview)
+	_wrapped(_text(page, "Die Meldung wird ein öffentliches Ticket auf GitHub. Schreib keine Namen, Adressen oder Passwörter hinein. Dein Spielername wird nicht mitgeschickt.", 18, 0.8))
+	var row := _row(page)
+	_send = _button(row, "Meldung abschicken", _send_report, 240)
+	_send.disabled = true
+	_ticket = _button(row, "Ticket ansehen", func() -> void: OS.shell_open(reporter.ticket), 180)
+	_ticket.visible = false
+	_answer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_answer.add_theme_font_size_override("font_size", 19)
+	_answer.add_theme_color_override("font_color", Hud.CYAN)
+	_wrapped(_answer)
+	row.add_child(_answer)
+	reporter.done.connect(_on_reported)
+
+
+func _wrapped(l: Label) -> void:
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _show_details() -> void:
+	_preview.text = "\n".join(Reporter.system() + (describe.call() if describe.is_valid() else PackedStringArray()) + reporter.problems())
+
+
+func _send_report() -> void:
+	_send.disabled = true
+	_ticket.visible = false
+	_answer.text = "Wird geschickt ..."
+	reporter.send(_report.text, _preview.text if _details.button_pressed else "")
+
+
+func _on_reported(ok: bool, text: String) -> void:
+	_answer.text = text
+	_ticket.visible = ok and reporter.ticket != ""
+	if ok:
+		_report.text = ""
+	_send.disabled = _report.text.strip_edges().length() < Reporter.LEAST
 
 
 # --- Aktualisierung ------------------------------------------------------------------

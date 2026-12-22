@@ -35,11 +35,11 @@ Aus dem Quellcode: `Spielen.bat` lädt beim ersten Mal Godot 4.8 (etwa 70 MB) na
 | Maus im Flug | Nase hoch und runter |
 | Strg, C oder rechte Maustaste | Abtauchen, im Flug sinken |
 | F | Automatisch fahren |
-| M | Weltkarte (ziehen dreht, Mausrad zoomt) |
+| M | Weltkarte (ziehen dreht, Mausrad zoomt, Rechtsklick setzt oder entfernt den Navigationspunkt) |
 | R | Zurück zum Start |
 | Enter oder T | Chat |
 | V | Mikrofon an und aus |
-| Esc | Menü (die Welt läuft weiter), Lautstärke, Einstellungen |
+| Esc | Menü (die Welt läuft weiter), Lautstärke, Einstellungen, Fehler melden |
 
 Gamepad: linker Stick lenken, RT Gas, LT driften, RB / LB schalten, A springen, B abtauchen, Y automatisch, Back Karte.
 
@@ -91,7 +91,7 @@ zueinander: `LOOP_DB` in `sounds.gd`.
 - `runner.gd` Bewegung, `runner_model.gd` Figur und Posen, `craft.gd` Board, Bike und Flügel.
 - `net.gd` gemeinsame Sitzung, `remote_player.gd` Mitspieler, `lan.gd` und `online.gd` Verbindung, `mic.gd`,
   `voice_codec.gd`, `voice_out.gd` Stimme, `updater.gd` Aktualisierung. Ordner `server`: Vermittlung fürs Internet.
-- `menu.gd` Menü, `chat.gd` Chat.
+- `menu.gd` Menü, `chat.gd` Chat, `reporter.gd` Fehlermeldungen als Tickets auf GitHub.
 - `main.gd` verbindet alles, `hud.gd` Anzeige, Karte und Menü, `sounds.gd` berechnete Klänge.
 - `shaders/toon.gdshaderinc` und `outline.gdshader`: Lichtstufen und Konturlinien für den Anime-Look.
 
