@@ -253,4 +253,4 @@ static func loudness(away: float) -> float:
 
 
 static func distance_text(m: float) -> String:
-	return "%d m" % (roundi(m / 10.0) * 10) if m < 1000.0 else ("%.1f km" % (m / 1000.0)).replace(".", ",")
+	return "%d m" % (roundi(m / 10.0) * 10) if m < 1000.0 else ("%.1f km" % (m / 1000.0))

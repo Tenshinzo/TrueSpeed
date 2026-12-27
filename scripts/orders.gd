@@ -11,31 +11,31 @@ const DRY := &"wasserscheu"
 
 ## lohn = Aufschlag auf den Grundlohn
 const TRAITS := {
-	HEAVY: {name = "Schwer", hint = "Fährt träger, bergab schneller. Kein Flug", lohn = 0.35, color = Color(0.62, 0.66, 0.78)},
-	FRAGILE: {name = "Zerbrechlich", hint = "Keine harten Landungen, kein Sturz", lohn = 0.30, color = Color(1.0, 0.55, 0.66)},
-	SPILLS: {name = "Schwappt", hint = "Nur sanft bremsen (S), wenig driften", lohn = 0.30, color = Color(0.45, 0.85, 1.0)},
-	GROUND: {name = "Bodenpflicht", hint = "Kein Flug", lohn = 0.30, color = Color(0.72, 0.86, 0.45)},
-	EXPRESS: {name = "Express", hint = "Mit Zeitlimit. Danach gibt es weniger Lohn", lohn = 0.50, color = Color(1.0, 0.72, 0.25)},
-	ASLEEP: {name = "Schläft", hint = "Kein Überschallknall", lohn = 0.25, color = Color(0.76, 0.66, 1.0)},
-	DRY: {name = "Wasserscheu", hint = "Nicht übers Wasser fahren", lohn = 0.20, color = Color(1.0, 0.86, 0.55)},
+	HEAVY: {name = "Heavy", hint = "Slower to respond, faster downhill. No flying", lohn = 0.35, color = Color(0.62, 0.66, 0.78)},
+	FRAGILE: {name = "Fragile", hint = "No hard landings, no crashes", lohn = 0.30, color = Color(1.0, 0.55, 0.66)},
+	SPILLS: {name = "Spills", hint = "Brake gently only (S), drift little", lohn = 0.30, color = Color(0.45, 0.85, 1.0)},
+	GROUND: {name = "Ground Only", hint = "No flying", lohn = 0.30, color = Color(0.72, 0.86, 0.45)},
+	EXPRESS: {name = "Express", hint = "Has a time limit. After that the pay drops", lohn = 0.50, color = Color(1.0, 0.72, 0.25)},
+	ASLEEP: {name = "Asleep", hint = "No sonic boom", lohn = 0.25, color = Color(0.76, 0.66, 1.0)},
+	DRY: {name = "Keep Dry", hint = "Don't ride across water", lohn = 0.20, color = Color(1.0, 0.86, 0.55)},
 }
 
 ## Was sich ausschließt oder doppelt wäre
 const CLASHES: Array = [[HEAVY, GROUND]]
 
 const PARCELS: Array[Dictionary] = [
-	{name = "Briefbündel", kg = 2, traits = [], color = Color(0.94, 0.88, 0.72), dank = "Drei Liebesbriefe und eine Rechnung. Gute Quote!"},
-	{name = "Zeitung von morgen", kg = 3, traits = [EXPRESS], color = Color(0.86, 0.86, 0.84), dank = "Schon wieder Sonne. Hab ich mir gedacht."},
-	{name = "Stapel Teller", kg = 8, traits = [FRAGILE], color = Color(0.55, 0.75, 0.95), dank = "Endlich essen wir nicht mehr aus der Hand."},
-	{name = "Hochzeitstorte", kg = 12, traits = [FRAGILE], color = Color(1.0, 0.76, 0.84), dank = "Das Brautpaar hat noch gar nichts gemerkt."},
-	{name = "Suppentopf", kg = 15, traits = [SPILLS], color = Color(0.90, 0.45, 0.28), dank = "Noch warm! Wie schnell warst du bitte?"},
-	{name = "Aquarium mit Goldfisch", kg = 40, traits = [SPILLS], color = Color(0.32, 0.72, 0.86), dank = "Er sieht aus, als wollte er gleich nochmal."},
-	{name = "Schlafende Katze", kg = 5, traits = [ASLEEP], color = Color(0.94, 0.62, 0.32), dank = "Psst. Sie schnurrt sogar."},
-	{name = "Feuerwerkskiste", kg = 20, traits = [DRY], color = Color(0.88, 0.28, 0.32), dank = "Heute Abend solltest du nach oben schauen."},
-	{name = "Kronleuchter", kg = 35, traits = [FRAGILE, GROUND], color = Color(0.98, 0.84, 0.40), dank = "Jetzt brauchen wir nur noch einen Saal."},
-	{name = "Amboss", kg = 120, traits = [HEAVY], color = Color(0.36, 0.38, 0.46), dank = "Stell ihn einfach da ab. Vorsichtig!"},
-	{name = "Turmglocke", kg = 180, traits = [HEAVY], color = Color(0.80, 0.58, 0.26), dank = "Man hat dich schon von weitem gehört."},
-	{name = "Dinosaurier-Ei", kg = 110, traits = [HEAVY, FRAGILE], color = Color(0.56, 0.78, 0.52), dank = "Hat es sich gerade bewegt?"},
+	{name = "Bundle of Letters", kg = 2, traits = [], color = Color(0.94, 0.88, 0.72), dank = "Three love letters and one bill. Good odds!"},
+	{name = "Tomorrow's Newspaper", kg = 3, traits = [EXPRESS], color = Color(0.86, 0.86, 0.84), dank = "Sunny again. I thought so."},
+	{name = "Stack of Plates", kg = 8, traits = [FRAGILE], color = Color(0.55, 0.75, 0.95), dank = "Finally, no more eating out of our hands."},
+	{name = "Wedding Cake", kg = 12, traits = [FRAGILE], color = Color(1.0, 0.76, 0.84), dank = "The happy couple hasn't noticed a thing."},
+	{name = "Pot of Soup", kg = 15, traits = [SPILLS], color = Color(0.90, 0.45, 0.28), dank = "Still warm! How fast were you going?"},
+	{name = "Goldfish Tank", kg = 40, traits = [SPILLS], color = Color(0.32, 0.72, 0.86), dank = "It looks like it wants to go again."},
+	{name = "Sleeping Cat", kg = 5, traits = [ASLEEP], color = Color(0.94, 0.62, 0.32), dank = "Shh. She's even purring."},
+	{name = "Crate of Fireworks", kg = 20, traits = [DRY], color = Color(0.88, 0.28, 0.32), dank = "You should look up tonight."},
+	{name = "Chandelier", kg = 35, traits = [FRAGILE, GROUND], color = Color(0.98, 0.84, 0.40), dank = "Now all we need is a ballroom."},
+	{name = "Anvil", kg = 120, traits = [HEAVY], color = Color(0.36, 0.38, 0.46), dank = "Just put it down over there. Careful!"},
+	{name = "Tower Bell", kg = 180, traits = [HEAVY], color = Color(0.80, 0.58, 0.26), dank = "We heard you coming from miles away."},
+	{name = "Dinosaur Egg", kg = 110, traits = [HEAVY, FRAGILE], color = Color(0.56, 0.78, 0.52), dank = "Did it just move?"},
 ]
 
 const LOWEST := 50.0            ## Schlechter wird ein Paket nie
@@ -66,6 +66,14 @@ static func make(rng: RandomNumberGenerator, from: int, to: int, meters: float, 
 	return {name = p.name, color = p.color, dank = p.dank, kg = p.kg, traits = traits, from = from, to = to, meters = meters,
 		pay = roundi(pay * more / 5.0) * 5, limit = meters / (170.0 if slow else 220.0) + (50.0 if slow else 40.0) if EXPRESS in traits else 0.0,
 		time = 0.0, state = 100.0, jumped = false}
+
+
+## Gespeicherte Pakete behalten sonst die Texte der Version, in der sie angenommen wurden.
+static func rename(o: Dictionary) -> void:
+	for p in PARCELS:
+		if p.kg == o.get("kg"):
+			o.name = p.name
+			o.dank = p.dank
 
 
 static func fits(t: StringName, others: Array[StringName]) -> bool:

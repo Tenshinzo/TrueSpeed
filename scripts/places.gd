@@ -7,19 +7,19 @@ const NEAR := 9000.0
 const FAR := 11000.0
 
 const NAMES := {
-	meer = ["Glasmeer", "Stilles Blau", "Spiegelsee", "Kobaltsee", "Perlenmeer", "Tiefes Leuchten", "Muschelsee", "Weites Wasser", "Mondsee"],
-	gruen = ["Windwiesen", "Kuppenland", "Flüsterhügel", "Sausetal", "Moosland", "Kleeland", "Rückenwind", "Grüne Weite"],
-	gold = ["Goldsteppe", "Bernsteinland", "Honigfelder", "Weites Korn", "Löwenrücken", "Safranland"],
-	heide = ["Violetta-Heide", "Fliederland", "Purpurhügel", "Dämmerheide", "Lavendelgrund", "Malvental"],
-	wueste = ["Glutsand", "Dünenmeer", "Sonnenpfanne", "Rote Weite", "Trockental", "Sandruh", "Fata Morgana"],
-	berge = ["Zackenkamm", "Steilland", "Adlergrat", "Donnergipfel", "Wolkenpass", "Hohe Zinnen", "Grauwacht"],
-	eis = ["Frostkappe", "Weißspitzen", "Polarglanz", "Eiskrone", "Schneestille", "Nordlicht"],
+	meer = ["Glass Sea", "Quiet Blue", "Mirror Lake", "Cobalt Lake", "Pearl Sea", "Deep Glow", "Shell Lake", "Wide Water", "Moon Lake"],
+	gruen = ["Wind Meadows", "The Knolls", "Whisper Hills", "Swoosh Valley", "Mosslands", "Cloverland", "Tailwind", "Green Expanse"],
+	gold = ["Golden Steppe", "Amberland", "Honey Fields", "Wide Grain", "Lion's Back", "Saffron Land"],
+	heide = ["Violet Heath", "Lilac Land", "Purple Hills", "Twilight Heath", "Lavender Hollow", "Mallow Valley"],
+	wueste = ["Ember Sands", "Sea of Dunes", "Sun Pan", "Red Expanse", "Dry Valley", "Sand's Rest", "Fata Morgana"],
+	berge = ["Jagged Crest", "The Steeps", "Eagle Ridge", "Thunder Peaks", "Cloud Pass", "High Spires", "Greywatch"],
+	eis = ["Frostcap", "White Peaks", "Polar Gleam", "Ice Crown", "Snowhush", "Northern Lights"],
 }
 const JOKES := [
-	"TEMPOLIMIT\\nnein", "BLITZER\\nkommt nicht hinterher", "BITTE NICHT\\nBREMSEN", "WASSER VORAUS\\neinfach schneller fahren",
-	"ACHTUNG\\nKurve war gerade", "SIE WAREN\\nEBEN HIER", "RASTPLATZ\\nin 0,3 Sekunden", "WILDWECHSEL\\nsehr mutiges Wild",
-	"SCHILD\\nzu schnell gelesen?", "AUSSICHTSPUNKT\\nwar links", "STAU\\nseit nie", "UMLEITUNG\\num den Planeten",
-	"FAHRBAHN\\nfehlt absichtlich", "SCHALLMAUER\\nbitte anklopfen", "PARKEN\\nverboten und sinnlos", "BALD ZUHAUSE\\nnoch 200 km",
+	"SPEED LIMIT\\nno", "SPEED CAMERA\\ncan't keep up", "PLEASE DO NOT\\nBRAKE", "WATER AHEAD\\njust go faster",
+	"CAUTION\\nthat was a corner", "YOU WERE\\nJUST HERE", "REST AREA\\nin 0.3 seconds", "DEER CROSSING\\nvery brave deer",
+	"SIGN\\nread it too fast?", "SCENIC VIEW\\nwas on the left", "TRAFFIC JAM\\nsince never", "DETOUR\\naround the planet",
+	"ROAD\\nmissing on purpose", "SOUND BARRIER\\nplease knock", "PARKING\\nforbidden and pointless", "ALMOST HOME\\n200 km to go",
 ]
 
 
@@ -180,7 +180,7 @@ func _name_ramps() -> void:
 		if r.to_way and r.from_way:
 			r.title = "%s  %s" % [r.to_way.title, _toward(r.to_way, r.to_phi, r.to_dir)]
 		elif r.from_way:
-			r.title = "Ausfahrt  " + areas[area_at(r.dirs[-1])].name
+			r.title = "Exit  " + areas[area_at(r.dirs[-1])].name
 		else:
 			r.title = "%s  %s" % [r.to_way.title, _toward(r.to_way, r.to_phi, r.to_dir)]
 		_add(r.middle, r.alts[r.alts.size() / 2], _make_ramp.bind(r))
@@ -188,12 +188,12 @@ func _name_ramps() -> void:
 			# Ankündigung und Tafel direkt an der Abfahrt
 			for m: float in [1600.0, 60.0]:
 				var phi := r.from_way.walk(r.from_phi, -m * r.from_dir)
-				var text := r.title.replace("  ", "\n") + ("\n1,6 km" if m > 100.0 else "")
+				var text := r.title.replace("  ", "\n") + ("\n1.6 km" if m > 100.0 else "")
 				_add(r.from_way.beside(phi, r.from_dir, 6.0), r.from_way.alt_at(phi), _make_hanging.bind(r.from_way.heading(phi, r.from_dir), text, "", Vector2(11.0, 4.6), 13.4))
 		else:
 			var f := r.along(0.0)
 			var d := r.dirs[0]
-			_road_sign(d + f.cross(d) * ((r.flare + 12.0) / Planet.RADIUS), r.alts[0], f, "Auffahrt\n" + r.title.replace("  ", "\n"))
+			_road_sign(d + f.cross(d) * ((r.flare + 12.0) / Planet.RADIUS), r.alts[0], f, "On-ramp\n" + r.title.replace("  ", "\n"))
 
 
 ## Erstes neues Gebiet in Fahrtrichtung
@@ -294,7 +294,7 @@ func _route_text(way: Highway, phi: float, dir: float) -> String:
 			rows.append("%s  %d km" % [areas[a].name, maxi(1, roundi(km))])
 		var now := other.side_distance(at)
 		if now * before < 0.0 and absf(now) < 3000.0:
-			rows.append("Kreuz %s  %d km" % [other.title, maxi(1, roundi(km))])
+			rows.append("Junction %s  %d km" % [other.title, maxi(1, roundi(km))])
 		before = now
 		if rows.size() >= 2:
 			break

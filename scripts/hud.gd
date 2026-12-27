@@ -66,7 +66,7 @@ func _ready() -> void:
 	_label(_toast, 40, Control.PRESET_CENTER_TOP, Rect2(-500, 130, 1000, 60), HORIZONTAL_ALIGNMENT_CENTER)
 	_toast.modulate.a = 0.0
 	_label(_area_label, 30, Control.PRESET_BOTTOM_LEFT, Rect2(32, -322, 600, 44), HORIZONTAL_ALIGNMENT_LEFT)
-	_hint.text = "W fahren    E hochschalten    Maus links driften    M Karte    Esc Menü    Enter Chat"
+	_hint.text = "W ride    E shift up    Left mouse drift    M map    Esc menu    Enter chat"
 	create_tween().tween_property(_hint, "modulate:a", 0.0, 2.0).set_delay(16.0)
 
 	_dash.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -144,7 +144,7 @@ func _label(l: Label, size: int, preset: Control.LayoutPreset, box: Rect2, align
 func update(delta: float) -> void:
 	var s := runner.speed
 	_speed.text = _thousands(roundi(s * 3.6))
-	_mach.text = "km/h    Mach " + ("%.2f" % (s / Runner.MACH)).replace(".", ",")
+	_mach.text = "km/h    Mach " + ("%.2f" % (s / Runner.MACH))
 	_amount = lerpf(_amount, pow(clampf((s - 60.0) / 950.0, 0.0, 1.0), 0.55), 1.0 - exp(-4.0 * delta))
 	_shock = minf(1.0, _shock + delta * 1.5)
 	_fx.visible = effects and (_amount > 0.02 or _shock < 1.0)
@@ -214,7 +214,7 @@ func toast(text: String, color := PAPER) -> void:
 
 
 static func _thousands(v: int) -> String:
-	return str(v) if v < 1000 else "%d.%03d" % [v / 1000, v % 1000]
+	return str(v) if v < 1000 else "%d,%03d" % [v / 1000, v % 1000]
 
 
 # --- Ganganzeige --------------------------------------------------------------
@@ -248,11 +248,11 @@ func _draw_dash() -> void:
 	_dash.draw_rect(Rect2(bar.position, Vector2(bar.size.x * k, bar.size.y)), CYAN if k >= 1.0 else PAPER)
 
 	if r.swimming:
-		_prompt(font, "LEERTASTE: raus aus dem Wasser", PAPER)
+		_prompt(font, "SPACE: get out of the water", PAPER)
 	elif r.down():
 		pass
 	elif r.gear == Runner.RUN and _amount < 0.1:
-		_prompt(font, "E  AUFS BOARD!", PAPER)
+		_prompt(font, "E  HOP ON THE BOARD!", PAPER)
 	elif r.shift_ready >= 0.0 and not (r.on_rail and r.gear == Runner.BIKE):
 		var fresh := r.shift_ready < r.perfect_window
 		if fresh or fmod(r.shift_ready, 0.7) < 0.45 and r.shift_ready < 6.0:
@@ -262,11 +262,11 @@ func _draw_dash() -> void:
 
 func _state_name() -> String:
 	if runner.swimming:
-		return "Im Wasser"
+		return "In the water"
 	if runner.on_rail:
 		if runner.on_ramp():
-			return "Rampe"
-		return "Innere Spur" if runner.lane == 0 else "Äußere Spur"
+			return "Ramp"
+		return "Inner lane" if runner.lane == 0 else "Outer lane"
 	return Runner.GEARS[runner.gear].name
 
 
@@ -397,7 +397,7 @@ func _build_globe() -> void:
 	_globe_mark.draw.connect(_draw_globe_mark)
 	_globe_back.add_child(_globe_mark)
 	var info := Label.new()
-	info.text = "Weltkarte    Ziehen: drehen    Mausrad: zoomen    M oder Esc: schließen    gelbe Häuser: Städte mit Aufträgen\nRechtsklick: Navigationspunkt setzen, nochmal darauf: entfernen\nblau: Autobahnen    gelb: Auffahrten    pink: Abfahrten    weiß: deine letzten 40 Sekunden"
+	info.text = "World map    Drag: rotate    Mouse wheel: zoom    M or Esc: close    yellow houses: towns with jobs\nRight click: set a waypoint, click it again to remove it\nblue: highways    yellow: on-ramps    pink: exits\nwhite: your last 40 seconds"
 	info.position = Vector2(40, 30)
 	info.add_theme_font_size_override("font_size", 22)
 	info.add_theme_color_override("font_outline_color", INK)
@@ -448,7 +448,7 @@ func _click_goal(at: Vector2) -> void:
 
 func _goal_text() -> String:
 	var way := runner.up.angle_to(goal) * Planet.RADIUS
-	return "%d m" % (roundi(way / 10.0) * 10) if way < 1000.0 else ("%.1f km" % (way / 1000.0)).replace(".", ",")
+	return "%d m" % (roundi(way / 10.0) * 10) if way < 1000.0 else ("%.1f km" % (way / 1000.0))
 
 
 ## Stadt mit Auftraggeber
@@ -575,9 +575,9 @@ func _draw_globe_mark() -> void:
 ## Lage im Spiel für eine Fehlermeldung
 func _describe() -> PackedStringArray:
 	var r := runner
-	return ["Ort: %s (%.4f, %.4f, %.4f), %d m über dem Boden" % [places.areas[places.area_at(r.up)].name, r.up.x, r.up.y, r.up.z, roundi(r.height_above())],
-		"Fahrt: %s, %d km/h" % [_state_name(), roundi(r.speed * 3.6)],
-		"Mitspieler: %d" % net.players.size()]
+	return ["Place: %s (%.4f, %.4f, %.4f), %d m above ground" % [places.areas[places.area_at(r.up)].name, r.up.x, r.up.y, r.up.z, roundi(r.height_above())],
+		"Ride: %s, %d km/h" % [_state_name(), roundi(r.speed * 3.6)],
+		"Players: %d" % net.players.size()]
 
 
 # --- Menü und Chat ------------------------------------------------------------------

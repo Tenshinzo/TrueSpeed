@@ -32,7 +32,7 @@ func _ready() -> void:
 	_edit.offset_top = -382
 	_edit.offset_bottom = -340
 	_edit.max_length = Net.TEXT_LENGTH
-	_edit.placeholder_text = "Nachricht an alle, Enter schickt ab"
+	_edit.placeholder_text = "Message to everyone, Enter sends it"
 	_edit.add_theme_font_size_override("font_size", 21)
 	_edit.visible = false
 	_edit.text_submitted.connect(func(text: String) -> void:
@@ -59,7 +59,7 @@ func open() -> void:
 	_edit.text = ""
 	_edit.visible = true
 	if alone.is_valid() and alone.call():
-		note("Gerade liest niemand mit. Im Menü unter Mitspieler kannst du eine Welt öffnen.")
+		note("Nobody is reading along right now. You can open a world in the menu under Players.")
 	_edit.edit.call_deferred()
 
 

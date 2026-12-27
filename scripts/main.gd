@@ -85,7 +85,7 @@ func _ready() -> void:
 	runner.jumped.connect(sounds.whoosh.bind(1.6))
 	runner.landed.connect(_on_landed)
 	runner.gear_changed.connect(_on_gear)
-	runner.shift_denied.connect(func(v: float) -> void: hud.toast("Erst ab %s km/h" % Hud._thousands(roundi(v * 3.6 / 10.0) * 10)))
+	runner.shift_denied.connect(func(v: float) -> void: hud.toast("Only from %s km/h" % Hud._thousands(roundi(v * 3.6 / 10.0) * 10)))
 	runner.boomed.connect(_on_boom)
 	runner.splashed.connect(_on_splash)
 	runner.rail_changed.connect(_on_rail)
@@ -99,7 +99,7 @@ func _ready() -> void:
 	runner.bumped.connect(func(impact: float) -> void:
 		sounds.thud(impact)
 		cam.bump(clampf(impact * 0.01, 0.02, 0.25)))
-	runner.tunnel_denied.connect(func() -> void: hud.toast("Aus dem Tunnel geht es nur über eine Abfahrt"))
+	runner.tunnel_denied.connect(func() -> void: hud.toast("The only way out of the tunnel is an exit"))
 	restart()
 	if not bot.is_valid():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -154,7 +154,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		runner.shift_down()
 	elif event.is_action_pressed("auto_run"):
 		auto_run = not auto_run
-		hud.toast("Automatisch fahren: " + ("an" if auto_run else "aus"))
+		hud.toast("Auto ride: " + ("on" if auto_run else "off"))
 	elif event.is_action_pressed("restart"):
 		restart()
 
@@ -230,13 +230,13 @@ func _build_courier() -> void:
 	courier.setup(planet, country, runner)
 	courier.accepted.connect(func(o: Dictionary) -> void:
 		sounds.shift(2, false)
-		hud.toast("AUF NACH " + courier.town_name(o.to).to_upper(), Hud.ONTO))
+		hud.toast("OFF TO " + courier.town_name(o.to).to_upper(), Hud.ONTO))
 	courier.delivered.connect(func(_o: Dictionary, _pay: int) -> void: sounds.whoosh(1.5))
 	courier.parcel_hurt.connect(func(o: Dictionary, why: String) -> void:
-		hud.toast("%s: %s, noch %d %%" % [why, o.name, roundi(o.state)], Hud.PINK))
-	courier.jumped.connect(func() -> void: hud.toast("Mit Fracht gesprungen: halber Lohn"))
+		hud.toast("%s: %s, %d%% left" % [why, o.name, roundi(o.state)], Hud.PINK))
+	courier.jumped.connect(func() -> void: hud.toast("Jumped with cargo: half pay"))
 	_teach_courier()
-	runner.flight_denied.connect(func() -> void: hud.toast("Deine Fracht darf nicht fliegen"))
+	runner.flight_denied.connect(func() -> void: hud.toast("Your cargo is not allowed to fly"))
 
 	var m := CylinderMesh.new()
 	m.top_radius = 5.0
@@ -267,10 +267,10 @@ func _teach_courier() -> void:
 	var seen := {}
 	courier.accepted.connect(func(_o: Dictionary) -> void:
 		seen.accepted = true
-		guide.show_tip("fracht", "Dein Ziel ist auf der Karte und mit einer Lichtsäule markiert. I öffnet dein Inventar.", func() -> bool: return seen.has("inventory")))
+		guide.show_tip("fracht", "Your target is marked on the map and with a pillar of light. I opens your inventory.", func() -> bool: return seen.has("inventory")))
 	courier.opened_inventory.connect(func() -> void: seen.inventory = true)
 	courier.giver_near.connect(func() -> void:
-		guide.show_tip("auftrag", "Hier gibt es Aufträge. Halte am Stand mit dem Ausrufezeichen an und drück G.", func() -> bool: return seen.has("accepted")))
+		guide.show_tip("auftrag", "There are jobs here. Stop at the stand with the exclamation mark and press G.", func() -> bool: return seen.has("accepted")))
 
 
 ## Setzt den Navigationspunkt auf das Ziel. Einen selbst gesetzten Punkt lässt es ohne Fracht stehen.
@@ -341,7 +341,7 @@ func _arrive(d: Vector3, heading: Vector3) -> void:
 func _visit(id: int) -> void:
 	var r: RemotePlayer = net.remotes.get(id)
 	if r == null or not r.visible:
-		hud.toast("Gerade nicht erreichbar")
+		hud.toast("Can't be reached right now")
 		return
 	var gear := r.gear()
 	var speed := r.speed()
@@ -376,7 +376,7 @@ func _on_landed(air: float) -> void:
 	sounds.land(air * 8.0, false)
 	cam.bump(clampf(air * 0.12, 0.0, 0.4))
 	if air > 1.2:
-		hud.toast(("%.1f Sekunden in der Luft" % air).replace(".", ","))
+		hud.toast(("%.1f seconds in the air" % air))
 
 
 func _on_gear(from: int, to: int, perfect: bool) -> void:
@@ -388,14 +388,14 @@ func _on_gear(from: int, to: int, perfect: bool) -> void:
 			_sparks.restart()
 		cam.kick(0.9 if perfect else 0.5)
 		if perfect:
-			hud.toast("PERFEKT GESCHALTET", Hud.CYAN)
+			hud.toast("PERFECT SHIFT", Hud.CYAN)
 
 
 func _on_boom() -> void:
 	_boom_time = 0.0
 	sounds.boom()
 	hud.shock()
-	hud.toast("SCHALLMAUER", Hud.CYAN)
+	hud.toast("SOUND BARRIER", Hud.CYAN)
 	cam.kick(1.0)
 	cam.bump(0.5)
 	_ring.position = planet.at_altitude(runner.position, maxf(runner.floor_height + 1.0, runner.alt - 1.0))
@@ -431,14 +431,14 @@ func _on_splash(speed: float) -> void:
 func _on_ceiling() -> void:
 	if _ceiling_wait <= 0.0:
 		_ceiling_wait = 8.0
-		hud.toast("Rand der Atmosphäre")
+		hud.toast("Edge of the atmosphere")
 
 
 func _on_rail(on: bool) -> void:
 	sounds.whoosh(1.7 if on else 1.1)
 	if on:
 		cam.kick(0.8)
-		hud.toast("AUTOBAHN", Hud.CYAN)
+		hud.toast("HIGHWAY", Hud.CYAN)
 
 
 # --- Effekte ----------------------------------------------------------------

@@ -2,132 +2,134 @@
 
 *Gotta Speed quick!*
 
-Entspanntes Open-World-Speedgame im Anime-Look. Du startest zu Fuß, steigst aufs Hoverboard,
-das sich in ein Bike verwandelt, und hebst am Ende ab. Der Planet ist wirklich rund: 200 km Umfang.
+An open-world speed game with an anime look. You start on foot, hop on a hoverboard that transforms
+into a bike, and finally take off. The planet really is round: 200 km around.
 
-## Spielen
+## Play
 
-Unter [Releases](https://github.com/Tenshinzo/TrueSpeed/releases/latest) `TrueSpeed-Windows.zip` laden, entpacken,
-`TrueSpeed.exe` starten. Neue Versionen meldet das Spiel im Menü und lädt sie auf Knopfdruck. Die exe ist nicht
-signiert, deshalb kann Windows beim ersten Start nachfragen.
+Download `TrueSpeed-Windows.zip` from [Releases](https://github.com/Tenshinzo/TrueSpeed/releases/latest), unzip it and
+start `TrueSpeed.exe`. The game announces new versions in the menu and installs them at the press of a button. The exe is
+not signed, so Windows may ask for confirmation the first time.
 
-Aus dem Quellcode: `Spielen.bat` lädt beim ersten Mal Godot 4.8 (etwa 70 MB) nach `_godot` und startet das Spiel.
-`Editor.bat` öffnet das Projekt im Editor.
+From source: `Spielen.bat` downloads Godot 4.8 (about 70 MB) to `_godot` the first time and starts the game.
+`Editor.bat` opens the project in the editor.
 
-## Zusammen spielen
+## Play together
 
-- Esc, Seite **Mitspieler**: eigene Welt öffnen oder einer offenen beitreten, bis zu 8 Spieler. Wer die Welt
-  geöffnet hat, ist der Host. Verlässt er sie, spielt jeder für sich weiter.
-- **Hinspringen** bringt dich zu einem Mitspieler, gleiches Tempo inklusive.
-- Enter öffnet den Chat. V schaltet das Mikrofon an und aus, das Symbol neben der Minikarte zeigt
-  den Zustand. Nach dem Start ist es immer aus. Andere hören dich bis 600 m, je näher, desto lauter.
-- Die Verbindung geht direkt zum Host. Der Host und seine Gäste können dabei gegenseitig ihre IP-Adresse sehen.
+- Esc, page **Players**: open your own world or join an open one, up to 8 players. Whoever opened the world is the
+  host. If the host leaves, everyone keeps playing on their own.
+- **Jump there** takes you to another player, matching their speed.
+- Enter opens the chat. V switches the microphone on and off, the symbol next to the minimap shows its state.
+  It is always off after starting the game. Others can hear you up to 600 m away, louder the closer they are.
+- The connection goes directly to the host. The host and guests can see each other's IP address.
 
-## Steuerung
+## Controls
 
-| Taste | Wirkung |
+| Key | Action |
 |---|---|
-| W A S D, Maus | Fahren, lenken, bremsen, umsehen |
-| Linke Maustaste oder Shift | Driften, für enge Kurven mit Board und Bike |
-| S, S und Drifttaste | Sanft bremsen, Vollbremsung |
-| E oder Mausrad hoch | Hochschalten |
-| Q oder Mausrad runter | Herunterschalten |
-| Leertaste | Springen. Im Flug: steigen. Im Wasser: raus aufs Board |
-| Maus im Flug | Nase hoch und runter |
-| Strg, C oder rechte Maustaste | Abtauchen, im Flug sinken |
-| F | Automatisch fahren |
-| M | Weltkarte (ziehen dreht, Mausrad zoomt, Rechtsklick setzt oder entfernt den Navigationspunkt) |
-| G | Mit dem Auftraggeber reden, Pakete abgeben |
-| I | Inventar |
-| R | Zurück zum Start |
-| Enter oder T | Chat |
-| V | Mikrofon an und aus |
-| Esc | Menü (die Welt läuft weiter), Lautstärke, Einstellungen, Fehler melden |
+| W A S D, mouse | Ride, steer, brake, look around |
+| Left mouse button or Shift | Drift, for tight corners with board and bike |
+| S, S and drift key | Brake gently, emergency stop |
+| E or mouse wheel up | Shift up |
+| Q or mouse wheel down | Shift down |
+| Space | Jump. In flight: climb. In water: back onto the board |
+| Mouse in flight | Nose up and down |
+| Ctrl, C or right mouse button | Dive, descend in flight |
+| F | Auto ride |
+| M | World map (drag to rotate, mouse wheel to zoom, right click sets or removes the waypoint) |
+| G | Talk to a client, deliver packages |
+| I | Inventory |
+| R | Back to the start |
+| Enter or T | Chat |
+| V | Microphone on and off |
+| Esc | Menu (the world keeps running), volume, settings, report a bug |
 
-Gamepad: linker Stick lenken, RT Gas, LT driften, RB / LB schalten, A springen, B abtauchen, Y automatisch, X Auftraggeber, Steuerkreuz hoch Inventar, Back Karte.
+Gamepad: left stick steer, RT throttle, LT drift, RB / LB shift, A jump, B dive, Y auto ride, X client, D-pad up inventory, Back map.
 
-## Gänge
+## Gears
 
-| Gang | Modus | ab | bis |
+| Gear | Mode | from | to |
 |---|---|---|---|
-| 1 | Laufen | 0 | 29 km/h |
+| 1 | Run | 0 | 29 km/h |
 | 2 | Board | 0 | 250 km/h |
 | 3 | Bike | 210 km/h | Mach 1 |
-| 4 | Flug | 1.150 km/h | Mach 3 |
+| 4 | Flight | 1,150 km/h | Mach 3 |
 
-Zwischen zwei Schaltvorgängen liegt eine halbe Sekunde. Wer kurz nach dem Signal schaltet, bekommt
-etwas Extraschub, aber nie über das Limit des Gangs. Zurückgeschaltet wird nur von Hand, außer im
-Flug zu nah am Boden. Der Magnet hält in Gang 2 und 3 immer.
+There is half a second between two shifts. Shifting right after the signal gives a small boost, but never beyond the
+limit of the gear. You only shift down by hand, except when flying too close to the ground. The magnet always holds
+in gears 2 and 3.
 
-## Autobahnen
+## Highways
 
-- Zwei Glastunnel führen um den Planeten, stellenweise unter dem Meer und durch Berge. Rechtsverkehr mit zwei Spuren je Richtung, Höchsttempo Mach 4.
-- Hinein und hinaus geht es nur über Auf- und Abfahrten. Sie liegen quer zur Autobahn; durch den gelben Bogen einer Auffahrt kann man mit vollem Tempo fahren. Danach fährst du von selbst auf der inneren Spur und folgst der Bahn. Wer von außen gegen das Glas fährt, stürzt.
-- A und D wechseln die Spur. Auf der äußeren Spur nimmst du automatisch die nächste Abfahrt.
-- An den zwei Kreuzen führen Abfahrten auf die andere Autobahn: vor der Brücke rechts ab, dahinter über
-  die Schleife in die Gegenrichtung.
-- S bremst. Fliegen und springen geht im Tunnel nicht.
+- Two glass tunnels run around the planet, in places under the sea and through mountains. Right-hand traffic with two lanes each way, top speed Mach 4.
+- The only way in and out is by on-ramps and exits. They meet the highway at a right angle, and you can ride through the yellow arch of an on-ramp at full speed. After that you follow the inner lane automatically. Hitting the glass from outside makes you crash.
+- A and D change lanes. On the outer lane you take the next exit automatically.
+- At the two junctions, exits lead to the other highway: right before the bridge, or after it around the loop for the
+  opposite direction.
+- S brakes. Flying and jumping don't work in the tunnel.
 
-## Stürze
+## Crashes
 
-Bäume, Felsen, Mauern, Pfeiler und zu steile Hänge werfen dich ab, wenn du mit mehr als etwa 110 km/h aufprallst. Darunter prallst du nur ab.
-Figur und Fahrzeug fliegen dann getrennt weiter. Nach dem Aufstehen geht es zu Fuß los, E bringt dich zurück aufs Board.
+Trees, rocks, walls, pillars and slopes that are too steep throw you off if you hit them at more than about 110 km/h. Below that you just bounce off.
+Rider and vehicle then fly on separately. You get up on foot, and E puts you back on the board.
 
-## Infotexte
+## Tips
 
-Jede neue Lage wird beim ersten Mal unten im Bild erklärt. Der Text bleibt mindestens 8 Sekunden und bis die
-Aktion geklappt hat. Im Menü unter **Spiel** lassen sie sich abschalten oder noch einmal zeigen.
+Every new situation is explained once at the bottom of the screen. The tip stays for at least 8 seconds and until you
+have done the action. You can turn tips off or show them again in the menu under **Game**.
 
-## Lieferungen
+## Deliveries
 
-- In jeder Stadt steht ein Auftraggeber an einem Stand mit Ausrufezeichen. Halte dort an und drück G.
-- Du trägst bis zu drei Pakete. Jedes hat bis zu drei Eigenschaften, zum Beispiel zerbrechlich, schwer oder Express.
-- Ein Paket geht nie verloren: Der Zustand fällt höchstens auf 50 %, zu späte Expresspakete bringen weniger Lohn.
-- Wer mit Fracht zum Start oder zu Mitspielern springt, bekommt für diese Pakete den halben Lohn.
+- Every town has a client at a stand with an exclamation mark. Stop there and press G.
+- You carry up to three packages. Each has up to three traits, for example Fragile, Heavy or Express.
+- A package is never lost: its condition never drops below 50%, and late Express packages pay less.
+- If you jump to the start or to other players with cargo, those packages pay half.
 
-Pakete, Eigenschaften und Lohn stehen oben in `scripts/orders.gd`, die Schäden in `scripts/courier.gd`.
+Packages, traits and pay are at the top of `scripts/orders.gd`, damage is in `scripts/courier.gd`.
 
-## Gelände
+## Terrain
 
-Gebirge mit Graten und Pässen, Hügelland und flache Gebiete. In den Wüsten gibt es Dünen, Tafelberge mit einer
-Rampe auf der einen und einer Kante auf der anderen Seite und runde Trockentäler, die man wie eine Halfpipe fährt.
-An steilen Kanten und spitzen Kuppen hebt man von selbst ab, ein Sprung kurz vor einer Kuppe trägt weiter.
+Mountains with ridges and passes, hills and flat land. The deserts have dunes, mesas with a ramp on one side and an
+edge on the other, and round dry valleys you can ride like a half-pipe. Steep edges and sharp crests launch you on
+their own, and a jump just before a crest carries further.
 
-## Feintuning
+## Tuning
 
-Tempo, Beschleunigung, Magnet, Bremsen, Wasser: oben in `scripts/runner.gd` (Tabelle `GEARS`).
-Kamera: `chase_camera.gd`. Tageslänge und Farben des Himmels: `daylight.gd`. Lautstärke der Gänge
-zueinander: `LOOP_DB` in `sounds.gd`.
+Speed, acceleration, magnet, brakes, water: top of `scripts/runner.gd` (table `GEARS`).
+Camera: `chase_camera.gd`. Day length and sky colors: `daylight.gd`. Volume of the gears relative to
+each other: `LOOP_DB` in `sounds.gd`.
 
-## Aufbau (`scripts/`)
+## Structure (`scripts/`)
 
-- `planet.gd`: Kugel aus Kacheln, die in Hintergrund-Threads nachladen. Die Höhe ist eine Formel, es
-  gibt keine Physik-Kollisionen, deshalb kann man auch bei Mach 4 nicht durch den Boden fallen.
-  Wer `height()` oder `biome()` ändert, muss danach die Karte neu zeichnen:
+All text shown in the game is in English. Comments in the code are in German.
+
+- `planet.gd`: a sphere made of tiles that load in background threads. The height is a formula and there are no physics
+  collisions, so you can't fall through the ground even at Mach 4.
+  After changing `height()` or `biome()`, redraw the map:
   `godot --headless --path . -s tools/bake_map.gd`
-- Städte, Ruinen und Landstraßen neu verlegen, nötig nach Änderungen an Gelände oder Autobahnen:
+- Place towns, ruins and country roads again, needed after changing the terrain, the highways or the town names:
   `godot --headless --path . -s tools/bake_country.gd`
-- `highway.gd`: Verlauf und Fahrbahn der Autobahnen. Die Kurve `sway` steht ein zweites Mal in `shaders/map.gdshader`.
-- `roads.gd` legt Auf- und Abfahrten und die Kreuze an, `ramp.gd` ist eine einzelne Rampe. `places.gd` stellt
-  sie in die Welt, dazu Schilder und Gebietsnamen.
-- `guide.gd` Infotexte. Ein neuer Text: `hud.guide.show_tip(id, text, done)`.
-- `runner.gd` Bewegung, Magnet und Stürze, `runner_model.gd` Figur und Posen, `craft.gd` Board, Bike und Flügel.
-- `orders.gd` Pakete und Eigenschaften, `courier.gd` Ablauf der Lieferungen, `courier_ui.gd` Fenster und Anzeige dazu,
-  `giver.gd` Auftraggeber mit Stand.
-- `net.gd` gemeinsame Sitzung, `remote_player.gd` Mitspieler, `lan.gd` und `online.gd` Verbindung, `mic.gd`,
-  `voice_codec.gd`, `voice_out.gd` Stimme, `updater.gd` Aktualisierung. Ordner `server`: Vermittlung fürs Internet.
-- `menu.gd` Menü, `chat.gd` Chat, `reporter.gd` Fehlermeldungen als Tickets auf GitHub.
-- `main.gd` verbindet alles, `hud.gd` Anzeige, Karte und Menü, `sounds.gd` berechnete Klänge.
-- `shaders/toon.gdshaderinc` und `outline.gdshader`: Lichtstufen und Konturlinien für den Anime-Look.
+- `highway.gd`: course and roadway of the highways. The curve `sway` exists a second time in `shaders/map.gdshader`.
+- `roads.gd` lays out on-ramps, exits and junctions, `ramp.gd` is a single ramp. `places.gd` puts them into the world,
+  along with signs and area names.
+- `guide.gd` tips. To add one: `hud.guide.show_tip(id, text, done)`.
+- `runner.gd` movement, magnet and crashes, `runner_model.gd` character and poses, `craft.gd` board, bike and wings.
+- `orders.gd` packages and traits, `courier.gd` delivery logic, `courier_ui.gd` its windows and display,
+  `giver.gd` clients with their stands.
+- `net.gd` shared session, `remote_player.gd` other players, `lan.gd` and `online.gd` connection, `mic.gd`,
+  `voice_codec.gd`, `voice_out.gd` voice, `updater.gd` updates. Folder `server`: the internet lobby.
+- `menu.gd` menu, `chat.gd` chat, `reporter.gd` bug reports as GitHub tickets.
+- `main.gd` connects everything, `hud.gd` display and map, `sounds.gd` computed sounds.
+- `shaders/toon.gdshaderinc` and `outline.gdshader`: light steps and outlines for the anime look.
 
-## Dauertest
+## Soak test
 
-`godot --headless --max-fps 60 --path . -s tests/soak.gd -- 80` lässt einen Bot durch alle Gänge fahren.
-`godot --headless --path . -s tests/orders.gd` prüft die Lieferungen.
+`godot --headless --max-fps 60 --path . -s tests/soak.gd -- 80` lets a bot ride through all gears.
+`godot --headless --path . -s tests/orders.gd` checks the deliveries.
 
-## Neue Version veröffentlichen
+## Release a new version
 
-`config/version` in `project.godot` erhöhen, einchecken und auf GitHub ein Release mit demselben Wert als Tag
-anlegen, zum Beispiel `v0.4.1`, am besten als Vorabversion.
-GitHub baut dann die Windows-Fassung, hängt sie an und schaltet das Release frei. Ändert sich etwas an der Übertragung zwischen
-Spielern, auch `PROTOCOL` in `net.gd` erhöhen.
+Raise `config/version` in `project.godot`, commit, and create a release on GitHub with the same value as its tag, for
+example `v0.4.1`, ideally as a pre-release.
+GitHub then builds the Windows version, attaches it and publishes the release. If anything about the data sent between
+players changes, also raise `PROTOCOL` in `net.gd`.

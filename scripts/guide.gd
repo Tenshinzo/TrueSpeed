@@ -234,58 +234,58 @@ func _teach() -> void:
 	var riding := func() -> bool: return r.gear >= Runner.BOARD and not r.down()
 
 	if r.down():
-		_first("sturz", "Gestürzt! Bäume, Felsen, Mauern und zu steile Hänge werfen dich ab. Steh kurz auf, dann bringt dich E zurück aufs Board.",
+		_first("sturz", "You crashed! Trees, rocks, walls and slopes that are too steep throw you off. Get back on your feet, then press E to hop back on your board.",
 			riding)
 		return
 	if r.swimming:
-		_first("schwimmen", "Zu langsam auf dem Wasser, und du gehst unter. Mit der Leertaste springst du wieder heraus.",
+		_first("schwimmen", "Go too slow on water and you sink. Press Space to jump back out.",
 			func() -> bool: return not r.swimming)
 		return
 	if r.gear == Runner.FLIGHT:
-		_first("flug", "Du fliegst! Lenk einmal in jede Richtung.", both.call(["hoch", "runter", "links", "rechts"]),
+		_first("flug", "You're flying! Steer once in every direction.", both.call(["hoch", "runter", "links", "rechts"]),
 			func() -> bool: return r.gear == Runner.FLIGHT,
-			[["Leertaste: hoch", has.call("hoch")], ["Strg: runter", has.call("runter")], ["A: links", has.call("links")], ["D: rechts", has.call("rechts")]])
+			[["Space: up", has.call("hoch")], ["Ctrl: down", has.call("runter")], ["A: left", has.call("links")], ["D: right", has.call("rechts")]])
 		return
 	if r.on_rail:
 		if r.on_ramp():
 			return
 		if _known.has("autobahn") and r.exit_ahead and r.exit_distance < 6000.0 and r.lane == 0:
-			show_tip("abfahrt", "Eine Abfahrt kommt. Nur sie führt aus dem Tunnel: Zieh mit D auf die äußere Spur, dann fährst du von selbst ab.",
+			show_tip("abfahrt", "An exit is coming up. Exits are the only way out of the tunnel: press D to move to the outer lane and you'll take it automatically.",
 				func() -> bool: return r.lane == 1 or r.on_ramp(), func() -> bool: return r.on_rail and not r.on_ramp())
-		_first("autobahn", "Autobahn! Hier wirst du schneller als überall sonst am Boden. Wechsle mit A oder D die Spur. Fliegen und springen geht im Tunnel nicht.",
+		_first("autobahn", "Highway! You can go faster here than anywhere else on the ground. Change lanes with A or D. Flying and jumping don't work in the tunnel.",
 			has.call("spur"), func() -> bool: return r.on_rail and not r.on_ramp())
 		return
 	if r.gear == Runner.RUN:
-		_first("start", "Willkommen! Lauf mit W los und schau dich mit der Maus um.", both.call(["laufen", "umsehen"]), func() -> bool: return r.gear == Runner.RUN,
-			[["W: laufen", has.call("laufen")], ["Maus: umsehen", has.call("umsehen")]])
+		_first("start", "Welcome! Press W to run and look around with the mouse.", both.call(["laufen", "umsehen"]), func() -> bool: return r.gear == Runner.RUN,
+			[["W: run", has.call("laufen")], ["Mouse: look around", has.call("umsehen")]])
 		if _known.has("start"):
-			_first("board", "Drück E und spring auf dein Board. Mit Q schaltest du wieder herunter.", riding)
+			_first("board", "Press E to hop on your board. Q shifts back down.", riding)
 		return
 	if r.shift_ready >= 0.0:
 		var from := r.gear
 		var still := func() -> bool: return r.gear == from and r.shift_ready >= 0.0
 		if from == Runner.BOARD:
-			_first("bike", "Schnell genug zum Schalten! Drück E, dann wird aus dem Board ein Bike. Triffst du den Moment genau, gibt es Extraschub.",
+			_first("bike", "Fast enough to shift! Press E and your board turns into a bike. Hit the moment just right for an extra boost.",
 				func() -> bool: return r.gear >= Runner.BIKE, still)
 		elif r.no_flight:
 			pass
 		elif from == Runner.BIKE:
-			_first("abheben", "Fast Schallgeschwindigkeit! Drück E, und dein Bike hebt ab.", func() -> bool: return r.gear == Runner.FLIGHT, still)
+			_first("abheben", "Almost at the speed of sound! Press E and your bike takes off.", func() -> bool: return r.gear == Runner.FLIGHT, still)
 	if r.on_water:
 		var began := _drive_time
-		_first("wasser", "Übers Wasser trägt dich nur das Tempo. Bleib über %d km/h und brems nicht." % roundi(r.sink_speed * 3.6),
+		_first("wasser", "Only speed carries you across water. Stay above %d km/h and don't brake." % roundi(r.sink_speed * 3.6),
 			func() -> bool: return r.on_water and _drive_time > began + 2.0 or not r.on_water and not r.swimming, func() -> bool: return not r.swimming)
 	if _air > 0.7 and _known.has("board"):
-		_first("luft", "Airtime! An spitzen Kuppen hebst du von selbst ab. Mit Strg drückst du dich früher zurück auf den Boden.", has.call("tauchen"))
+		_first("luft", "Airtime! Sharp crests launch you on their own. Hold Ctrl to push yourself back to the ground sooner.", has.call("tauchen"))
 	if _known.has("board") and r.speed > 25.0:
-		_first("drift", "Halt die linke Maustaste oder Umschalt und lenk dazu: So driftest du durch enge Kurven.", has.call("drift"))
+		_first("drift", "Hold the left mouse button or Shift while steering to drift through tight corners.", has.call("drift"))
 	if _known.has("drift") and r.speed > 25.0:
-		_first("bremsen", "S bremst sanft. Mit S und der Drifttaste zusammen legst du eine Vollbremsung hin.", has.call("bremsen"))
+		_first("bremsen", "S brakes gently. Press S and the drift key together for an emergency stop.", has.call("bremsen"))
 	if _known.has("drift") and _near_entry():
-		_first("auffahrt", "Eine Auffahrt! Auf der Karte ist sie gelb. Fahr mit Schwung durch den gelben Bogen, dann führt sie dich von selbst auf die Autobahn.",
+		_first("auffahrt", "An on-ramp! It's yellow on the map. Ride through the yellow arch at speed and it will take you onto the highway.",
 			func() -> bool: return r.on_rail, func() -> bool: return r.on_rail or _near_entry())
 	if _known.has("drift") and _drive_time > 90.0:
-		_first("karte", "M öffnet die Weltkarte. Ein Rechtsklick darauf setzt ein Ziel, das dir den Weg zeigt.", has.call("karte"))
+		_first("karte", "M opens the world map. Right-click it to set a waypoint that shows you the way.", has.call("karte"))
 
 
 ## Wie show_tip, nur ohne Umweg, wenn der Text schon bekannt ist

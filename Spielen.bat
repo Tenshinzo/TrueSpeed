@@ -10,7 +10,7 @@ set "SUM=77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd111
 
 if exist "%EXE%" goto run
 
-echo Godot 4.8 wird einmalig geladen, etwa 70 MB ...
+echo Downloading Godot 4.8 once, about 70 MB ...
 if not exist "%DIR%" mkdir "%DIR%"
 curl.exe -L --fail -o "%ZIP%" "https://github.com/godotengine/godot/releases/download/%VER%/Godot_v%VER%_win64.exe.zip"
 if errorlevel 1 goto fail
@@ -21,7 +21,7 @@ if not exist "%EXE%" goto fail
 del "%ZIP%"
 
 :run
-echo Projekt wird vorbereitet ...
+echo Preparing the project ...
 start "" /wait "%EXE%" --headless --path . --import
 if /i "%~1"=="editor" (
   start "" "%EXE%" --path . --editor
@@ -32,11 +32,11 @@ exit /b 0
 
 :badsum
 del "%ZIP%"
-echo Die Pruefsumme stimmt nicht. Bitte noch einmal starten.
+echo The checksum does not match. Please start again.
 pause
 exit /b 1
 
 :fail
-echo Das Laden hat nicht geklappt. Bitte Internetverbindung pruefen und noch einmal starten.
+echo The download failed. Please check your internet connection and start again.
 pause
 exit /b 1

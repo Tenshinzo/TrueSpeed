@@ -95,9 +95,9 @@ func install() -> void:
 	_http.request_completed.connect(func(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
 		_http.download_file = ""
 		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-			_fail("Der Download hat nicht geklappt")
+			_fail("The download failed")
 		elif FileAccess.get_sha256(file) != _sum:
-			_fail("Die geladene Datei ist beschädigt")
+			_fail("The downloaded file is damaged")
 		else:
 			var why := swap(file, OS.get_executable_path().get_base_dir())
 			if why:
@@ -107,7 +107,7 @@ func install() -> void:
 				changed.emit()
 		DirAccess.remove_absolute(file), CONNECT_ONE_SHOT)
 	if _http.request(_url, ["User-Agent: TrueSpeed"]) != OK:
-		_fail("Der Download hat nicht geklappt")
+		_fail("The download failed")
 
 
 func _fail(why: String) -> void:
@@ -121,26 +121,26 @@ func _fail(why: String) -> void:
 static func swap(zip: String, folder: String) -> String:
 	var reader := ZIPReader.new()
 	if reader.open(zip) != OK:
-		return "Die geladene Datei lässt sich nicht öffnen"
+		return "The downloaded file can't be opened"
 	var done: Array[String] = []
 	var why := ""
 	for file in reader.get_files():
 		if file.ends_with("/"):
 			continue
 		if file.contains("..") or file.contains(":") or file.begins_with("/") or file.contains("\\"):
-			why = "Die geladene Datei hat unerwarteten Inhalt"
+			why = "The downloaded file has unexpected content"
 			break
 		var target := folder.path_join(file)
 		DirAccess.make_dir_recursive_absolute(target.get_base_dir())
 		if FileAccess.file_exists(target):
 			DirAccess.remove_absolute(target + OLD)
 			if DirAccess.rename_absolute(target, target + OLD) != OK:
-				why = "Der Spielordner ist schreibgeschützt"
+				why = "The game folder is write-protected"
 				break
 		done.append(target)
 		var out := FileAccess.open(target, FileAccess.WRITE)
 		if out == null or not out.store_buffer(reader.read_file(file)):
-			why = "Der Spielordner ist schreibgeschützt oder voll"
+			why = "The game folder is write-protected or full"
 			break
 		out.close()
 	reader.close()

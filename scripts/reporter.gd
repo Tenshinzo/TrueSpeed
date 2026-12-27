@@ -53,15 +53,15 @@ func _exit_tree() -> void:
 
 static func system() -> PackedStringArray:
 	var size := DisplayServer.window_get_size()
-	return ["Version %s, Protokoll %d%s" % [Updater.current(), Net.PROTOCOL, "" if OS.has_feature("template") else ", aus dem Quellcode"],
+	return ["Version %s, protocol %d%s" % [Updater.current(), Net.PROTOCOL, "" if OS.has_feature("template") else ", from source"],
 		"System: %s %s" % [OS.get_name(), OS.get_version()],
-		"Grafik: %s, %s, %d x %d, %d Bilder/s" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_current_rendering_method(), size.x, size.y, Engine.get_frames_per_second()]]
+		"Graphics: %s, %s, %d x %d, %d fps" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_current_rendering_method(), size.x, size.y, Engine.get_frames_per_second()]]
 
 
 func problems() -> PackedStringArray:
 	var out := PackedStringArray()
 	for line in _log.all():
-		out.append("Fehler: " + clean(line))
+		out.append("Error: " + clean(line))
 	return out
 
 
@@ -84,7 +84,7 @@ func send(text: String, details: String) -> void:
 	busy = true
 	var body := JSON.stringify({text = text.strip_edges().left(MOST), details = details.left(MOST), version = Updater.current()})
 	if address().is_empty() or _http.request(address(), ["Content-Type: application/json"], HTTPClient.METHOD_POST, body) != OK:
-		_finish(false, "Die Meldung ging nicht raus. Dein Text bleibt stehen")
+		_finish(false, "The report could not be sent. Your text is still here")
 
 
 func _finish(ok: bool, text: String) -> void:
@@ -94,16 +94,16 @@ func _finish(ok: bool, text: String) -> void:
 
 func _on_answer(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_finish(false, "Keine Verbindung. Dein Text bleibt stehen, versuch es gleich nochmal")
+		_finish(false, "No connection. Your text is still here, try again in a moment")
 	elif code == 201:
 		var data: Variant = JSON.parse_string(body.get_string_from_utf8())
 		var number := int(data.get("number", 0)) if data is Dictionary else 0
 		if number > 0:
 			ticket = TICKETS + str(number)
-		_finish(true, "Danke! Das ist Ticket Nr. %d" % number)
+		_finish(true, "Thanks! This is ticket no. %d" % number)
 	elif code == 429:
-		_finish(false, "Gerade kamen zu viele Meldungen. Dein Text bleibt stehen, versuch es später nochmal")
+		_finish(false, "Too many reports just now. Your text is still here, try again later")
 	elif code == 503 or code == 200 or code == 404:
-		_finish(false, "Fehlermeldungen sind noch nicht eingerichtet")
+		_finish(false, "Bug reports are not set up yet")
 	else:
-		_finish(false, "GitHub hat die Meldung nicht angenommen. Versuch es später nochmal")
+		_finish(false, "GitHub did not accept the report. Try again later")

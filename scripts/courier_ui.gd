@@ -62,7 +62,7 @@ func update(delta: float) -> void:
 	_prompt.visible = courier.here >= 0 and not panel_open
 	if _prompt.visible:
 		var due := courier.due(courier.here).size()
-		_prompt.text = "G  " + ("PAKET ABGEBEN" if due == 1 else "%d PAKETE ABGEBEN" % due if due else "AUFTRÄGE ANSEHEN")
+		_prompt.text = "G  " + ("DELIVER PACKAGE" if due == 1 else "DELIVER %d PACKAGES" % due if due else "SEE JOBS")
 	# Wer weiterrollt, lässt das Brett stehen.
 	if panel_open and _town >= 0 and courier.distance_to(_town) > 60.0:
 		close()
@@ -111,7 +111,7 @@ func _open(town: int) -> void:
 
 func _draw_strip() -> void:
 	var font := _strip.get_theme_default_font()
-	_write(font, Vector2(-CARD.x - 32.0, 64.0), "%s Taler" % Hud._thousands(roundi(_shown_money)), 30, Hud.ONTO, CARD.x, HORIZONTAL_ALIGNMENT_RIGHT)
+	_write(font, Vector2(-CARD.x - 32.0, 64.0), "%s Coins" % Hud._thousands(roundi(_shown_money)), 30, Hud.ONTO, CARD.x, HORIZONTAL_ALIGNMENT_RIGHT)
 	var y := 84.0
 	for i in courier.parcels.size():
 		_draw_card(font, Vector2(-CARD.x - 32.0, y), courier.parcels[i], i == courier.target)
@@ -127,17 +127,17 @@ func _draw_card(font: Font, p: Vector2, o: Dictionary, aimed: bool) -> void:
 	var x := p.x + 20.0
 	var wide := CARD.x - 34.0
 	_write(font, Vector2(x, p.y + 27.0), o.name, 21, Hud.PAPER, wide - 74.0)
-	_write(font, Vector2(x, p.y + 27.0), "%d %%" % roundi(o.state), 21, state_color(o.state), wide, HORIZONTAL_ALIGNMENT_RIGHT)
+	_write(font, Vector2(x, p.y + 27.0), "%d%%" % roundi(o.state), 21, state_color(o.state), wide, HORIZONTAL_ALIGNMENT_RIGHT)
 	var way := courier.distance_to(o.to)
 	_write(font, Vector2(x, p.y + 53.0), "%s, %s" % [courier.town_name(o.to), distance_text(way)], 19, Hud.GOAL.lightened(0.45), wide)
 	if o.limit > 0.0:
 		var left: float = o.limit - o.time
-		_write(font, Vector2(x, p.y + 53.0), clock(left) if left > 0.0 else "zu spät", 19, Hud.ACCENT.lightened(0.3) if left < 20.0 else Hud.PAPER, wide, HORIZONTAL_ALIGNMENT_RIGHT)
+		_write(font, Vector2(x, p.y + 53.0), clock(left) if left > 0.0 else "too late", 19, Hud.ACCENT.lightened(0.3) if left < 20.0 else Hud.PAPER, wide, HORIZONTAL_ALIGNMENT_RIGHT)
 	var tags := PackedStringArray()
 	for t: StringName in o.traits:
 		if t != Orders.EXPRESS:
 			tags.append(Orders.TRAITS[t].name)
-	_write(font, Vector2(x, p.y + 77.0), "  ".join(tags) if tags else "Keine Besonderheiten" if o.limit <= 0.0 else "Express", 16, Color(Hud.PAPER, 0.8), wide)
+	_write(font, Vector2(x, p.y + 77.0), "  ".join(tags) if tags else "Nothing special" if o.limit <= 0.0 else "Express", 16, Color(Hud.PAPER, 0.8), wide)
 
 
 func _write(font: Font, p: Vector2, text: String, size: int, c: Color, width: float, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -150,7 +150,7 @@ static func state_color(v: float) -> Color:
 
 
 static func distance_text(m: float) -> String:
-	return "%d m" % (roundi(m / 10.0) * 10) if m < 1000.0 else ("%.1f km" % (m / 1000.0)).replace(".", ",")
+	return "%d m" % (roundi(m / 10.0) * 10) if m < 1000.0 else ("%.1f km" % (m / 1000.0))
 
 
 static func clock(s: float) -> String:
@@ -166,14 +166,14 @@ func _clear(title: String, line: String) -> void:
 	var head := HBoxContainer.new()
 	_box.add_child(head)
 	_text(head, title, 42).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_text(head, "%s Taler" % Hud._thousands(courier.money), 30, Hud.ONTO).size_flags_vertical = Control.SIZE_SHRINK_END
+	_text(head, "%s Coins" % Hud._thousands(courier.money), 30, Hud.ONTO).size_flags_vertical = Control.SIZE_SHRINK_END
 	if line:
 		_text(_box, line, 22, Color(Hud.PAPER, 0.85))
 
 
 func _show_board(town: int) -> void:
 	var who := Giver.person(town)
-	_clear("%s in %s" % [who.name, courier.town_name(town)], "„%s“" % who.spruch)
+	_clear("%s in %s" % [who.name, courier.town_name(town)], "“%s”" % who.spruch)
 	var full := courier.parcels.size() >= Courier.SLOTS
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
@@ -183,73 +183,73 @@ func _show_board(town: int) -> void:
 	for i in all.size():
 		var o: Dictionary = all[i]
 		var card := _card(row, o)
-		_text(card, "nach %s, %s" % [courier.town_name(o.to), distance_text(o.meters)], 20, Hud.GOAL.lightened(0.45))
+		_text(card, "to %s, %s" % [courier.town_name(o.to), distance_text(o.meters)], 20, Hud.GOAL.lightened(0.45))
 		_traits(card, o)
 		var gap := Control.new()
 		gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		card.add_child(gap)
 		if o.limit > 0.0:
-			_text(card, "Zeit: %s Minuten" % clock(o.limit), 20, Orders.TRAITS[Orders.EXPRESS].color)
-		_text(card, "%d Taler" % o.pay, 28, Hud.ONTO)
-		var b := _button(card, "Annehmen", func() -> void:
+			_text(card, "Time: %s minutes" % clock(o.limit), 20, Orders.TRAITS[Orders.EXPRESS].color)
+		_text(card, "%d Coins" % o.pay, 28, Hud.ONTO)
+		var b := _button(card, "Accept", func() -> void:
 			if courier.accept(town, i):
 				close())
 		b.disabled = full
 		if not first:
 			first = b
-	var foot := _text(_box, "Du trägst %d von %d Paketen.%s" % [courier.parcels.size(), Courier.SLOTS, " Liefere erst eins ab." if full else ""], 20, Color(Hud.PAPER, 0.75))
+	var foot := _text(_box, "You are carrying %d of %d packages.%s" % [courier.parcels.size(), Courier.SLOTS, " Deliver one first." if full else ""], 20, Color(Hud.PAPER, 0.75))
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var leave := _button(_box, "Weiterfahren", close)
+	var leave := _button(_box, "Keep riding", close)
 	(leave if full else first).grab_focus()
 
 
 func _show_arrival(town: int, got: Array[Dictionary]) -> void:
-	_clear("Angekommen in " + courier.town_name(town), "")
+	_clear("Arrived in " + courier.town_name(town), "")
 	for r in got:
 		var o: Dictionary = r.order
 		var card := _card(_box, o, false)
-		_text(card, "„%s“" % (o.dank if o.state >= 75.0 else "Na ja. Es ist da, und das zählt."), 22, Color(Hud.PAPER, 0.9))
-		_line(card, "Zustand", "%d %%" % roundi(o.state), state_color(o.state))
-		_line(card, "Fahrzeit", clock(o.time) + (" von %s" % clock(o.limit) if o.limit > 0.0 else ""), Hud.PAPER)
+		_text(card, "“%s”" % (o.dank if o.state >= 75.0 else "Oh well. It's here, and that's what counts."), 22, Color(Hud.PAPER, 0.9))
+		_line(card, "Condition", "%d%%" % roundi(o.state), state_color(o.state))
+		_line(card, "Travel time", clock(o.time) + (" of %s" % clock(o.limit) if o.limit > 0.0 else ""), Hud.PAPER)
 		if Orders.late(o):
-			_line(card, "Zu spät", "Lohn auf %d %%" % roundi(Orders.LATE_PAY * 100.0), Hud.ACCENT.lightened(0.3))
+			_line(card, "Too late", "Pay cut to %d%%" % roundi(Orders.LATE_PAY * 100.0), Hud.ACCENT.lightened(0.3))
 		if o.jumped:
-			_line(card, "Unterwegs gesprungen", "Lohn auf %d %%" % roundi(Orders.JUMP_PAY * 100.0), Hud.ACCENT.lightened(0.3))
-		_line(card, "Lohn", "+%d Taler" % r.pay, Hud.ONTO)
-	_button(_box, "Neue Aufträge ansehen", func() -> void: _show_board(town)).grab_focus()
-	_button(_box, "Weiterfahren", close)
+			_line(card, "Jumped on the way", "Pay cut to %d%%" % roundi(Orders.JUMP_PAY * 100.0), Hud.ACCENT.lightened(0.3))
+		_line(card, "Pay", "+%d Coins" % r.pay, Hud.ONTO)
+	_button(_box, "See new jobs", func() -> void: _show_board(town)).grab_focus()
+	_button(_box, "Keep riding", close)
 
 
 func _show_inventory() -> void:
-	_clear("Inventar", "%d Pakete abgeliefert" % courier.done if courier.done != 1 else "1 Paket abgeliefert")
+	_clear("Inventory", "%d packages delivered" % courier.done if courier.done != 1 else "1 package delivered")
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	_box.add_child(row)
 	for i in Courier.SLOTS:
 		if i >= courier.parcels.size():
 			var empty := _frame(row, Color(Hud.PAPER, 0.25))
-			var l := _text(empty, "Leer", 22, Color(Hud.PAPER, 0.4))
+			var l := _text(empty, "Empty", 22, Color(Hud.PAPER, 0.4))
 			l.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			continue
 		var o := courier.parcels[i]
 		var card := _card(row, o)
-		_text(card, "nach %s, noch %s" % [courier.town_name(o.to), distance_text(courier.distance_to(o.to))], 20, Hud.GOAL.lightened(0.45))
+		_text(card, "to %s, %s to go" % [courier.town_name(o.to), distance_text(courier.distance_to(o.to))], 20, Hud.GOAL.lightened(0.45))
 		_traits(card, o)
 		var gap := Control.new()
 		gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		card.add_child(gap)
-		_line(card, "Zustand", "%d %%" % roundi(o.state), state_color(o.state))
-		_line(card, "Lohn", "%d Taler" % Orders.payout(o), Hud.ONTO)
-		var aim := _button(card, "Ziel auf der Karte" if i == courier.target else "Als Ziel setzen", func() -> void:
+		_line(card, "Condition", "%d%%" % roundi(o.state), state_color(o.state))
+		_line(card, "Pay", "%d Coins" % Orders.payout(o), Hud.ONTO)
+		var aim := _button(card, "Shown on the map" if i == courier.target else "Set as target", func() -> void:
 			courier.aim_at(i)
 			_show_inventory())
 		aim.disabled = i == courier.target
-		_button(card, "Zurückgeben", func() -> void:
+		_button(card, "Give back", func() -> void:
 			courier.drop(i)
 			_show_inventory())
-	_button(_box, "Schließen", close).grab_focus()
+	_button(_box, "Close", close).grab_focus()
 
 
 # --- Bausteine -----------------------------------------------------------------------
@@ -281,7 +281,7 @@ func _frame(parent: Container, edge: Color, tall := true) -> VBoxContainer:
 
 func _traits(box: Container, o: Dictionary) -> void:
 	if o.traits.is_empty():
-		_text(box, "Keine Besonderheiten", 20, Color(Hud.PAPER, 0.7))
+		_text(box, "Nothing special", 20, Color(Hud.PAPER, 0.7))
 	for t: StringName in o.traits:
 		_text(box, Orders.TRAITS[t].name, 20, Orders.TRAITS[t].color)
 		var hint := _text(box, Orders.TRAITS[t].hint, 16, Color(Hud.PAPER, 0.75))

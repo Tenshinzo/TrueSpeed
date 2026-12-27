@@ -41,8 +41,8 @@ jobs:
           "$godot" --headless --path . --export-release Windows
           test -s build/windows/TrueSpeed.exe
           test -s build/windows/libwebrtc_native.windows.template_release.x86_64.dll
-          mkdir -p build/windows/Lizenzen
-          cp addons/webrtc_native/LICENSE* licenses/GODOT.txt build/windows/Lizenzen/
+          mkdir -p build/windows/Licenses
+          cp addons/webrtc_native/LICENSE* licenses/GODOT.txt build/windows/Licenses/
           (cd build/windows && zip -r ../TrueSpeed-Windows.zip .)
       - name: Kurz starten
         run: |

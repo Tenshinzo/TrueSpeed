@@ -3,15 +3,15 @@ extends Node3D
 ## Auftraggeber einer Stadt: eine Figur hinter einem kleinen Stand mit Paketen.
 
 const PEOPLE: Array[Dictionary] = [
-	{name = "Mira", spruch = "Du siehst aus, als hättest du es eilig. Perfekt."},
-	{name = "Onkel Bo", spruch = "Lass dir Zeit. Aber nicht zu viel."},
-	{name = "Tilda", spruch = "Ich packe, du fährst. So war das abgemacht."},
-	{name = "Jaro", spruch = "Heute ist wieder alles dabei."},
-	{name = "Frau Ambros", spruch = "Und bitte nicht wieder durch den Bach."},
-	{name = "Pim", spruch = "Wie schnell fährt das Ding eigentlich?"},
-	{name = "Selma", spruch = "Der Wind steht gut, such dir was aus."},
-	{name = "Kasimir", spruch = "Nichts davon ist verflucht. Glaube ich."},
-	{name = "Lotte", spruch = "Meine Pakete kommen immer an. Dank dir."},
+	{name = "Mira", spruch = "You look like you're in a hurry. Perfect."},
+	{name = "Uncle Bo", spruch = "Take your time. Just not too much of it."},
+	{name = "Tilda", spruch = "I pack, you ride. That was the deal."},
+	{name = "Jaro", spruch = "A bit of everything today, as usual."},
+	{name = "Mrs. Ambrose", spruch = "And please, not through the creek again."},
+	{name = "Pim", spruch = "How fast does that thing go, anyway?"},
+	{name = "Selma", spruch = "The wind is good. Take your pick."},
+	{name = "Casimir", spruch = "None of it is cursed. I think."},
+	{name = "Lottie", spruch = "My packages always arrive. Thanks to you."},
 ]
 const SKINS: Array[Color] = [Color(0.95, 0.76, 0.60), Color(0.70, 0.48, 0.34), Color(0.86, 0.63, 0.46), Color(0.48, 0.32, 0.24)]
 const HAIR: Array[Color] = [Color(0.30, 0.18, 0.14), Color(0.86, 0.60, 0.28), Color(0.74, 0.74, 0.78), Color(0.62, 0.26, 0.18), Color(0.16, 0.14, 0.20)]

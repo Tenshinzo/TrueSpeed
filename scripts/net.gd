@@ -27,7 +27,7 @@ static var clock := 0.0
 
 var state := SOLO
 var world_name := ""
-var my_name := "Flitzer"
+var my_name := "Runner"
 var my_color := 0
 var players := {}                       ## id -> {name, color}, ohne mich selbst
 var remotes := {}                       ## id -> RemotePlayer
@@ -54,8 +54,8 @@ func _ready() -> void:
 	multiplayer.peer_disconnected.connect(_on_gone)
 	multiplayer.connected_to_server.connect(func() -> void:
 		_knock.rpc_id(1, PROTOCOL, _password, my_name, my_color))
-	multiplayer.connection_failed.connect(func() -> void: _end("Keine Verbindung zum Host"))
-	multiplayer.server_disconnected.connect(func() -> void: _end("Die Verbindung zum Host ist weg"))
+	multiplayer.connection_failed.connect(func() -> void: _end("No connection to the host"))
+	multiplayer.server_disconnected.connect(func() -> void: _end("Lost the connection to the host"))
 
 
 # --- Sitzung beginnen und beenden ------------------------------------------------
@@ -108,7 +108,7 @@ func active() -> bool:
 
 func kick(id: int) -> void:
 	if state == HOST and players.has(id):
-		_refuse(id, "Der Host hat dich aus der Welt entfernt")
+		_refuse(id, "The host removed you from the world")
 
 
 static func clean(text: String, length: int) -> String:
@@ -141,11 +141,11 @@ func _knock(protocol: int, password: String, who: String, color: int) -> void:
 	if state != HOST or players.has(id) or not _waiting.has(id):
 		return
 	if protocol != PROTOCOL:
-		_refuse(id, "Unterschiedliche Spielversionen. Bitte beide aktualisieren")
+		_refuse(id, "Different game versions. Please update both")
 	elif _password and password != _password:
-		_refuse(id, "Das Passwort stimmt nicht")
+		_refuse(id, "Wrong password")
 	elif players.size() >= MAX_PLAYERS - 1:
-		_refuse(id, "Die Welt ist voll")
+		_refuse(id, "The world is full")
 	else:
 		_waiting.erase(id)
 		var all := players.duplicate()
@@ -165,7 +165,7 @@ func _refuse(id: int, why: String) -> void:
 
 static func _profile(who: String, color: int) -> Dictionary:
 	var text := clean(who, NAME_LENGTH)
-	return {name = text if text else "Flitzer", color = clampi(color, 0, COLORS.size() - 1)}
+	return {name = text if text else "Runner", color = clampi(color, 0, COLORS.size() - 1)}
 
 
 @rpc("authority", "reliable")
@@ -186,21 +186,21 @@ func _welcome(title: String, all: Dictionary, place: Dictionary) -> void:
 		daylight.sun_lon = place.sun
 	if place.get("up") is Vector3 and place.get("fwd") is Vector3 and place.up.is_finite() and place.up.length() > 0.5 and place.fwd.is_finite():
 		welcomed.emit(place)
-	notice.emit("Willkommen in „%s“" % world_name)
+	notice.emit("Welcome to “%s”" % world_name)
 	changed.emit()
 
 
 @rpc("authority", "reliable")
 func _joined(id: int, who: String, color: int) -> void:
 	_add(id, _profile(who, color))
-	notice.emit("%s ist da" % players[id].name)
+	notice.emit("%s joined" % players[id].name)
 	changed.emit()
 
 
 @rpc("authority", "reliable")
 func _left(id: int) -> void:
 	if players.has(id):
-		notice.emit("%s ist weg" % players[id].name)
+		notice.emit("%s left" % players[id].name)
 	_drop(id)
 	changed.emit()
 
@@ -240,7 +240,7 @@ func update(delta: float, eye: Vector3) -> void:
 	if state == JOINING:
 		_join_wait -= delta
 		if _join_wait <= 0.0:
-			_end("Der Host antwortet nicht")
+			_end("The host is not responding")
 		return
 	for id: int in _waiting.keys():
 		_waiting[id] -= delta

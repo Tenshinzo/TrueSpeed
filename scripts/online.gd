@@ -105,7 +105,7 @@ func _lost() -> void:
 	# Wer schon hostet, spielt weiter und meldet sich später neu an.
 	if mode == JOINING or mode == HOSTING and _rtc == null:
 		stop()
-		failed.emit("Die Vermittlung ist gerade nicht erreichbar")
+		failed.emit("The lobby can't be reached right now")
 
 
 func _process(delta: float) -> void:
@@ -190,7 +190,7 @@ func _receive(m: Dictionary) -> void:
 				_signal(int(m.get("peer", 0)), m.data)
 		"gone":
 			stop()
-			failed.emit("Diese Welt gibt es nicht mehr")
+			failed.emit("This world no longer exists")
 
 
 func _link(id: int, ice: Variant) -> WebRTCPeerConnection:

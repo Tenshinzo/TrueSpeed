@@ -13,22 +13,22 @@ signal color_picked(c: Color)
 
 const SETTINGS := "user://settings.cfg"
 const HELP := [
-	["W A S D", "Fahren, lenken, bremsen. Autobahntunnel: A und D wechseln die Spur"],
-	["Maus", "Umsehen und lenken, im Flug auch hoch und runter"],
-	["Linke Maustaste oder Shift", "Driften, für enge Kurven mit Board und Bike"],
-	["S und Drifttaste", "Vollbremsung. S allein bremst sanft, das schadet keinem Paket"],
-	["E oder Mausrad", "Hochschalten"],
-	["Q", "Herunterschalten"],
-	["Leertaste", "Springen, im Flug steigen"],
-	["Strg oder rechte Maustaste", "Schneller landen, im Flug sinken"],
-	["F", "Automatisch fahren"],
-	["M", "Weltkarte, dort setzt ein Rechtsklick den Navigationspunkt"],
-	["G", "Mit dem Auftraggeber reden, Pakete abgeben"],
-	["I", "Inventar mit Geld und Paketen"],
-	["R", "Zurück zum Start"],
-	["Enter oder T", "Chat schreiben"],
-	["V", "Mikrofon an und aus"],
-	["Gamepad", "RT Gas, LT driften, RB / LB schalten, A springen, B abtauchen"],
+	["W A S D", "Ride, steer, brake. Highway tunnel: A and D change lanes"],
+	["Mouse", "Look around and steer, in flight also up and down"],
+	["Left mouse button or Shift", "Drift, for tight corners with board and bike"],
+	["S and drift key", "Emergency stop. S alone brakes gently and never harms a package"],
+	["E or mouse wheel", "Shift up"],
+	["Q", "Shift down"],
+	["Space", "Jump, climb in flight"],
+	["Ctrl or right mouse button", "Land sooner, descend in flight"],
+	["F", "Auto ride"],
+	["M", "World map, right click there sets a waypoint"],
+	["G", "Talk to a client, deliver packages"],
+	["I", "Inventory with money and packages"],
+	["R", "Back to the start"],
+	["Enter or T", "Write in chat"],
+	["V", "Microphone on and off"],
+	["Gamepad", "RT throttle, LT drift, RB / LB shift, A jump, B dive"],
 ]
 const SIZE := 22
 
@@ -102,30 +102,30 @@ func _ready() -> void:
 	tabs.custom_minimum_size.y = 560
 	tabs.add_theme_font_size_override("font_size", SIZE)
 	box.add_child(tabs)
-	_build_players(_page(tabs, "Mitspieler"))
-	_build_sound(_page(tabs, "Ton und Mikrofon"))
-	var game := _page(tabs, "Spiel")
-	_check(game, "gras", "Gras anzeigen", true, func(on: bool) -> void: grass_toggled.emit(on))
-	_check(game, "effekte", "Tempo-Effekte am Bildrand", true, func(on: bool) -> void: effects_toggled.emit(on))
-	_check(game, "ruhig", "Ruhige Kamera", false, func(on: bool) -> void: calm_toggled.emit(on))
-	_check(game, "infotexte", "Infotexte bei neuen Situationen", true, func(on: bool) -> void: guide_toggled.emit(on))
-	_button(game, "Alle Infotexte noch einmal zeigen", func() -> void: guide_reset.emit(), 420).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_build_players(_page(tabs, "Players"))
+	_build_sound(_page(tabs, "Sound and Microphone"))
+	var game := _page(tabs, "Game")
+	_check(game, "gras", "Show grass", true, func(on: bool) -> void: grass_toggled.emit(on))
+	_check(game, "effekte", "Speed effects at the screen edges", true, func(on: bool) -> void: effects_toggled.emit(on))
+	_check(game, "ruhig", "Calm camera", false, func(on: bool) -> void: calm_toggled.emit(on))
+	_check(game, "infotexte", "Tips in new situations", true, func(on: bool) -> void: guide_toggled.emit(on))
+	_button(game, "Show all tips again", func() -> void: guide_reset.emit(), 420).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var help := GridContainer.new()
 	help.columns = 2
 	help.add_theme_constant_override("h_separation", 28)
 	help.add_theme_constant_override("v_separation", 8)
-	_page(tabs, "Steuerung").add_child(help)
+	_page(tabs, "Controls").add_child(help)
 	for row: Array in HELP:
 		for i in 2:
 			_text(help, row[i], 20, 1.0 if i == 0 else 0.8)
 
-	_build_report(_page(tabs, "Fehler melden"))
+	_build_report(_page(tabs, "Report a Bug"))
 
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 14)
 	box.add_child(foot)
-	_resume = _button(foot, "Weiter", func() -> void: closed.emit())
-	_button(foot, "Beenden", func() -> void: get_tree().quit())
+	_resume = _button(foot, "Continue", func() -> void: closed.emit())
+	_button(foot, "Quit", func() -> void: get_tree().quit())
 	for b in foot.get_children():
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -176,13 +176,13 @@ func _build_players(page: VBoxContainer) -> void:
 	var me := _row(page)
 	_me = me
 	_text(me, "Name", SIZE)
-	_field(me, _name, "Dein Name", Net.NAME_LENGTH)
-	_name.text = Net.clean(_config.get_value("spieler", "name", "Flitzer %d" % randi_range(10, 99)), Net.NAME_LENGTH)
+	_field(me, _name, "Your name", Net.NAME_LENGTH)
+	_name.text = Net.clean(_config.get_value("spieler", "name", "Runner %d" % randi_range(10, 99)), Net.NAME_LENGTH)
 	net.my_color = clampi(_config.get_value("spieler", "akzent", 0), 0, Net.COLORS.size() - 1)
 	for i in Net.COLORS.size():
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(38, 38)
-		b.tooltip_text = "Farbe"
+		b.tooltip_text = "Color"
 		b.pressed.connect(func() -> void:
 			net.my_color = i
 			_paint()
@@ -197,15 +197,15 @@ func _build_players(page: VBoxContainer) -> void:
 	_lobby.add_theme_constant_override("separation", 10)
 	page.add_child(_room)
 	_room.add_theme_constant_override("separation", 10)
-	_text(_lobby, "Eigene Welt öffnen", 26)
+	_text(_lobby, "Open your own world", 26)
 	var row := _row(_lobby)
-	_field(row, _world, "Name der Welt (freiwillig)", 30)
+	_field(row, _world, "World name (optional)", 30)
 	_world.text = _config.get_value("spieler", "welt", "")
-	_field(row, _password, "Passwort (freiwillig)", 30)
+	_field(row, _password, "Password (optional)", 30)
 	_password.secret = true
-	_button(row, "Welt öffnen", _host, 200)
-	_public = _check(_lobby, "online", "Übers Internet sichtbar, sonst nur im lokalen Netz", true, func(_on: bool) -> void: pass)
-	_text(_lobby, "Offene Welten", 26)
+	_button(row, "Open world", _host, 200)
+	_public = _check(_lobby, "online", "Visible over the internet, otherwise only on the local network", true, func(_on: bool) -> void: pass)
+	_text(_lobby, "Open worlds", 26)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size.y = 170
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -213,14 +213,14 @@ func _build_players(page: VBoxContainer) -> void:
 	scroll.add_child(_list)
 	_lobby.add_child(scroll)
 	var direct := _row(_lobby)
-	_field(direct, _address, "Adresse im lokalen Netz, zum Beispiel 192.168.0.20", 60)
-	_button(direct, "Verbinden", func() -> void: _join_address(_address.text), 200)
+	_field(direct, _address, "Address on the local network, for example 192.168.0.20", 60)
+	_button(direct, "Connect", func() -> void: _join_address(_address.text), 200)
 
 	_room_title.add_theme_font_size_override("font_size", 26)
 	_room.add_child(_room_title)
 	_people.add_theme_constant_override("separation", 8)
 	_room.add_child(_people)
-	_button(_room, "Welt verlassen", net.leave)
+	_button(_room, "Leave world", net.leave)
 	_status.add_theme_font_size_override("font_size", 19)
 	_status.add_theme_color_override("font_color", Hud.CYAN)
 	page.add_child(_status)
@@ -239,7 +239,7 @@ func _paint() -> void:
 
 func _store_profile() -> void:
 	var who := Net.clean(_name.text, Net.NAME_LENGTH)
-	net.my_name = who if who else "Flitzer"
+	net.my_name = who if who else "Runner"
 	_save("name", net.my_name, "spieler")
 	_save("akzent", net.my_color, "spieler")
 	_save("welt", _world.text, "spieler")
@@ -259,18 +259,18 @@ func _info() -> Dictionary:
 
 func _title() -> String:
 	var t := Net.clean(_world.text, 30)
-	return t if t else "Welt von " + net.my_name
+	return t if t else net.my_name + "'s world"
 
 
 func _host() -> void:
 	_store_profile()
 	if _public.button_pressed and Online.available():
-		_status.text = "Welt wird angemeldet ..."
+		_status.text = "Registering world ..."
 		online.host(_info)
 		return
 	var note := ""
 	if _public.button_pressed:
-		note = "Die Vermittlung fürs Internet ist noch nicht eingerichtet, deine Welt ist im lokalen Netz sichtbar"
+		note = "The internet lobby is not set up yet, your world is visible on the local network"
 	host_local()
 	if net.state == Net.HOST and note:
 		_status.text = note
@@ -286,15 +286,15 @@ func host_local() -> void:
 				var d := _info()
 				d.port = port
 				return d)
-			_status.text = "Deine Welt ist offen, Port %d" % port
+			_status.text = "Your world is open, port %d" % port
 			return
-	_status.text = "Es ist kein Netzwerkanschluss frei"
+	_status.text = "No network port is available"
 
 
 func _on_online(peer: MultiplayerPeer) -> void:
 	if online.mode == Online.HOSTING:
 		net.host(peer, _title(), _password.text)
-		_status.text = "Deine Welt ist offen und in der Liste zu sehen"
+		_status.text = "Your world is open and shown in the list"
 	else:
 		net.join(peer, _password.text)
 
@@ -304,7 +304,7 @@ func _join_address(text: String) -> void:
 	var port := int(parts[1]) if parts.size() == 2 else Net.PORT
 	var peer := ENetMultiplayerPeer.new()
 	if parts[0].is_empty() or port < 1 or port > 65535 or peer.create_client(parts[0], port) != OK:
-		_status.text = "Diese Adresse passt nicht"
+		_status.text = "That address is not valid"
 		return
 	_store_profile()
 	online.stop()
@@ -313,15 +313,15 @@ func _join_address(text: String) -> void:
 
 func _join(s: Dictionary) -> void:
 	if s.protocol != Net.PROTOCOL:
-		_status.text = "Diese Welt läuft mit einer anderen Spielversion"
+		_status.text = "This world runs a different game version"
 	elif s.locked and _password.text.is_empty():
-		_status.text = "Diese Welt braucht ein Passwort. Trag es oben ein und tritt dann bei"
+		_status.text = "This world needs a password. Enter it above, then join"
 		_password.grab_focus()
 	elif s.has("address"):
 		_join_address("%s:%d" % [s.address, s.port])
 	else:
 		_store_profile()
-		_status.text = "Verbindung wird aufgebaut ..."
+		_status.text = "Connecting ..."
 		online.join(s.id)
 
 
@@ -336,8 +336,8 @@ func _refresh() -> void:
 				online.stop()
 			_show_list()
 		Net.JOINING:
-			_status.text = "Verbindung wird aufgebaut ..."
-			_room_title.text = "Einen Moment"
+			_status.text = "Connecting ..."
+			_room_title.text = "One moment"
 		Net.GUEST:
 			online.arrived()
 	_search()
@@ -352,19 +352,19 @@ func _show_list() -> void:
 	all.append_array(lan.sessions.values())
 	for s in all:
 		var row := _row(_list)
-		var where := "lokales Netz" if s.has("address") else "Internet"
-		var l := _text(row, "%s%s" % [s.name, "  (Passwort)" if s.locked else ""], SIZE)
+		var where := "local network" if s.has("address") else "Internet"
+		var l := _text(row, "%s%s" % [s.name, "  (password)" if s.locked else ""], SIZE)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.clip_text = true
 		_text(row, "%d / %d    %s" % [s.players, s.most, where], 19, 0.75)
-		var b := _button(row, "Beitreten", _join.bind(s), 150)
+		var b := _button(row, "Join", _join.bind(s), 150)
 		b.disabled = s.players >= s.most
 	if all.is_empty():
-		var hint := "Gerade ist keine Welt offen."
+		var hint := "No world is open right now."
 		if not Online.available():
-			hint += " Gesucht wird im lokalen Netz."
+			hint += " Searching the local network."
 		elif not online.reachable:
-			hint += " Die Vermittlung fürs Internet antwortet noch nicht."
+			hint += " The internet lobby is not responding yet."
 		_text(_list, hint, 19, 0.7)
 
 
@@ -376,7 +376,7 @@ func _show_people() -> void:
 	if not net.active():
 		return
 	if net.players.is_empty():
-		_text(_people, "Noch ist niemand da.", 19, 0.7)
+		_text(_people, "Nobody is here yet.", 19, 0.7)
 	for id: int in net.players:
 		var row := _row(_people)
 		var r: RemotePlayer = net.remotes[id]
@@ -384,31 +384,31 @@ func _show_people() -> void:
 		l.add_theme_color_override("font_color", r.color)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_text(row, "%s    %d ms" % [RemotePlayer.distance_text(r.distance_to(net.runner.position)) if r.known else "...", roundi(r.ping * 1000.0)], 19, 0.75)
-		_button(row, "Hinspringen", func() -> void: visit.emit(id), 140)
-		_button(row, "Laut" if net.muted.has(id) else "Stumm", func() -> void:
+		_button(row, "Jump there", func() -> void: visit.emit(id), 140)
+		_button(row, "Unmute" if net.muted.has(id) else "Mute", func() -> void:
 			if not net.muted.erase(id):
 				net.muted[id] = true
 			_show_people(), 90)
 		if net.state == Net.HOST:
-			_button(row, "Entfernen", net.kick.bind(id), 120)
+			_button(row, "Remove", net.kick.bind(id), 120)
 
 
 # --- Ton und Mikrofon ---------------------------------------------------------------
 
 func _build_sound(page: VBoxContainer) -> void:
-	_slider(page, "lautstaerke", "Gesamt", 50.0, func(v: float) -> void: Sounds.set_volume(v / 100.0))
-	for group: Array in [["stimmen", "Stimmen der anderen", &"Stimmen"], ["antrieb", "Motor und Fahrzeug", &"Antrieb"],
-			["wind", "Fahrtwind", &"Wind"], ["geraeusche", "Geräusche und Knall", &"Effekte"]]:
+	_slider(page, "lautstaerke", "Master", 50.0, func(v: float) -> void: Sounds.set_volume(v / 100.0))
+	for group: Array in [["stimmen", "Other players' voices", &"Stimmen"], ["antrieb", "Engine and vehicle", &"Antrieb"],
+			["wind", "Wind", &"Wind"], ["geraeusche", "Effects and boom", &"Effekte"]]:
 		_slider(page, group[0], group[1], 50.0, func(v: float) -> void: Sounds.set_group(group[2], v / 100.0))
-	_text(page, "Mikrofon", 26)
+	_text(page, "Microphone", 26)
 	# Wird nicht gespeichert: Nach dem Start ist das Mikrofon immer aus.
 	_mic_on = CheckButton.new()
-	_mic_on.text = "Mikrofon an (Taste V)"
+	_mic_on.text = "Microphone on (V key)"
 	_mic_on.add_theme_font_size_override("font_size", SIZE)
 	_mic_on.toggled.connect(mic.set_enabled)
 	page.add_child(_mic_on)
 	var row := _row(page)
-	_text(row, "Gerät", SIZE)
+	_text(row, "Device", SIZE)
 	_devices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_devices.add_theme_font_size_override("font_size", 20)
 	_devices.clip_text = true
@@ -419,24 +419,24 @@ func _build_sound(page: VBoxContainer) -> void:
 	var device: String = _config.get_value("spiel", "geraet", "Default")
 	if device in AudioServer.get_input_device_list():
 		AudioServer.input_device = device
-	_slider(page, "empfindlichkeit", "Empfindlichkeit", 85.0, func(v: float) -> void: mic.threshold = lerpf(0.12, 0.003, sqrt(v / 100.0)))
-	_slider(page, "mikropegel", "Mikrofon-Verstärkung", 50.0, func(v: float) -> void: mic.gain = pow(v / 50.0, 1.5))
+	_slider(page, "empfindlichkeit", "Sensitivity", 85.0, func(v: float) -> void: mic.threshold = lerpf(0.12, 0.003, sqrt(v / 100.0)))
+	_slider(page, "mikropegel", "Microphone gain", 50.0, func(v: float) -> void: mic.gain = pow(v / 50.0, 1.5))
 	var level := _row(page)
-	_text(level, "Pegel", SIZE)
+	_text(level, "Level", SIZE)
 	_meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_meter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_meter.show_percentage = false
 	_meter.custom_minimum_size.y = 18
 	level.add_child(_meter)
 	_test = CheckButton.new()
-	_test.text = "Mich selbst hören (Test)"
+	_test.text = "Hear myself (test)"
 	_test.add_theme_font_size_override("font_size", SIZE)
 	_test.toggled.connect(mic.set_testing)
 	page.add_child(_test)
 	mic.packet.connect(func(data: PackedByteArray) -> void:
 		if mic.testing:
 			_echo.push(data))
-	_text(page, "Andere hören dich bis %d m Entfernung, nah am lautesten. Kopfhörer verhindern ein Echo." % int(Net.VOICE_END), 19, 0.7)
+	_text(page, "Others can hear you up to %d m away, loudest up close. Headphones prevent an echo." % int(Net.VOICE_END), 19, 0.7)
 
 
 func toggle_mic() -> void:
@@ -454,14 +454,14 @@ func _fill_devices() -> void:
 # --- Fehler melden -------------------------------------------------------------------
 
 func _build_report(page: VBoxContainer) -> void:
-	_text(page, "Was ist passiert, und was hättest du erwartet?", SIZE)
+	_text(page, "What happened, and what did you expect?", SIZE)
 	_report.custom_minimum_size.y = 150
 	_report.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	_report.placeholder_text = "Beschreib den Fehler so, dass man ihn nachstellen kann"
+	_report.placeholder_text = "Describe the bug so that it can be reproduced"
 	_report.add_theme_font_size_override("font_size", 20)
 	_report.text_changed.connect(func() -> void: _send.disabled = _report.text.strip_edges().length() < Reporter.LEAST or reporter.busy)
 	page.add_child(_report)
-	_details = _check(page, "technik", "Diese technischen Angaben mitschicken", true, func(on: bool) -> void: _preview.modulate.a = 0.75 if on else 0.25)
+	_details = _check(page, "technik", "Include these technical details", true, func(on: bool) -> void: _preview.modulate.a = 0.75 if on else 0.25)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size.y = 120
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -470,11 +470,11 @@ func _build_report(page: VBoxContainer) -> void:
 	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_preview.add_theme_font_size_override("font_size", 16)
 	scroll.add_child(_preview)
-	_wrapped(_text(page, "Die Meldung wird ein öffentliches Ticket auf GitHub. Schreib keine Namen, Adressen oder Passwörter hinein. Dein Spielername wird nicht mitgeschickt.", 18, 0.8))
+	_wrapped(_text(page, "Your report becomes a public ticket on GitHub. Don't include names, addresses or passwords. Your player name is not sent.", 18, 0.8))
 	var row := _row(page)
-	_send = _button(row, "Meldung abschicken", _send_report, 240)
+	_send = _button(row, "Send report", _send_report, 240)
 	_send.disabled = true
-	_ticket = _button(row, "Ticket ansehen", func() -> void: OS.shell_open(reporter.ticket), 180)
+	_ticket = _button(row, "View ticket", func() -> void: OS.shell_open(reporter.ticket), 180)
 	_ticket.visible = false
 	_answer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_answer.add_theme_font_size_override("font_size", 19)
@@ -495,7 +495,7 @@ func _show_details() -> void:
 func _send_report() -> void:
 	_send.disabled = true
 	_ticket.visible = false
-	_answer.text = "Wird geschickt ..."
+	_answer.text = "Sending ..."
 	reporter.send(_report.text, _preview.text if _details.button_pressed else "")
 
 
@@ -514,13 +514,13 @@ func _show_update() -> void:
 	_update.disabled = updater.state == Updater.LOADING
 	match updater.state:
 		Updater.AVAILABLE:
-			_update.text = "Version %s ist da: %s" % [updater.version, "jetzt laden" if Updater.can_install() else "Seite öffnen"]
+			_update.text = "Version %s is out: %s" % [updater.version, "download now" if Updater.can_install() else "open page"]
 		Updater.LOADING:
-			_update.text = "Wird geladen: %d %%" % roundi(clampf(updater.progress(), 0.0, 1.0) * 100.0)
+			_update.text = "Downloading: %d%%" % roundi(clampf(updater.progress(), 0.0, 1.0) * 100.0)
 		Updater.READY:
-			_update.text = "Fertig. Neu starten mit Version %s" % updater.version
+			_update.text = "Done. Restart with version %s" % updater.version
 		Updater.FAILED:
-			_update.text = updater.problem + ". Seite zum Herunterladen öffnen"
+			_update.text = updater.problem + ". Open the download page"
 
 
 func _on_update() -> void:
@@ -599,7 +599,7 @@ func _slider(box: Container, key: String, text: String, standard: float, action:
 	number.custom_minimum_size.x = 70
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	slider.value_changed.connect(func(v: float) -> void:
-		number.text = "%d %%" % v
+		number.text = "%d%%" % v
 		action.call(v))
 	slider.drag_ended.connect(func(_c: bool) -> void: _save(key, slider.value))
 	slider.focus_exited.connect(func() -> void: _save(key, slider.value))

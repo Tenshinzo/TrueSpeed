@@ -52,7 +52,7 @@ func setup(p: Planet, c: Country, r: Runner) -> void:
 	runner = r
 	_rng.randomize()
 	runner.landed.connect(_on_landed)
-	runner.boomed.connect(func() -> void: _hurt_all(Orders.ASLEEP, BOOM_HURT, "Der Knall hat geweckt"))
+	runner.boomed.connect(func() -> void: _hurt_all(Orders.ASLEEP, BOOM_HURT, "The boom woke it up"))
 	if runner.has_signal(&"crashed"):
 		runner.connect(&"crashed", _on_crashed)
 	_load()
@@ -148,14 +148,14 @@ func update(delta: float) -> void:
 	for o in parcels:
 		o.time += delta
 	if runner.on_water and not runner.airborne and runner.gear != Runner.FLIGHT and not runner.swimming:
-		_hurt_all(Orders.DRY, WATER_HURT * delta, "Spritzwasser")
+		_hurt_all(Orders.DRY, WATER_HURT * delta, "Splashing water")
 	if runner.swimming and not _swam:
-		_hurt_all(Orders.DRY, SWIM_HURT, "Ins Wasser gefallen")
+		_hurt_all(Orders.DRY, SWIM_HURT, "Fell into the water")
 	_swam = runner.swimming
 	if runner.hard_brake and runner.speed > 20.0 and not runner.airborne:
-		_hurt_all(Orders.SPILLS, SPILL_BRAKE * delta, "Zu hart gebremst")
+		_hurt_all(Orders.SPILLS, SPILL_BRAKE * delta, "Braked too hard")
 	elif runner.drifting() and absf(runner.slip) > 0.25:
-		_hurt_all(Orders.SPILLS, SPILL_DRIFT * delta, "Beim Driften verschüttet")
+		_hurt_all(Orders.SPILLS, SPILL_DRIFT * delta, "Spilled while drifting")
 	_climb = runner.climb
 	_tell(delta)
 	_look_around()
@@ -205,7 +205,7 @@ func _between(a: int, b: int) -> float:
 func _on_landed(_air: float) -> void:
 	var impact := _impact()
 	if impact > SOFT_LANDING:
-		_hurt_all(Orders.FRAGILE, minf((impact - SOFT_LANDING) * LANDING_HURT, 25.0), "Harte Landung")
+		_hurt_all(Orders.FRAGILE, minf((impact - SOFT_LANDING) * LANDING_HURT, 25.0), "Hard landing")
 
 
 ## Wie schnell der Boden beim Aufsetzen entgegenkam, in m/s
@@ -220,7 +220,7 @@ func _impact() -> float:
 
 func _on_crashed(impact: float) -> void:
 	for o in parcels:
-		_hurt(o, clampf(6.0 + impact * 0.08, 6.0, 20.0) * (1.8 if Orders.FRAGILE in o.traits else 1.0), "Sturz")
+		_hurt(o, clampf(6.0 + impact * 0.08, 6.0, 20.0) * (1.8 if Orders.FRAGILE in o.traits else 1.0), "Crash")
 
 
 func _hurt_all(t: StringName, amount: float, why: String) -> void:
@@ -286,5 +286,6 @@ func _load() -> void:
 	for o: Dictionary in f.get_value("kurier", "pakete", []):
 		if o.has_all(["name", "id", "to", "traits", "state", "pay"]) and o.to < country.towns.size() and o.from < country.towns.size() \
 				and absf(_between(o.from, o.to) - o.meters) < 500.0 and parcels.size() < SLOTS:
+			Orders.rename(o)
 			parcels.append(o)
 	target = clampi(f.get_value("kurier", "ziel", 0), 0, maxi(0, parcels.size() - 1))

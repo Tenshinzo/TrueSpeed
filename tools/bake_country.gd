@@ -3,8 +3,8 @@ extends SceneTree
 ## Nötig, wenn sich die Form des Planeten oder die Autobahnen ändern:
 ## godot --headless --path . -s tools/bake_country.gd
 
-const NAMES: Array[String] = ["Windfurt", "Moosbach", "Hohenruh", "Abendrot", "Lindquell", "Steinbruck", "Sommerau", "Kranichstett",
-	"Silberfeld", "Weitblick", "Brunnthal", "Ostermühl", "Falkenried", "Honigdorf", "Birkenrast", "Nebelsteg", "Kieselhafen", "Sternwang"]
+const NAMES: Array[String] = ["Windford", "Mossbrook", "Highrest", "Evenglow", "Lindenwell", "Stonebridge", "Summermead", "Cranestead",
+	"Silverfield", "Farview", "Wellsdale", "Eastermill", "Falconreed", "Honeyham", "Birchrest", "Mistwalk", "Pebbleport", "Starmeadow"]
 const GRID := 200.0
 const NODE := 40.0
 

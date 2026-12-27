@@ -27,7 +27,7 @@ func announce(info: Callable) -> void:
 	for i in PORTS:
 		if _answer.bind(FIRST_PORT + i) == OK:
 			return
-	push_warning("Kein freier Port für die Suche im lokalen Netz")
+	push_warning("No free port for the local network search")
 
 
 func stop_announcing() -> void:

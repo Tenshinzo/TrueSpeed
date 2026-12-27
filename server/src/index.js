@@ -17,8 +17,8 @@ const HOUR = 3_600_000;
 export default {
 	async fetch(request, env) {
 		if (new URL(request.url).pathname === "/report") return report(request, env);
-		if (new URL(request.url).pathname !== "/ws") return new Response("TrueSpeed Lobby läuft.\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
-		if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket erwartet", { status: 426 });
+		if (new URL(request.url).pathname !== "/ws") return new Response("TrueSpeed lobby is running.\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
+		if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket expected", { status: 426 });
 		return env.LOBBY.get(env.LOBBY.idFromName("main")).fetch(request);
 	},
 };
@@ -33,8 +33,8 @@ const safe = (v, n) =>
 		.replace(/[^\P{C}\n\t]/gu, "")
 		.replace(/~{3,}/g, "~~")
 		.replace(/([a-z]:[\\/]+users|\/home|\/users)[\\/]+[^\\/\s"']+/gi, "~")
-		.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[E-Mail entfernt]")
-		.replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, "[Adresse entfernt]")
+		.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email removed]")
+		.replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, "[address removed]")
 		.trim()
 		.slice(0, n);
 
@@ -57,8 +57,8 @@ async function report(request, env) {
 	const lobby = env.LOBBY.get(env.LOBBY.idFromName("main"));
 	if (!(await lobby.mayReport(request.headers.get("CF-Connecting-IP") ?? ""))) return answer(429);
 	const first = words.split("\n")[0];
-	const parts = ["_Aus dem Spiel gemeldet._", "~~~text\n" + words + "\n~~~"];
-	if (details) parts.push("**Technische Angaben**", "~~~text\n" + details + "\n~~~");
+	const parts = ["_Reported from the game._", "~~~text\n" + words + "\n~~~"];
+	if (details) parts.push("**Technical details**", "~~~text\n" + details + "\n~~~");
 	const r = await fetch(`https://api.github.com/repos/${REPO}/issues`, {
 		method: "POST",
 		headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "truespeed-lobby", "Content-Type": "application/json" },
@@ -84,7 +84,7 @@ export class Lobby extends DurableObject {
 		const all = this.ctx.getWebSockets();
 		const address = request.headers.get("CF-Connecting-IP") ?? "";
 		if (all.length >= MOST_SOCKETS || this.ctx.getWebSockets("ip:" + address).length >= MOST_PER_ADDRESS)
-			return new Response("Zu viele Verbindungen", { status: 429 });
+			return new Response("Too many connections", { status: 429 });
 		const [client, server] = Object.values(new WebSocketPair());
 		this.ctx.acceptWebSocket(server, ["ip:" + address]);
 		server.serializeAttachment({ role: "", since: Date.now() });
@@ -104,7 +104,7 @@ export class Lobby extends DurableObject {
 	}
 
 	async webSocketMessage(ws, raw) {
-		if (typeof raw !== "string" || raw.length > MOST_MESSAGE || !this.allowed(ws)) return ws.close(1008, "zu viel");
+		if (typeof raw !== "string" || raw.length > MOST_MESSAGE || !this.allowed(ws)) return ws.close(1008, "too much");
 		let m;
 		try {
 			m = JSON.parse(raw);

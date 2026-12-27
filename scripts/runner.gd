@@ -29,10 +29,10 @@ const FLIGHT := 3
 ## Pro Gang: ab = Mindesttempo zum Hochschalten, top = Höchsttempo,
 ## schub = Beschleunigung, lenken = Drehrate in rad/s, drift = Drehrate beim Driften
 const GEARS: Array[Dictionary] = [
-	{name = "Laufen", ab = 0.0, top = 8.0, schub = 16.0, lenken = 5.0, drift = 5.0},
+	{name = "Run", ab = 0.0, top = 8.0, schub = 16.0, lenken = 5.0, drift = 5.0},
 	{name = "Board", ab = 0.0, top = 70.0, schub = 24.0, lenken = 0.55, drift = 1.9},
 	{name = "Bike", ab = 58.0, top = 343.0, schub = 48.0, lenken = 0.24, drift = 0.95},
-	{name = "Flug", ab = 319.0, top = 1029.0, schub = 85.0, lenken = 0.6, drift = 0.6},
+	{name = "Flight", ab = 319.0, top = 1029.0, schub = 85.0, lenken = 0.6, drift = 0.6},
 ]
 
 @export var shift_pause := 0.5       ## Sekunden zwischen zwei Schaltvorgängen
