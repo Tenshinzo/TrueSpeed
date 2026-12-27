@@ -3,8 +3,7 @@ extends Node3D
 ## Alles, was man in der Welt findet: Gebiete mit Namen, Rampen und Schilder.
 ## Modelle entstehen erst, wenn man in die Nähe kommt.
 
-const NEAR := 9000.0
-const FAR := 11000.0
+var near := 9000.0              ## bis hier entstehen Orte, siehe Graphics
 
 const NAMES := {
 	meer = ["Glass Sea", "Quiet Blue", "Mirror Lake", "Cobalt Lake", "Pearl Sea", "Deep Glow", "Shell Lake", "Wide Water", "Moon Lake"],
@@ -100,10 +99,10 @@ func update(up: Vector3, delta: float, budget := 2) -> void:
 	roads.update(up)
 	for it in _items:
 		var d := it.dir.angle_to(up) * Planet.RADIUS
-		if it.node and d > FAR:
+		if it.node and d > near * 1.22:
 			it.node.queue_free()
 			it.node = null
-		elif not it.node and d < NEAR and budget > 0:
+		elif not it.node and d < near and budget > 0:
 			budget -= 1
 			it.node = it.make.call(it.center)
 			it.node.position = _local(it.center)

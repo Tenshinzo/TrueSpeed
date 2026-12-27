@@ -286,7 +286,7 @@ func _make_giver(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 func _make_town(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 	var node := MeshInstance3D.new()
 	node.basis = _frame(s.dir, 0.0)
-	node.visibility_range_end = 6500.0
+	Graphics.ranged(node, 6500.0)
 	# Der Thread schreibt nur in "out", der Hauptthread liest es erst danach.
 	var out := {}
 	_jobs.append({node = weakref(node), site = s, out = out,
@@ -316,7 +316,7 @@ func collect() -> void:
 			w.sails()
 			wings.mesh = w.finish(mason_mat)
 			wings.position = out.mill + Vector3(0, 12.4, 3.4)
-			wings.visibility_range_end = 6500.0
+			Graphics.ranged(wings, 6500.0)
 			node.add_child(wings)
 			wings.create_tween().set_loops().tween_property(wings, "rotation:z", TAU, 14.0).from(0.0)
 
@@ -474,5 +474,5 @@ func _make_ruin(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 	var node := MeshInstance3D.new()
 	node.mesh = m.finish(mason_mat)
 	node.basis = frame
-	node.visibility_range_end = 5000.0
+	Graphics.ranged(node, 5000.0)
 	return node

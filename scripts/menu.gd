@@ -1,10 +1,9 @@
 class_name Menu
 extends ColorRect
-## Menü mit sieben Seiten: Mitspieler, Figur, Welt, Ton und Mikrofon, Spiel, Steuerung, Fehler melden.
+## Menü mit acht Seiten: Mitspieler, Figur, Welt, Ton, Grafik und Mikrofon, Spiel, Steuerung, Fehler melden.
 
-signal grass_toggled(on: bool)
 signal calm_toggled(on: bool)
-signal effects_toggled(on: bool)
+signal test_picked                       ## Leistungstest starten
 signal guide_toggled(on: bool)
 signal guide_reset
 signal closed
@@ -87,6 +86,13 @@ var _tracks := VBoxContainer.new()
 var _pace := OptionButton.new()
 var _reset: Button
 var _sure := false
+var graphics: Graphics
+var _picks := {}                        ## Regler der Grafikseite, nach Schlüssel
+var _preset := OptionButton.new()
+var _restart: Button
+var _verdict := Label.new()
+var _take: Button
+var _found := {}
 
 
 func _ready() -> void:
@@ -127,9 +133,8 @@ func _ready() -> void:
 	_build_players(players)
 	_build_tracks(_page(tabs, "World"))
 	_build_sound(_page(tabs, "Sound"))
+	_build_graphics(_page(tabs, "Graphics"))
 	var game := _page(tabs, "Game")
-	_check(game, "gras", "Show grass", true, func(on: bool) -> void: grass_toggled.emit(on))
-	_check(game, "effekte", "Speed effects at the screen edges", true, func(on: bool) -> void: effects_toggled.emit(on))
 	_check(game, "ruhig", "Calm camera", false, func(on: bool) -> void: calm_toggled.emit(on))
 	_check(game, "updates", "Download and install new versions automatically", true, updater.set_automatic)
 	_check(game, "infotexte", "Tips in new situations", true, func(on: bool) -> void: guide_toggled.emit(on))
@@ -300,6 +305,9 @@ func _stage() -> SubViewportContainer:
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color(0.62, 0.72, 0.95)
 	env.environment.ambient_light_energy = 0.6
+	if Graphics.modern():
+		env.environment.adjustment_enabled = true
+		env.environment.adjustment_color_correction = Daylight.tone()
 	view.add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(-0.7, 0.6, 0.0)
@@ -608,6 +616,152 @@ func _track_row(c: Course, note: String) -> void:
 		_button(row, "Show the way", func() -> void: way_picked.emit(c), 160)
 	else:
 		_button(row, "Ride", func() -> void: trial_picked.emit(c), 160)
+
+
+# --- Grafik -------------------------------------------------------------------------
+
+func _build_graphics(page: VBoxContainer) -> void:
+	var top := _row(page)
+	_text(top, "Quality", SIZE).custom_minimum_size.x = 190
+	for t in Graphics.PRESETS + (["Custom"] as Array[String]):
+		_preset.add_item(t)
+	_preset.set_item_disabled(Graphics.CUSTOM, true)
+	_preset.add_theme_font_size_override("font_size", 20)
+	_preset.custom_minimum_size.x = 170
+	_preset.item_selected.connect(func(i: int) -> void: graphics.use_preset(i))
+	top.add_child(_preset)
+	_button(top, "Test my PC (30 seconds)", func() -> void: test_picked.emit(), 280)
+	_take = _button(top, "Use result", func() -> void:
+		for k: String in _found:
+			graphics.values[k] = _found[k]
+		_take.visible = false
+		graphics.put("tested", true), 160)
+	_take.visible = false
+	_verdict.add_theme_font_size_override("font_size", 18)
+	_verdict.add_theme_color_override("font_color", Hud.CYAN)
+	_wrapped(_verdict)
+	page.add_child(_verdict)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(grid)
+	_pick(grid, "distance", "View distance", Graphics.NAMES.distance)
+	_pick(grid, "detail", "Terrain detail", Graphics.NAMES.detail)
+	_pick(grid, "grass", "Grass", Graphics.NAMES.grass)
+	_pick(grid, "shadows", "Shadows", Graphics.NAMES.shadows)
+	_pick(grid, "corners", "Corner shadows", Graphics.NAMES.corners)
+	_pick(grid, "particles", "Particles", Graphics.NAMES.particles)
+	_pick(grid, "smoothing", "Anti-aliasing", Graphics.NAMES.smoothing if Graphics.modern() else ["Off", "MSAA 2x", "MSAA 4x", "MSAA 4x"])
+	_pick(grid, "blur", "Motion blur", Graphics.NAMES.blur)
+	_amount(grid, "strength", "Blur strength", 0, 100, "%d%%")
+	_amount(grid, "scale", "Render resolution", 50, 100, "%d%%")
+	_pick(grid, "limit", "Frame limit", Graphics.LIMITS.map(func(n: int) -> String: return "%d fps" % n if n else "None"))
+	_amount(grid, "fov", "Field of view", 55, 90, "%d°")
+	_switch(grid, "fullscreen", "Fullscreen")
+	_switch(grid, "vsync", "V-Sync")
+	_switch(grid, "auto_scale", "Auto resolution")
+	_switch(grid, "show_fps", "Show frame rate")
+	var method := _row(page)
+	_text(method, "Graphics mode", SIZE).custom_minimum_size.x = 190
+	var kind := OptionButton.new()
+	kind.add_item("Modern")
+	kind.add_item("Compatible (older PCs)")
+	kind.select(0 if Graphics.modern() else 1)
+	kind.add_theme_font_size_override("font_size", 20)
+	method.add_child(kind)
+	_restart = _button(method, "Restart to apply", func() -> void:
+		OS.set_restart_on_exit(true, OS.get_cmdline_args())
+		get_tree().quit(), 200)
+	_restart.visible = false
+	kind.item_selected.connect(func(i: int) -> void:
+		Graphics.set_method(i == 0)
+		_restart.visible = (i == 0) != Graphics.modern())
+	graphics.changed.connect(_show_graphics)
+	_show_graphics()
+
+
+func _named_cell(grid: Container, text: String) -> void:
+	_text(grid, text, 20).custom_minimum_size.x = 172
+
+
+func _pick(grid: Container, key: String, text: String, options: Array) -> void:
+	_named_cell(grid, text)
+	var o := OptionButton.new()
+	for t: String in options:
+		o.add_item(t)
+	o.add_theme_font_size_override("font_size", 19)
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.item_selected.connect(func(i: int) -> void: graphics.put(key, i))
+	grid.add_child(o)
+	_picks[key] = o
+
+
+func _amount(grid: Container, key: String, text: String, least: float, most: float, form: String) -> void:
+	_named_cell(grid, text)
+	var row := _row(grid)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var s := HSlider.new()
+	s.min_value = least
+	s.max_value = most
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var l := Label.new()
+	l.custom_minimum_size.x = 56
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.add_theme_font_size_override("font_size", 19)
+	s.value_changed.connect(func(v: float) -> void:
+		l.text = form % int(v)
+		if graphics.values[key] != v:
+			graphics.put(key, v))
+	row.add_child(s)
+	row.add_child(l)
+	_picks[key] = s
+
+
+func _switch(grid: Container, key: String, text: String) -> void:
+	_named_cell(grid, text)
+	var c := CheckButton.new()
+	c.toggled.connect(func(on: bool) -> void:
+		if graphics.values[key] != on:
+			graphics.put(key, on))
+	grid.add_child(c)
+	_picks[key] = c
+
+
+func _show_graphics() -> void:
+	_preset.select(graphics.preset())
+	for key: String in _picks:
+		var p: Control = _picks[key]
+		if p is OptionButton:
+			p.select(graphics.values[key])
+		elif p is CheckButton:
+			p.set_pressed_no_signal(graphics.values[key])
+		else:
+			p.value = graphics.values[key]
+			p.value_changed.emit(p.value)
+		if Graphics.needs_modern(key) and not Graphics.modern():
+			p.tooltip_text = "Needs the graphics mode Modern"
+			if p is BaseButton:
+				p.disabled = true
+
+
+## Vorschlag des Leistungstests zeigen
+func propose(found: Dictionary, report: String) -> void:
+	_found = found
+	_take.visible = not found.is_empty()
+	_tabs.current_tab = _tabs.get_tab_idx_from_control(_preset.get_parent().get_parent().get_parent())
+	if found.is_empty():
+		_verdict.text = "Test skipped. You can start it here at any time."
+		return
+	_verdict.text = "Suggested for 60 fps: view %s, grass %s, shadows %s, resolution %d%%, %s.\n%s" % [Graphics.NAMES.distance[found.distance],
+		Graphics.NAMES.grass[found.grass].to_lower(), Graphics.NAMES.shadows[found.shadows].to_lower(), found.scale, Graphics.NAMES.smoothing[found.smoothing], report]
+	_take.grab_focus()
 
 
 # --- Ton und Mikrofon ---------------------------------------------------------------

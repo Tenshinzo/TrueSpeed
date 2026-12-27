@@ -6,6 +6,7 @@ const PITCH := -0.10
 
 var mouse_sensitivity := 0.0025
 var calm := false               ## Ruhige Kamera: weniger Sichtfeld-Zoom, kein Wackeln
+var base_fov := 68.0            ## Sichtfeld im Stand
 var ahead := Vector3.FORWARD    ## Blickrichtung, waagrecht
 var pitch := PITCH
 var _look_idle := 10.0
@@ -108,4 +109,4 @@ func follow(r: Runner, planet: Planet, delta: float) -> void:
 		var shake := _fast * _fast * 0.005 + _kick * 0.008
 		rotate_object_local(Vector3.RIGHT, sin(t * 31.0) * shake)
 		rotate_object_local(Vector3.BACK, sin(t * 23.0) * shake + clampf(r.turn * 0.12, -0.12, 0.12))
-	fov = lerpf(68.0, 82.0 if calm else 97.0, _fast) + (0.0 if calm else _kick * 9.0)
+	fov = minf(base_fov + (14.0 if calm else 29.0) * _fast, 112.0) + (0.0 if calm else _kick * 9.0)

@@ -24,6 +24,10 @@ var shade := Shade.new()
 var fade := Fade.new()
 var cities := Cities.new()
 var world := World.new()
+var graphics := Graphics.new()
+var benchmark := Benchmark.new()
+var _moved := Vector3.ZERO       ## Verschiebung des Ursprungs seit dem letzten Bild
+var _amounts := {}               ## Teilchen bei voller Einstellung
 var _city_beam: MeshInstance3D   ## Lichtsäule über dem nächsten Ziel in der Stadt
 var _city_goal := Vector3.ZERO   ## Punkt, den das Spiel selbst gesetzt hat
 var _goal_wait := 0.0
@@ -108,7 +112,9 @@ func _ready() -> void:
 		trial.save_path = ""
 	add_child(trial)
 	trial.setup(runner, courses)
-	hud.menu.grass_toggled.connect(func(on: bool) -> void: planet.grass_enabled = on)
+	graphics.main = self
+	hud.menu.graphics = graphics
+	hud.menu.test_picked.connect(_test_pc)
 	hud.menu.guide_toggled.connect(func(on: bool) -> void: hud.guide.enabled = on)
 	hud.menu.guide_reset.connect(hud.guide.forget)
 	if bot.is_valid():
@@ -123,7 +129,16 @@ func _ready() -> void:
 	_build_world()
 	_build_fade()
 	hud.guide.cam = cam
+	if not bot.is_valid():
+		graphics.load_file()
 	add_child(hud)
+	add_child(graphics)
+	graphics.fps_label = hud.fps
+	graphics.apply()
+	benchmark.main = self
+	benchmark.graphics = graphics
+	add_child(benchmark)
+	benchmark.finished.connect(_on_tested)
 
 	planet.shifted.connect(_on_shifted)
 	runner.stepped.connect(sounds.step)
@@ -154,6 +169,35 @@ func _ready() -> void:
 		else:
 			_spawn(world.where)
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if not graphics.values.tested and DisplayServer.get_name() != "headless":
+			_test_pc.call_deferred()
+
+
+# --- Grafik ----------------------------------------------------------------------
+
+func _test_pc() -> void:
+	if net.active():
+		hud.toast("Leave the world first, the test stops your game")
+		return
+	hud.open_menu(false)
+	benchmark.run()
+
+
+func _on_tested(found: Dictionary, report: String) -> void:
+	# Wer abbricht, wird nicht bei jedem Start wieder gefragt.
+	graphics.values.tested = true
+	graphics.store()
+	hud.open_menu(true)
+	hud.menu.propose(found, report)
+
+
+func particle_share(part: float) -> void:
+	for p: CPUParticles3D in [_dust, _splash, _thump, _sparks]:
+		if not _amounts.has(p):
+			_amounts[p] = p.amount
+		var n := maxi(4, roundi(_amounts[p] * part))
+		if p.amount != n:
+			p.amount = n
 
 
 ## Taste R abseits der Strecken. Kein Fluchtweg aus der Nacht: Es geht nur aus dem Licht und ohne Ladung.
@@ -284,11 +328,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not bot.is_valid() and not hud.busy():
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not bot.is_valid() and not hud.busy() and not benchmark.running:
 		hud.open_menu(true)
 
 
 func _process(delta: float) -> void:
+	if benchmark.running:
+		return
 	# Allein hält das offene Menü die Welt an, mit Mitspielern läuft sie weiter.
 	var halted := not bot.is_valid() and net.state == Net.SOLO and (hud.menu.visible or hud.map_open)
 	sounds.hush(halted)
@@ -309,6 +355,10 @@ func _process(delta: float) -> void:
 	country.mason_mat.set_shader_parameter("night", smoothstep(0.06, -0.12, daylight.sun_dir.dot(runner.up)))
 	planet.update_around(runner.position, runner.velocity(), delta)
 	cam.follow(runner, planet, delta)
+	if cam.compositor:
+		for e: MotionBlur in cam.compositor.compositor_effects:
+			e.feed(cam, runner.position + runner.up * 0.9, _moved, delta)
+	_moved = Vector3.ZERO
 	var eye := planet.altitude(cam.position)
 	planet.set_submerged(eye < -0.5)
 	for way in highways:
@@ -710,6 +760,7 @@ func _visit(id: int) -> void:
 func _on_shifted(offset: Vector3) -> void:
 	runner.position -= offset
 	cam.position -= offset
+	_moved += offset
 	for t in _trails:
 		t.shift(offset)
 	_ring.position -= offset

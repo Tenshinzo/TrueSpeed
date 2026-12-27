@@ -67,7 +67,7 @@ func _process(delta: float) -> bool:
 		if away < 400.0 and _main.planet.altitude(p.place()) < _main.planet.floor_alt(p.place()) - 0.1:
 			_under += 1
 	_since += delta * float(_started)
-	if _since < 58.0 and _t < 90.0:
+	if _since < (59.5 if _host else 57.0) and _t < 90.0:
 		return false
 	var ok: bool = _done and _met > 40.0 and _closest < 100.0 and _top > 80.0 and _under == 0 and _said and _main.cities.lit(0) and _main.world.data.size() == 3 and _main.world.guest != _host
 	print("%s: %s | Ziel %s, sichtbar %.0f s, nächster Abstand %.0f m, Tempo des anderen %.0f km/h, im Boden %d, Chat %s, Welt %s" % [

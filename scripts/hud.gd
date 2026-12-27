@@ -13,7 +13,7 @@ const GOAL := Color(0.72, 0.45, 1.0)      ## Navigationspunkt
 const TRAIL_SECONDS := 40.0
 const MINI := 120.0             ## Radius der Minimap
 
-var effects := true
+var edge_blur := 1.0            ## Unschärfe am Rand, solange die volle Bewegungsunschärfe aus ist
 var places: Places
 var runner: Runner
 var sun_lon := 0.0
@@ -54,6 +54,7 @@ var _shock := 1.0
 var _trail := PackedVector3Array()
 var _trail_wait := 0.0
 var _area_label := Label.new()
+var fps := Label.new()
 var _area_tween: Tween
 
 
@@ -77,6 +78,7 @@ func _ready() -> void:
 	_label(_hint, 22, Control.PRESET_BOTTOM_LEFT, Rect2(300, -74, 900, 40), HORIZONTAL_ALIGNMENT_LEFT)
 	_label(_toast, 40, Control.PRESET_CENTER_TOP, Rect2(-500, 130, 1000, 60), HORIZONTAL_ALIGNMENT_CENTER)
 	_toast.modulate.a = 0.0
+	_label(fps, 20, Control.PRESET_TOP_LEFT, Rect2(16, 10, 160, 28), HORIZONTAL_ALIGNMENT_LEFT)
 	_label(_area_label, 30, Control.PRESET_BOTTOM_LEFT, Rect2(32, -322, 600, 44), HORIZONTAL_ALIGNMENT_LEFT)
 	_hint.text = "W ride    E shift up    Left mouse drift    M map    Esc menu    Enter chat"
 	create_tween().tween_property(_hint, "modulate:a", 0.0, 2.0).set_delay(16.0)
@@ -120,7 +122,6 @@ func _ready() -> void:
 	menu.trial = trial
 	menu.describe = _describe
 	menu.closed.connect(open_menu.bind(false))
-	menu.effects_toggled.connect(func(on: bool) -> void: effects = on)
 	chat.alone = func() -> bool: return not net.active()
 	add_child(chat)
 	add_child(menu)
@@ -164,9 +165,9 @@ func update(delta: float) -> void:
 	_mach.text = "km/h    Mach " + ("%.2f" % (s / Runner.MACH))
 	_amount = lerpf(_amount, pow(clampf((s - 60.0) / 950.0, 0.0, 1.0), 0.55), 1.0 - exp(-4.0 * delta))
 	_shock = minf(1.0, _shock + delta * 1.5)
-	_fx.visible = effects and (_amount > 0.02 or _shock < 1.0)
+	_fx.visible = _amount * edge_blur > 0.02 or _shock < 1.0
 	var fx: ShaderMaterial = _fx.material
-	fx.set_shader_parameter("amount", _amount)
+	fx.set_shader_parameter("amount", _amount * edge_blur)
 	fx.set_shader_parameter("shock", _shock)
 	fx.set_shader_parameter("aspect", _fx.size.x / maxf(_fx.size.y, 1.0))
 	_dash.queue_redraw()

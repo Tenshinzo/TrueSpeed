@@ -17,7 +17,6 @@ const CELLS := 32
 const ROOT_DEPTH := 2
 const TREE_DEPTH := 7       ## Baumfelder: rund 390 m Kantenlänge
 const GRASS_DEPTH := 11     ## Grasfelder: rund 24 m Kantenlänge
-const SPLIT := 1.9
 const GRASS := 0
 const TREES := 1
 
@@ -49,7 +48,11 @@ class Field:
 var ox := 0.0
 var oy := RADIUS
 var oz := 0.0
-var grass_enabled := true
+var split := 1.9            ## wie früh sich Kacheln teilen, siehe Graphics
+var sight := 10000.0        ## Boden dahinter liegt ganz im Dunst
+var tree_radius := 4        ## in Feldern
+var grass_radius := 5
+var grass_density := 1.0
 
 var _continent := FastNoiseLite.new()
 var _mountain := FastNoiseLite.new()
@@ -372,6 +375,7 @@ func _scan(speed: float) -> void:
 	var up := up_at(_p)
 	var alt := maxf(altitude(_p), 0.0) + 20.0
 	var reach := acos(RADIUS / (RADIUS + alt)) + acos(RADIUS / (RADIUS + 600.0))
+	reach = minf(reach, (sight * 1.35 + alt * 4.0) / RADIUS)
 	var n := 1 << ROOT_DEPTH
 	for face in 6:
 		for i in n:
@@ -388,10 +392,10 @@ func _scan(speed: float) -> void:
 			t.shown = on
 			t.node.visible = on
 		if t.used < _clock - 5.0 and t.size < FACE_EDGE / (1 << ROOT_DEPTH) * 0.9:
-			t.node.queue_free()
+			_drop_tile(t)
 			_tiles.erase(key)
-	_scan_field(TREES, TREE_DEPTH, 4 if speed < 500.0 else 5, alt < 2500.0, up)
-	_scan_field(GRASS, GRASS_DEPTH, 5, grass_enabled and speed < 190.0 and altitude(_p) - floor_alt(_p) < 100.0, up)
+	_scan_field(TREES, TREE_DEPTH, tree_radius if speed < 500.0 else maxi(tree_radius, 5), alt < 2500.0, up)
+	_scan_field(GRASS, GRASS_DEPTH, grass_radius, grass_radius > 0 and speed < 190.0 and altitude(_p) - floor_alt(_p) < 100.0, up)
 	_wanted.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 
 
@@ -401,7 +405,7 @@ func _visit(face: int, depth: int, i: int, j: int) -> void:
 	t.used = _clock
 	var c := t.node.position
 	var d := minf(c.distance_to(_p), c.distance_to(_ahead))
-	if depth < _max_depth and d < t.size * SPLIT:
+	if depth < _max_depth and d < t.size * split:
 		var ready := true
 		for k in 4:
 			var ci := i * 2 + (k & 1)
@@ -446,7 +450,7 @@ func _scan_field(kind: int, depth: int, radius: int, on: bool, up: Vector3) -> v
 	var foot := _p - up * altitude(_p)
 	for key: int in layer.keys():
 		if not on or layer[key].node.position.distance_to(foot) > (radius + 2.5) * size:
-			layer[key].node.queue_free()
+			_drop_field(kind, layer[key])
 			layer.erase(key)
 	if not on:
 		return
@@ -785,15 +789,56 @@ static func _append_instance(buf: PackedFloat32Array, p: Vector3, up: Vector3, y
 
 # --- Einhängen (Hauptthread) ------------------------------------------------
 
+# Ausgediente Knoten und Netze wandern in einen Vorrat statt in den Müll. Das spart bei hohem
+# Tempo hunderte Neuanlagen pro Sekunde.
+var _spare_tiles: Array[MeshInstance3D] = []
+var _spare_fields: Array[Array] = [[], []]
+
+
+func _drop_tile(t: Tile) -> void:
+	if _spare_tiles.size() > 160:
+		t.node.queue_free()
+		return
+	t.node.visible = false
+	_spare_tiles.append(t.node)
+
+
+func _drop_field(kind: int, f: Field) -> void:
+	if _spare_fields[kind].size() > 40:
+		f.node.queue_free()
+		return
+	f.node.visible = false
+	_spare_fields[kind].append(f.node)
+
+
+## Reichweite in Metern und Dichte des Grases
+func set_grass(far: float, density: float) -> void:
+	grass_radius = ceili(far / (FACE_EDGE / (1 << GRASS_DEPTH)))
+	grass_density = density
+	grass_material.set_shader_parameter("reach", far)
+	for f: Field in _fields[GRASS].values():
+		for part: Array in f.parts:
+			part[0].visible_instance_count = _grass_count(part[0].instance_count)
+
+
+func _grass_count(all: int) -> int:
+	return -1 if grass_density > 0.99 else int(all * grass_density)
+
+
 func _add_tile(r: Dictionary) -> void:
-	var mesh := ArrayMesh.new()
+	var node: MeshInstance3D = _spare_tiles.pop_back() if _spare_tiles else null
+	if not node:
+		node = MeshInstance3D.new()
+		node.mesh = ArrayMesh.new()
+		add_child(node)
+	var mesh: ArrayMesh = node.mesh
+	mesh.clear_surfaces()
 	var cut: bool = r.arrays[Mesh.ARRAY_CUSTOM0] != null
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, r.arrays, [], {},
 		Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT if cut else 0)
 	mesh.surface_set_material(0, cut_material if cut else ground_material)
 	var t := Tile.new()
-	t.node = MeshInstance3D.new()
-	t.node.mesh = mesh
+	t.node = node
 	t.size = r.size
 	t.center = r.center
 	t.dir = Vector3(r.center[0], r.center[1], r.center[2]).normalized()
@@ -802,33 +847,44 @@ func _add_tile(r: Dictionary) -> void:
 	t.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if r.size < 250.0 \
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	t.node.position = _local(t.center)
-	add_child(t.node)
+	t.node.reset_physics_interpolation()
 	_tiles[r.key] = t
 
 
 func _add_field(r: Dictionary) -> void:
 	var kind: int = r.key & 3
 	var f := Field.new()
-	f.node = Node3D.new()
+	var spare: Array = _spare_fields[kind]
+	f.node = spare.pop_back() if spare else null
+	if f.node:
+		f.node.visible = true
+	else:
+		f.node = Node3D.new()
+		for k in r.bufs.size():
+			var fresh := MultiMeshInstance3D.new()
+			fresh.multimesh = MultiMesh.new()
+			fresh.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+			fresh.multimesh.use_colors = true
+			if kind == GRASS:
+				fresh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			f.node.add_child(fresh)
+		add_child(f.node)
 	f.center = r.center
 	f.trees = r.trees
 	f.node.position = _local(f.center)
 	for k in r.bufs.size():
-		if r.bufs[k].is_empty():
+		var mmi: MultiMeshInstance3D = f.node.get_child(k)
+		mmi.visible = not r.bufs[k].is_empty()
+		if not mmi.visible:
 			continue
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
+		var mm := mmi.multimesh
 		mm.mesh = _field_mesh(kind, false, k)
+		mm.visible_instance_count = -1
 		mm.instance_count = r.bufs[k].size() / 16
 		mm.buffer = r.bufs[k]
-		f.parts.append([mm, k])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
 		if kind == GRASS:
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		f.node.add_child(mmi)
-	add_child(f.node)
+			mm.visible_instance_count = _grass_count(mm.instance_count)
+		f.parts.append([mm, k])
 	_fields[kind][r.key] = f
 
 

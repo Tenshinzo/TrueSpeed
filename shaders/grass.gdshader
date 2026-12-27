@@ -3,11 +3,12 @@ render_mode cull_disabled;
 #include "res://shaders/toon.gdshaderinc"
 uniform vec3 pusher;            // Position der Figur
 uniform float push = 0.0;       // wie stark das Gras ausweicht
+uniform float reach = 118.0;
 uniform vec3 up_dir = vec3(0.0, 1.0, 0.0);
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
-	VERTEX *= 1.0 - smoothstep(75.0, 118.0, distance(root, CAMERA_POSITION_WORLD));
+	VERTEX *= 1.0 - smoothstep(reach * 0.62, reach, distance(root, CAMERA_POSITION_WORLD));
 	float t = TIME * 3.0 + float(INSTANCE_ID) * 0.7;
 	VERTEX.xz += vec2(sin(t), cos(t * 0.8)) * 0.12 * VERTEX.y;
 	vec3 away = root - pusher;

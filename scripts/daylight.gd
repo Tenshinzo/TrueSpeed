@@ -5,6 +5,7 @@ extends Node3D
 
 static var day := 1800.0         ## Sekunden pro Tag, je Welt wählbar (World.PACES)
 
+var sight := 10000.0              ## Sichtweite aus den Grafikeinstellungen
 var sun_dir := Vector3.UP
 var sun_lon := 0.0
 var sun: DirectionalLight3D
@@ -25,6 +26,10 @@ func _ready() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	if Graphics.modern():
+		# Die Farben sind so abgestimmt, wie sie das ältere Verfahren zeigt.
+		env.adjustment_enabled = true
+		env.adjustment_color_correction = tone()
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_depth_begin = 120.0
@@ -42,6 +47,25 @@ func _ready() -> void:
 	_moon = DirectionalLight3D.new()
 	_moon.light_color = Color(0.55, 0.68, 1.0)
 	add_child(_moon)
+
+
+static func tone() -> GradientTexture1D:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array()
+	var at := PackedFloat32Array()
+	var tones := PackedColorArray()
+	for i in 65:
+		var x := pow(i / 64.0, 1.5)
+		var y := pow((x + 0.055) / 1.055, 2.4) if x > 0.04045 else x / 12.92
+		at.append(x)
+		tones.append(Color(y, y, y))
+	g.offsets = at
+	g.colors = tones
+	var t := GradientTexture1D.new()
+	t.use_hdr = true
+	t.width = 1024
+	t.gradient = g
+	return t
 
 
 ## Stellt die Uhr: part = Anteil des hellen Tages, der hier schon vorbei ist
@@ -73,7 +97,7 @@ func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) ->
 	env.ambient_light_energy = lerpf(0.55, 0.45, night)
 	env.fog_light_color = Color(pow(horizon.r, 1.2), pow(horizon.g, 1.2), pow(horizon.b, 1.2))
 	env.fog_depth_begin = 120.0
-	env.fog_depth_end = 10500.0 + maxf(alt, 0.0) * 3.0
+	env.fog_depth_end = sight * 1.05 + maxf(alt, 0.0) * 3.0
 	env.fog_depth_curve = 0.62
 	env.fog_sky_affect = 0.0
 	if eye < -0.5:

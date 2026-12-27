@@ -9,18 +9,36 @@ const LOOP_RMS := 0.13          ## gemeinsame Lautheit aller Antriebe
 ## Kleine Abstufung in Dezibel: Board, Bike, Düse, Gleiten
 const LOOP_DB: Array[float] = [-1.0, 0.0, 0.0, -0.5]
 
+const POOL := 16
+
+
+## Ein kurzer Klang mit seinen Werten. Gespielt wird er von einem freien Spieler aus dem Vorrat.
+class Shot:
+	var stream: AudioStream
+	var volume_db := 0.0
+	var pitch_scale := 1.0
+	var max_polyphony := 1
+	var owner: Sounds
+
+	func play() -> void:
+		if is_instance_valid(owner):
+			owner.shoot(self)
+
+
+var _pool: Array[AudioStreamPlayer] = []
+var _turn := 0
 var _loops: Array[AudioStreamPlayer] = []
 var _mix: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var _wind := AudioStreamPlayer.new()
 var _rail := AudioStreamPlayer.new()
-var _step := AudioStreamPlayer.new()
-var _land := AudioStreamPlayer.new()
-var _whoosh := AudioStreamPlayer.new()
-var _click := AudioStreamPlayer.new()
-var _boom := AudioStreamPlayer.new()
-var _splash := AudioStreamPlayer.new()
-var _thud := AudioStreamPlayer.new()
-var _crash := AudioStreamPlayer.new()
+var _step := Shot.new()
+var _land := Shot.new()
+var _whoosh := Shot.new()
+var _click := Shot.new()
+var _boom := Shot.new()
+var _splash := Shot.new()
+var _thud := Shot.new()
+var _crash := Shot.new()
 var _rail_mix := 0.0
 var _duck := 0.0
 var _skid := AudioStreamPlayer.new()
@@ -28,9 +46,9 @@ var _skid_mix := 0.0
 var _skid_goal := 0.0
 var _charge := 0.0
 var _bells := {}                ## je Technik eine eigene Klangfarbe, die Tonhöhe folgt der Kette
-var _chime := AudioStreamPlayer.new()
-var _radio := AudioStreamPlayer.new()
-var _triumph := AudioStreamPlayer.new()
+var _chime := Shot.new()
+var _radio := Shot.new()
+var _triumph := Shot.new()
 var _quiet := false             ## Spiel angehalten
 
 ## d-Moll-Pentatonik, passt zu jedem Akkord der Tagesmusik
@@ -46,6 +64,11 @@ const TIMBRES := {
 
 
 func _ready() -> void:
+	for i in POOL:
+		var p := AudioStreamPlayer.new()
+		p.bus = bus(&"Effekte")
+		add_child(p)
+		_pool.append(p)
 	seed(7)
 	for g in 4:
 		var p := _player(_wav(engine_loop(g), true), -80.0)
@@ -62,23 +85,18 @@ func _ready() -> void:
 	_setup(_thud, _wav(_level(_shape(_noise(0.35, 0.10), 14.0), 0.13)), -4.0)
 	_setup(_crash, _wav(_level(_blend(_shape(_noise(1.0, 0.30), 5.0), _shape(_tones(1.0, [[310.0, 0.5], [523.0, 0.35], [871.0, 0.3], [1290.0, 0.2]], 3.0), 7.0), 0.35), 0.15)), 0.0)
 	for kind: StringName in TIMBRES:
-		var p := AudioStreamPlayer.new()
+		var p := Shot.new()
 		_setup(p, _wav(_level(_bell(TIMBRES[kind][0], TIMBRES[kind][1]), 0.07)), -3.0)
 		p.max_polyphony = 4
-		p.bus = bus(&"Effekte")
 		_bells[kind] = p
 	_setup(_chime, _wav(_level(_fanfare(), 0.09)), -2.0)
-	_chime.bus = bus(&"Effekte")
 	_setup(_radio, _wav(_level(_shape(_tones(0.16, [[1174.0, 1.0], [2349.0, 0.25]], 1.0), 14.0), 0.09)), -20.0)
-	_radio.bus = bus(&"Effekte")
 	_setup(_triumph, _wav(_level(_ascent(), 0.10)), -1.0)
-	_triumph.bus = bus(&"Effekte")
 	randomize()
 	for p: AudioStreamPlayer in _loops + [_rail]:
 		p.bus = bus(&"Antrieb")
 	_wind.bus = bus(&"Wind")
-	for p: AudioStreamPlayer in [_step, _land, _whoosh, _click, _boom, _splash, _skid, _thud, _crash]:
-		p.bus = bus(&"Effekte")
+	_skid.bus = bus(&"Effekte")
 	_step.max_polyphony = 3
 	_thud.max_polyphony = 3
 	for p: AudioStreamPlayer in _loops + [_wind, _rail, _skid]:
@@ -201,7 +219,7 @@ func skid(on: bool) -> void:
 
 ## Gelungene Technik: Jede weitere in der Kette klingt eine Stufe höher.
 func technique(kind: StringName, chain: int) -> void:
-	var p: AudioStreamPlayer = _bells[kind]
+	var p: Shot = _bells[kind]
 	p.pitch_scale = pow(2.0, (LADDER[mini(chain, LADDER.size()) - 1] - LADDER[0]) / 12.0)
 	p.play()
 
@@ -427,7 +445,33 @@ func _player(stream: AudioStream, db: float) -> AudioStreamPlayer:
 	return p
 
 
-func _setup(p: AudioStreamPlayer, stream: AudioStream, db: float) -> void:
+func _setup(p: Object, stream: AudioStream, db: float) -> void:
 	p.stream = stream
 	p.volume_db = db
-	add_child(p)
+	if p is Shot:
+		p.owner = self
+	else:
+		add_child(p)
+
+
+## Einmaliger Klang aus dem Vorrat. Ist keiner frei, weicht der am längsten laufende.
+func shoot(shot: Shot) -> void:
+	var same := 0
+	var oldest: AudioStreamPlayer
+	var pick: AudioStreamPlayer
+	for p in _pool:
+		if not p.playing:
+			pick = p
+		elif p.stream == shot.stream:
+			same += 1
+			if not oldest or p.get_playback_position() > oldest.get_playback_position():
+				oldest = p
+	if same >= shot.max_polyphony:
+		pick = oldest
+	if not pick:
+		pick = _pool[_turn % _pool.size()]
+		_turn += 1
+	pick.stream = shot.stream
+	pick.volume_db = shot.volume_db
+	pick.pitch_scale = shot.pitch_scale
+	pick.play()
