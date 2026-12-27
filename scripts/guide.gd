@@ -71,6 +71,8 @@ func _ready() -> void:
 
 func setup(runner: Runner, hud: Hud) -> void:
 	_runner = runner
+	runner.skill.scored.connect(func(kind: StringName, _chain: int, _gain: float) -> void:
+		_did[{Skill.SURF: "surfen", Skill.DRIFT: "schub", Skill.LANDING: "landung"}.get(kind, "")] = true)
 	_hud = hud
 	if save_path and _file.load(save_path) == OK:
 		for id in _file.get_section_keys("gesehen") if _file.has_section("gesehen") else PackedStringArray():
@@ -231,6 +233,7 @@ func _teach() -> void:
 	var r := _runner
 	var has := func(key: String) -> Callable: return func() -> bool: return _did.has(key)
 	var both := func(keys: Array) -> Callable: return func() -> bool: return keys.all(func(k: String) -> bool: return _did.has(k))
+	var on_trial := func() -> bool: return r.on_trial
 	var riding := func() -> bool: return r.gear >= Runner.BOARD and not r.down()
 
 	if r.down():
@@ -260,6 +263,14 @@ func _teach() -> void:
 			[["W: run", has.call("laufen")], ["Mouse: look around", has.call("umsehen")]])
 		if _known.has("start"):
 			_first("board", "Press E to hop on your board. Q shifts back down.", riding)
+		return
+	if r.on_trial and r.speed > 25.0:
+		_first("energie", "The sun bar is your energy. It fills in sunlight and with every technique. The fuller it is, the faster you can go.",
+			func() -> bool: return r.skill.energy > 0.6, on_trial)
+		_first("surfen", "Hold Ctrl while going downhill to surf the slope, then let go as it climbs again. You gain speed and energy.",
+			has.call("surfen"), on_trial)
+		_first("schub", "Drift through a corner until the ring is full, then let go for a boost.", has.call("schub"), on_trial)
+		_first("landung", "Land along the slope instead of slamming into it. A perfect landing gives you speed and energy.", has.call("landung"), on_trial)
 		return
 	if r.shift_ready >= 0.0:
 		var from := r.gear

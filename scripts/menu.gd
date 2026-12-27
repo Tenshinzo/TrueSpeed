@@ -1,6 +1,6 @@
 class_name Menu
 extends ColorRect
-## Menü mit fünf Seiten: Mitspieler, Ton und Mikrofon, Spiel, Steuerung, Fehler melden.
+## Menü mit sechs Seiten: Mitspieler, Strecken, Ton und Mikrofon, Spiel, Steuerung, Fehler melden.
 
 signal grass_toggled(on: bool)
 signal calm_toggled(on: bool)
@@ -10,22 +10,23 @@ signal guide_reset
 signal closed
 signal visit(id: int)
 signal color_picked(c: Color)
+signal trial_picked(c: Course)
 
 const SETTINGS := "user://settings.cfg"
 const HELP := [
 	["W A S D", "Ride, steer, brake. Highway tunnel: A and D change lanes"],
 	["Mouse", "Look around and steer, in flight also up and down"],
-	["Left mouse button or Shift", "Drift, for tight corners with board and bike"],
+	["Left mouse button or Shift", "Drift through corners. Hold it to charge a boost, let go to fire it"],
 	["S and drift key", "Emergency stop. S alone brakes gently and never harms a package"],
 	["E or mouse wheel", "Shift up"],
 	["Q", "Shift down"],
 	["Space", "Jump, climb in flight"],
-	["Ctrl or right mouse button", "Land sooner, descend in flight"],
+	["Ctrl or right mouse button", "Downhill: surf the slope. In the air: land sooner. In flight: descend"],
 	["F", "Auto ride"],
 	["M", "World map, right click there sets a waypoint"],
 	["G", "Talk to a client, deliver packages"],
 	["I", "Inventory with money and packages"],
-	["R", "Back to the start"],
+	["R", "Back to the start, on a track: try again"],
 	["Enter or T", "Write in chat"],
 	["V", "Microphone on and off"],
 	["Gamepad", "RT throttle, LT drift, RB / LB shift, A jump, B dive"],
@@ -35,6 +36,7 @@ const SIZE := 22
 var net: Net
 var mic: Mic
 var updater: Updater
+var trial: Trial
 var lan := Lan.new()
 var online := Online.new()
 var reporter := Reporter.new()
@@ -68,6 +70,7 @@ var _send: Button
 var _answer := Label.new()
 var _ticket: Button
 var _wait := 0.0
+var _tracks := VBoxContainer.new()
 
 
 func _ready() -> void:
@@ -91,7 +94,7 @@ func _ready() -> void:
 	box.add_child(head)
 	var title := _text(head, "TrueSpeed", 48)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_text(head, "Version " + Updater.current(), 19, 0.7).size_flags_vertical = Control.SIZE_SHRINK_END
+	_text(head, "%s  %s" % [ProjectSettings.get_setting("application/config/stage", "Version"), Updater.current()], 19, 0.7).size_flags_vertical = Control.SIZE_SHRINK_END
 	_update.add_theme_font_size_override("font_size", SIZE)
 	_update.visible = false
 	_update.pressed.connect(_on_update)
@@ -103,6 +106,7 @@ func _ready() -> void:
 	tabs.add_theme_font_size_override("font_size", SIZE)
 	box.add_child(tabs)
 	_build_players(_page(tabs, "Players"))
+	_build_tracks(_page(tabs, "Tracks"))
 	_build_sound(_page(tabs, "Sound and Microphone"))
 	var game := _page(tabs, "Game")
 	_check(game, "gras", "Show grass", true, func(on: bool) -> void: grass_toggled.emit(on))
@@ -146,6 +150,7 @@ func open(on: bool) -> void:
 		_resume.grab_focus()
 		_fill_devices()
 		_show_details()
+		_show_tracks()
 	else:
 		_test.button_pressed = false
 		_store_profile()
@@ -393,12 +398,33 @@ func _show_people() -> void:
 			_button(row, "Remove", net.kick.bind(id), 120)
 
 
+# --- Strecken ---------------------------------------------------------------------
+
+func _build_tracks(page: VBoxContainer) -> void:
+	_wrapped(_text(page, "Ride a track against the clock. Techniques fill your sun energy, and energy unlocks your top speed. Press R at any time to try again.", 20, 0.8))
+	_tracks.add_theme_constant_override("separation", 10)
+	page.add_child(_tracks)
+
+
+func _show_tracks() -> void:
+	for c in _tracks.get_children():
+		c.queue_free()
+	for c in trial.courses.list:
+		var row := _row(_tracks)
+		_text(row, c.title, 26).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var best := trial.best(c)
+		var medal := Trial.medal_for(c, best) if best > 0.0 else Trial.NO_MEDAL
+		_text(row, "%s  %s" % [Trial.clock(best), Trial.MEDALS[medal].capitalize()] if best > 0.0 else "Gold %s" % Trial.clock(c.par), SIZE) \
+			.add_theme_color_override("font_color", SkillUi.MEDAL_TINTS[medal])
+		_button(row, "Ride", func() -> void: trial_picked.emit(c), 150)
+
+
 # --- Ton und Mikrofon ---------------------------------------------------------------
 
 func _build_sound(page: VBoxContainer) -> void:
 	_slider(page, "lautstaerke", "Master", 50.0, func(v: float) -> void: Sounds.set_volume(v / 100.0))
 	for group: Array in [["stimmen", "Other players' voices", &"Stimmen"], ["antrieb", "Engine and vehicle", &"Antrieb"],
-			["wind", "Wind", &"Wind"], ["geraeusche", "Effects and boom", &"Effekte"]]:
+			["musik", "Music", &"Musik"], ["wind", "Wind", &"Wind"], ["geraeusche", "Effects and boom", &"Effekte"]]:
 		_slider(page, group[0], group[1], 50.0, func(v: float) -> void: Sounds.set_group(group[2], v / 100.0))
 	_text(page, "Microphone", 26)
 	# Wird nicht gespeichert: Nach dem Start ist das Mikrofon immer aus.

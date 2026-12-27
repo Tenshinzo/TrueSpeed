@@ -9,6 +9,9 @@ set "ZIP=%DIR%\godot.zip"
 set "SUM=77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a"
 
 if exist "%EXE%" goto run
+rem Testversion im Unterordner: das schon geladene Godot mitbenutzen
+if exist "%~dp0..\_godot\Godot_v%VER%_win64.exe" set "EXE=%~dp0..\_godot\Godot_v%VER%_win64.exe"
+if exist "%EXE%" goto run
 
 echo Downloading Godot 4.8 once, about 70 MB ...
 if not exist "%DIR%" mkdir "%DIR%"

@@ -19,6 +19,7 @@ var updater := Updater.new()
 var courier := Courier.new()
 var courses := Courses.new()
 var trial := Trial.new()
+var music := Music.new()
 var _beam: MeshInstance3D        ## Lichtsäule über dem Ziel der Lieferung
 var auto_run := false
 var _held := Vector2.ZERO       ## Eingabe, die beim Öffnen von Menü oder Karte anlag
@@ -60,6 +61,8 @@ func _ready() -> void:
 	places.setup(planet, highways, roads)
 	country.setup(planet, places)
 	planet.country = country
+	for c in courses.list:
+		CourseModel.put(c, places)
 	add_child(places)
 	runner.planet = planet
 	runner.highways = highways
@@ -71,9 +74,15 @@ func _ready() -> void:
 	cam.far = 30000.0
 	cam.make_current()
 	add_child(sounds)
+	add_child(music)
 	_build_effects()
 	hud.places = places
 	hud.runner = runner
+	hud.trial = trial
+	if bot.is_valid():
+		trial.save_path = ""
+	add_child(trial)
+	trial.setup(runner, courses)
 	hud.menu.grass_toggled.connect(func(on: bool) -> void: planet.grass_enabled = on)
 	hud.menu.guide_toggled.connect(func(on: bool) -> void: hud.guide.enabled = on)
 	hud.menu.guide_reset.connect(hud.guide.forget)
@@ -82,10 +91,7 @@ func _ready() -> void:
 	hud.menu.calm_toggled.connect(func(on: bool) -> void: cam.calm = on)
 	_build_net()
 	_build_courier()
-	if bot.is_valid():
-		trial.save_path = ""
-	add_child(trial)
-	trial.setup(runner, courses)
+	_build_trial()
 	hud.guide.cam = cam
 	add_child(hud)
 
@@ -214,6 +220,8 @@ func _process(delta: float) -> void:
 	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, eye, delta)
 	hud.sun = daylight.sun_dir
 	sounds.update(runner, delta)
+	music.on_course = trial.state in [Trial.READY, Trial.RUNNING]
+	music.update(runner.speed, runner.skill.flow, 0.0, delta)
 	net.update(delta, cam.position)
 	courier.update(delta)
 	trial.update(delta)
@@ -247,6 +255,24 @@ func _read_input(delta: float) -> void:
 		cam.look(look * delta * Vector2(2.8, 1.8), runner)
 
 
+# --- Zeitlauf und Techniken -----------------------------------------------------
+
+func _build_trial() -> void:
+	hud.menu.trial_picked.connect(func(c: Course) -> void:
+		hud.open_menu(false)
+		start_trial(c))
+	runner.skill.scored.connect(func(kind: StringName, chain: int, _gain: float) -> void:
+		sounds.technique(kind, chain)
+		if kind == Skill.DRIFT or kind == Skill.SURF:
+			cam.kick(0.6))
+	trial.started.connect(func() -> void: sounds.gate(0))
+	trial.passed.connect(func(gate: int, _time: float, _ahead: float) -> void: sounds.gate(gate + 1))
+	trial.finished.connect(func(_time: float, medal: int, _record: bool) -> void:
+		sounds.finish(medal)
+		cam.kick(0.8))
+	trial.failed.connect(func(why: String) -> void: hud.toast(why, Hud.PINK))
+
+
 # --- Lieferungen -------------------------------------------------------------
 
 func _build_courier() -> void:
@@ -266,7 +292,7 @@ func _build_courier() -> void:
 	courier.jumped.connect(func() -> void: hud.toast("Jumped with cargo: half pay"))
 	_teach_courier()
 	runner.flight_denied.connect(func() -> void:
-		hud.toast("No flying on a trial track" if runner.on_trial else "Your cargo is not allowed to fly"))
+		hud.toast("This track is board only" if runner.on_trial else "Your cargo is not allowed to fly"))
 
 	var m := CylinderMesh.new()
 	m.top_radius = 5.0
@@ -400,7 +426,7 @@ func _on_shifted(offset: Vector3) -> void:
 func _on_landed(air: float) -> void:
 	sounds.land(air * 8.0, false)
 	cam.bump(clampf(air * 0.12, 0.0, 0.4))
-	if air > 1.2:
+	if air > 1.2 and not trial.active():
 		hud.toast(("%.1f seconds in the air" % air))
 
 
@@ -412,8 +438,6 @@ func _on_gear(from: int, to: int, perfect: bool) -> void:
 			_flash_time = 0.0
 			_sparks.restart()
 		cam.kick(0.9 if perfect else 0.5)
-		if perfect:
-			hud.toast("PERFECT SHIFT", Hud.CYAN)
 
 
 func _on_boom() -> void:

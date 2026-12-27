@@ -39,6 +39,7 @@ var finish := 0.0
 var gates := PackedFloat32Array()
 var solids := PackedVector4Array()       ## xyz auf der Kugel relativ zur Mitte in Metern, w wie Runner._top
 var posts: Array[Vector2] = []           ## Slalomstangen als (s, u)
+var trace := PackedVector3Array()        ## Verlauf für die Karten
 var lowest := 0.0                ## tiefster Punkt der Bahn
 var par := 60.0                  ## Goldzeit in Sekunden
 
@@ -84,6 +85,8 @@ func setup(d: Vector3, heading: Vector3, natural: Callable) -> void:
 	for i in range(0, n, 10):
 		mid += dir_of(pos[i])
 	middle = mid.normalized()
+	for i in range(0, n, 12):
+		trace.append(dir_of(pos[i]))
 	reach = 0.0
 	for i in range(0, n, 5):
 		reach = maxf(reach, dir_of(pos[i]).distance_to(middle) * Planet.RADIUS)

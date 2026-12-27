@@ -3,9 +3,10 @@ config_version=5
 
 [application]
 
-config/name="TrueSpeed"
+config/name="TrueSpeed Test"
 config/description="An open-world speed game on a round planet."
-config/version="0.5.2"
+config/version="0.6.0"
+config/stage="Stage 1: Test Track"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"

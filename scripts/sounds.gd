@@ -26,6 +26,20 @@ var _duck := 0.0
 var _skid := AudioStreamPlayer.new()
 var _skid_mix := 0.0
 var _skid_goal := 0.0
+var _charge := 0.0
+var _bells := {}                ## je Technik eine eigene Klangfarbe, die Tonhöhe folgt der Kette
+var _chime := AudioStreamPlayer.new()
+
+## d-Moll-Pentatonik, passt zu jedem Akkord der Tagesmusik
+const LADDER: Array[int] = [74, 77, 79, 81, 84, 86, 89, 91]
+## Technik: [Obertöne als Vielfaches und Stärke], Ausklang
+const TIMBRES := {
+	&"surf": [[[1.0, 1.0], [2.0, 0.55], [0.5, 0.3]], 2.4],
+	&"landing": [[[1.0, 1.0], [2.0, 0.4], [3.01, 0.18]], 2.8],
+	&"drift": [[[1.0, 0.9], [1.5, 0.45], [3.0, 0.3], [4.0, 0.12]], 3.6],
+	&"near": [[[2.0, 0.8], [4.02, 0.5], [6.1, 0.2]], 7.0],
+	&"shift": [[[1.0, 0.7], [2.0, 0.7], [4.0, 0.3]], 5.0],
+}
 
 
 func _ready() -> void:
@@ -44,6 +58,14 @@ func _ready() -> void:
 	_setup(_splash, _wav(_level(_shape(_noise(0.9, 0.35), 5.0), 0.13)), -2.0)
 	_setup(_thud, _wav(_level(_shape(_noise(0.35, 0.10), 14.0), 0.13)), -4.0)
 	_setup(_crash, _wav(_level(_blend(_shape(_noise(1.0, 0.30), 5.0), _shape(_tones(1.0, [[310.0, 0.5], [523.0, 0.35], [871.0, 0.3], [1290.0, 0.2]], 3.0), 7.0), 0.35), 0.15)), 0.0)
+	for kind: StringName in TIMBRES:
+		var p := AudioStreamPlayer.new()
+		_setup(p, _wav(_level(_bell(TIMBRES[kind][0], TIMBRES[kind][1]), 0.07)), -3.0)
+		p.max_polyphony = 4
+		p.bus = bus(&"Effekte")
+		_bells[kind] = p
+	_setup(_chime, _wav(_level(_fanfare(), 0.09)), -2.0)
+	_chime.bus = bus(&"Effekte")
 	randomize()
 	for p: AudioStreamPlayer in _loops + [_rail]:
 		p.bus = bus(&"Antrieb")
@@ -105,7 +127,10 @@ func update(r: Runner, delta: float) -> void:
 	_rail_mix = move_toward(_rail_mix, 1.0 if r.on_rail else 0.0, delta * 2.0)
 	_rail.volume_db = linear_to_db(maxf(_rail_mix, 0.0001)) - 5.0
 	_skid_mix = move_toward(_skid_mix, _skid_goal, delta * 6.0)
-	_skid.volume_db = linear_to_db(maxf(_skid_mix, 0.0001)) - 7.0
+	_skid.volume_db = linear_to_db(maxf(_skid_mix, 0.0001)) - 7.0 + _charge * 3.0
+	# Je voller der Drift geladen ist, desto heller klingt er.
+	_charge = lerpf(_charge, r.skill.charge, 1.0 - exp(-10.0 * delta))
+	_skid.pitch_scale = 0.9 + _charge * 0.7
 	# Fahrtwind steigt nur wenig an, sonst addiert er sich zum Antrieb.
 	var k := pow(clampf(r.speed / 700.0, 0.0, 1.0), 0.5)
 	_wind.volume_db = lerpf(_wind.volume_db, linear_to_db(0.0005 + k * 0.42) - _duck * 6.0, 1.0 - exp(-5.0 * delta))
@@ -157,6 +182,23 @@ func skid(on: bool) -> void:
 	_skid_goal = 1.0 if on else 0.0
 
 
+## Gelungene Technik: Jede weitere in der Kette klingt eine Stufe höher.
+func technique(kind: StringName, chain: int) -> void:
+	var p: AudioStreamPlayer = _bells[kind]
+	p.pitch_scale = pow(2.0, (LADDER[mini(chain, LADDER.size()) - 1] - LADDER[0]) / 12.0)
+	p.play()
+
+
+## Tor im Zeitlauf, step = wievieltes
+func gate(step: int) -> void:
+	technique(&"shift", step + 2)
+
+
+func finish(medal: int) -> void:
+	_chime.pitch_scale = [0.75, 0.84, 0.89, 1.0, 1.122][medal]
+	_chime.play()
+
+
 func splash() -> void:
 	_splash.play()
 
@@ -204,6 +246,31 @@ static func _tones(length: float, parts: Array, wobble: float) -> PackedFloat32A
 		for i in out.size():
 			var x := float(i) / out.size()
 			out[i] += sin(TAU * turns * x) * p[1] * (1.0 + 0.18 * sin(TAU * roundf(wobble * length) * x))
+	return out
+
+
+static func _bell(parts: Array, decay: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(1.4 * RATE))
+	var f := 440.0 * pow(2.0, (LADDER[0] - 69) / 12.0)
+	for p: Array in parts:
+		for i in out.size():
+			var t := float(i) / RATE
+			out[i] += sin(TAU * f * p[0] * t) * p[1] * exp(-t * decay * maxf(1.0, p[0] * 0.8)) * minf(1.0, t * 300.0)
+	return out
+
+
+## Kurzer aufsteigender Akkord fürs Ziel
+static func _fanfare() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(2.6 * RATE))
+	var notes: Array[int] = [62, 69, 74, 77, 81, 86]
+	for k in notes.size():
+		var f := 440.0 * pow(2.0, (notes[k] - 69) / 12.0)
+		var from := int(k * 0.09 * RATE)
+		for i in range(from, out.size()):
+			var t := float(i - from) / RATE
+			out[i] += (sin(TAU * f * t) + 0.4 * sin(TAU * f * 2.0 * t) * exp(-t * 4.0)) * exp(-t * 1.9) * minf(1.0, t * 250.0)
 	return out
 
 

@@ -77,7 +77,7 @@ var dive_held := false
 var drift_held := false
 var burden := 0.0                    ## Fracht: 0 = leicht, 1 = so träge wie möglich
 var no_flight := false               ## Fracht darf nicht fliegen
-var on_trial := false                ## im Zeitlauf bleibt man am Boden
+var on_trial := false                ## im Zeitlauf bleibt es beim Board
 var rough := false                   ## neben der Strecke: im Zeitlauf bremst der Boden
 
 var gear := 0
@@ -229,11 +229,14 @@ func launch(g: int, v: float) -> void:
 func shift_up() -> void:
 	if swimming or down() or gear >= FLIGHT or shift_cooldown > 0.0:
 		return
+	if on_trial and gear >= BOARD:
+		flight_denied.emit()
+		return
 	var next := GEARS[gear + 1]
 	if speed < next.ab:
 		shift_denied.emit(next.ab)
 		return
-	if gear + 1 == FLIGHT and (no_flight or on_trial):
+	if gear + 1 == FLIGHT and no_flight:
 		flight_denied.emit()
 		return
 	if gear + 1 == FLIGHT and on_track():
@@ -301,7 +304,7 @@ func advance(delta: float) -> void:
 
 ## Der Extraschub zählt nur, wenn man die Schwelle gerade erst durch Beschleunigen erreicht hat.
 func _update_shift_window(delta: float) -> void:
-	if gear >= FLIGHT or gear == RUN or (gear == BIKE and (no_flight or on_trial)):
+	if gear >= FLIGHT or gear == RUN or (gear == BIKE and no_flight) or on_trial:
 		shift_ready = -1.0
 		return
 	var ready: bool = speed >= GEARS[gear + 1].ab

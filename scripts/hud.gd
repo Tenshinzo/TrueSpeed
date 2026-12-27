@@ -25,6 +25,8 @@ var menu := Menu.new()
 var chat := Chat.new()
 var deliveries := CourierUi.new()
 var guide := Guide.new()
+var skill := SkillUi.new()
+var trial: Trial
 
 var _speed := Label.new()
 var _mach := Label.new()
@@ -94,6 +96,8 @@ func _ready() -> void:
 	_mic_mark.draw.connect(_draw_mic)
 	add_child(_mic_mark)
 
+	add_child(skill)
+	skill.setup(runner, trial)
 	add_child(guide)
 	add_child(deliveries)
 	deliveries.toggled.connect(func(on: bool) -> void:
@@ -101,6 +105,7 @@ func _ready() -> void:
 	guide.setup(runner, self)
 	_build_globe()
 	menu.net = net
+	menu.trial = trial
 	menu.describe = _describe
 	menu.closed.connect(open_menu.bind(false))
 	menu.effects_toggled.connect(func(on: bool) -> void: effects = on)
@@ -162,6 +167,7 @@ func update(delta: float) -> void:
 	m.set_shader_parameter("reach", _reach)
 	deliveries.update(delta)
 	guide.update(delta)
+	skill.update(delta)
 	_hint.visible = guide.showing().is_empty()
 	_mini_mark.queue_redraw()
 	_mic_mark.queue_redraw()
@@ -323,6 +329,10 @@ func _mini_line(dirs: PackedVector3Array, step: int, c: Color, width: float, fad
 
 
 func _draw_mini() -> void:
+	for c in runner.courses.list:
+		if c.middle.angle_to(runner.up) < _reach + 0.12:
+			_mini_line(c.trace, 1, INK, 7.0)
+			_mini_line(c.trace, 1, ACCENT, 4.0)
 	for r in places.roads.ramps:
 		if r.middle.angle_to(runner.up) < _reach + 0.03:
 			_draw_ramp(_mini_mark, r, _inside_mini, 5.5 if r == runner.exit_ahead else 4.0)
@@ -397,7 +407,7 @@ func _build_globe() -> void:
 	_globe_mark.draw.connect(_draw_globe_mark)
 	_globe_back.add_child(_globe_mark)
 	var info := Label.new()
-	info.text = "World map    Drag: rotate    Mouse wheel: zoom    M or Esc: close    yellow houses: towns with jobs\nRight click: set a waypoint, click it again to remove it\nblue: highways    yellow: on-ramps    pink: exits\nwhite: your last 40 seconds"
+	info.text = "World map    Drag: rotate    Mouse wheel: zoom    M or Esc: close    yellow houses: towns with jobs\nRight click: set a waypoint, click it again to remove it\nblue: highways    yellow: on-ramps    pink: exits    orange: trial tracks\nwhite: your last 40 seconds"
 	info.position = Vector2(40, 30)
 	info.add_theme_font_size_override("font_size", 22)
 	info.add_theme_color_override("font_outline_color", INK)
@@ -532,6 +542,15 @@ func _globe_line(dirs: PackedVector3Array, step: int, c: Color, width: float) ->
 
 
 func _draw_globe_mark() -> void:
+	for c in runner.courses.list:
+		if c.middle.dot(_globe_center) > 0.05:
+			_globe_line(c.trace, 1, INK, 7.0)
+			_globe_line(c.trace, 1, ACCENT, 4.0)
+			var p := _to_globe(c.dir)
+			if _zoom > 1.4 and p.is_finite():
+				var f := _globe_mark.get_theme_default_font()
+				_globe_mark.draw_string_outline(f, p + Vector2(13, 6), c.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 7, INK)
+				_globe_mark.draw_string(f, p + Vector2(13, 6), c.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, ACCENT.lightened(0.5))
 	for r in places.roads.ramps:
 		if r.middle.dot(_globe_center) > 0.05:
 			_draw_ramp(_globe_mark, r, _to_globe, 4.0 if _zoom > 1.6 else 2.5)

@@ -1,0 +1,50 @@
+class_name Music
+extends Node
+## Musik aus gleich langen Schichten, die immer gemeinsam laufen. Tempo, Flow und Dunkelheit
+## bestimmen nur, wie laut jede Schicht ist. Die Schichten entstehen mit tools/music/render.js.
+
+const LAYERS: Array[String] = ["flaeche", "zupfen", "bass", "takt", "schlagzeug", "melodie", "nachtflaeche", "herzschlag", "nachtmotiv"]
+const BASE_DB := -1.0            ## bei Regler auf 50 %
+
+var on_course := false           ## auf Strecken sind Bass und Takt sofort da
+var _streams := AudioStreamSynchronized.new()
+var _player := AudioStreamPlayer.new()
+var _level: Array[float] = []
+
+
+func _ready() -> void:
+	_streams.stream_count = LAYERS.size()
+	for i in LAYERS.size():
+		var s: AudioStreamOggVorbis = load("res://assets/music/%s.ogg" % LAYERS[i])
+		s.loop = true
+		_streams.set_sync_stream(i, s)
+		_streams.set_sync_stream_volume(i, -60.0)
+		_level.append(0.0)
+	_player.stream = _streams
+	_player.bus = Sounds.bus(&"Musik")
+	_player.volume_db = BASE_DB
+	add_child(_player)
+	_player.play()
+
+
+## kmh = Tempo, flow und dark von 0 bis 1
+static func mix(kmh: float, flow: float, dark: float, course := false) -> Array[float]:
+	var day := cos(dark * PI * 0.5)
+	var night := sin(dark * PI * 0.5)
+	var beat := maxf(_ramp(kmh, 450.0, 750.0), 1.0 if course else 0.0)
+	var bass := maxf(_ramp(kmh, 250.0, 450.0), 1.0 if course else 0.0)
+	return [day * (1.0 - 0.35 * flow), day * _ramp(kmh, 60.0, 200.0), day * bass, day * beat,
+		day * _ramp(flow, 0.35, 0.6), day * _ramp(flow, 0.7, 0.95),
+		night, night * _ramp(dark, 0.4, 0.9), night * _ramp(kmh, 60.0, 200.0)]
+
+
+static func _ramp(x: float, a: float, b: float) -> float:
+	return clampf((x - a) / (b - a), 0.0, 1.0)
+
+
+func update(speed: float, flow: float, dark: float, delta: float) -> void:
+	var goal := mix(speed * 3.6, flow, dark, on_course)
+	for i in goal.size():
+		# Schichten kommen zügig und gehen langsam, damit nichts flattert.
+		_level[i] = move_toward(_level[i], goal[i], delta * (1.2 if goal[i] > _level[i] else 0.45))
+		_streams.set_sync_stream_volume(i, linear_to_db(maxf(_level[i], 0.001)))
