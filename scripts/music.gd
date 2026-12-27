@@ -3,12 +3,19 @@ extends Node
 ## Musik aus gleich langen Schichten, die immer gemeinsam laufen. Tempo, Flow und Dunkelheit
 ## bestimmen nur, wie laut jede Schicht ist. Die Schichten entstehen mit tools/music/render.js.
 
-const LAYERS: Array[String] = ["flaeche", "zupfen", "bass", "takt", "schlagzeug", "melodie", "nachtflaeche", "herzschlag", "nachtmotiv"]
+const LAYERS: Array[String] = ["flaeche", "zupfen", "bass", "takt", "schlagzeug", "melodie", "nachtflaeche", "herzschlag", "nachtmotiv",
+	"stadt1", "stadt2", "stadt3", "stadt4", "stadt5"]
+const CITY := 9                  ## ab hier folgt je Stadt ihr Instrument
 const BASE_DB := -1.0            ## bei Regler auf 50 %
+const PATIENCE := 240.0          ## nach so langer Ruhe schweigt die Musik
 
 var on_course := false           ## auf Strecken sind Bass und Takt sofort da
 var calm := false                ## an der Basis bleibt es bei Fläche und einzelnen Tönen
 var panic := 0.0                 ## fast keine Energie im Dunkeln: Der Herzschlag kommt nach vorn
+var cities: Array[bool] = [false, false, false, false, false]   ## Wer leuchtet, spielt mit
+var finale := -1                 ## Meisterprüfung: so viele Abschnitte sind geschafft, -1 = läuft nicht
+var _still := 0.0
+var _rest := 1.0
 var _streams := AudioStreamSynchronized.new()
 var _player := AudioStreamPlayer.new()
 var _level: Array[float] = []
@@ -51,6 +58,19 @@ func update(speed: float, flow: float, dark: float, delta: float) -> void:
 	if calm:
 		for i in [1, 2, 3, 4, 5]:
 			goal[i] = minf(goal[i], 0.35 if i == 1 else 0.0)
+	for i in cities.size():
+		var on := 0.0
+		if finale >= 0:
+			on = 1.0 if i <= finale else 0.0
+		elif cities[i] and not calm:
+			# Mit jeder Stadt wird es dichter, nicht lauter.
+			on = _ramp(speed * 3.6, 60.0, 260.0) * lerpf(1.0, 0.55, dark) / sqrt(maxf(cities.count(true) * 0.5, 1.0))
+		goal.append(on)
+	_still = _still + delta if speed * 3.6 < 60.0 and not on_course and finale < 0 else 0.0
+	_rest = move_toward(_rest, 0.0 if _still > PATIENCE else 1.0, delta * (0.08 if _still > PATIENCE else 0.5))
+	for i in goal.size():
+		if i != 7:
+			goal[i] *= _rest
 	var voices := AudioServer.get_bus_index(&"Stimmen")
 	var talk := voices >= 0 and AudioServer.get_bus_peak_volume_left_db(voices, 0) > -42.0
 	_duck = move_toward(_duck, 1.0 if talk else 0.0, delta * (5.0 if talk else 0.8))

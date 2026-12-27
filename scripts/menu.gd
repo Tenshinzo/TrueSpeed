@@ -770,7 +770,7 @@ func propose(found: Dictionary, report: String) -> void:
 func _build_sound(page: VBoxContainer) -> void:
 	_slider(page, "lautstaerke", "Master", 50.0, func(v: float) -> void: Sounds.set_volume(v / 100.0))
 	for group: Array in [["stimmen", "Other players' voices", &"Stimmen"], ["antrieb", "Engine and vehicle", &"Antrieb"],
-			["musik", "Music", &"Musik"], ["wind", "Wind", &"Wind"], ["geraeusche", "Effects and boom", &"Effekte"]]:
+			["musik", "Music", &"Musik"], ["wind", "Wind", &"Wind"], ["umgebung", "Surroundings", &"Umgebung"], ["geraeusche", "Effects and boom", &"Effekte"]]:
 		_slider(page, group[0], group[1], 50.0, func(v: float) -> void: Sounds.set_group(group[2], v / 100.0))
 	_text(page, "Microphone", 26)
 	# Wird nicht gespeichert: Nach dem Start ist das Mikrofon immer aus.

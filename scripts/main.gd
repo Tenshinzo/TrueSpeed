@@ -22,6 +22,7 @@ var courier := Courier.new()
 var courses := Courses.new()
 var trial := Trial.new()
 var music := Music.new()
+var ambience := Ambience.new()
 var shade := Shade.new()
 var fade := Fade.new()
 var cities := Cities.new()
@@ -35,6 +36,7 @@ var _city_goal := Vector3.ZERO   ## Punkt, den das Spiel selbst gesetzt hat
 var _goal_wait := 0.0
 var _light_wait := 0.0
 var _light := 1.0               ## Licht am Ort des Runners, alle paar Bilder neu
+var _gloom := 0.0               ## Sekunden ohne Sonne
 var _dark := 0.0                ## weich: für Musik und Bild
 var _beam: MeshInstance3D        ## Lichtsäule über dem Ziel der Lieferung
 var _lost_beam: MeshInstance3D   ## Lichtsäule über verlorener Ladung
@@ -109,6 +111,9 @@ func _ready() -> void:
 	cam.make_current()
 	add_child(sounds)
 	add_child(music)
+	ambience.planet = planet
+	ambience.country = country
+	add_child(ambience)
 	_build_effects()
 	hud.places = places
 	hud.runner = runner
@@ -343,6 +348,7 @@ func _process(delta: float) -> void:
 	# Allein hält das offene Menü die Welt an, mit Mitspielern läuft sie weiter.
 	var halted := not bot.is_valid() and net.state == Net.SOLO and (hud.menu.visible or hud.map_open)
 	sounds.hush(halted)
+	ambience.hush(halted)
 	if halted:
 		hud.update(delta)
 		return
@@ -375,6 +381,8 @@ func _process(delta: float) -> void:
 	night_side.update(runner.up, daylight.sun_lon, delta)
 	hud.sun_lon = daylight.sun_lon
 	sounds.update(runner, delta)
+	sounds.ground = ambience.ground
+	ambience.update(runner, _light, Shade.until_night(runner.up, daylight.sun_lon) if not shade.haven(runner.up) else INF, fade.amount(), delta)
 	music.on_course = trial.state in [Trial.READY, Trial.RUNNING]
 	_dark = move_toward(_dark, 1.0 - _light if runner.skill.night else (1.0 - _light) * 0.6, delta * 0.4)
 	music.panic = smoothstep(0.3, 0.05, runner.skill.energy) * (1.0 - _light)
@@ -429,6 +437,8 @@ func _build_trial() -> void:
 		start_trial(c))
 	runner.skill.scored.connect(func(kind: StringName, chain: int, _gain: float) -> void:
 		sounds.technique(kind, chain)
+		if kind == Skill.NEAR:
+			sounds.swish()
 		if kind == Skill.DRIFT or kind == Skill.SURF:
 			cam.kick(0.6))
 	trial.started.connect(func() -> void: sounds.gate(0))
@@ -526,7 +536,16 @@ func _watch_light(delta: float) -> void:
 	_light_wait -= delta
 	if _light_wait <= 0.0:
 		_light_wait = 0.1
+		var before := _light
 		_light = shade.light(runner.up, runner.alt, daylight.sun_lon)
+		if _light > 0.6:
+			if _gloom > 3.0:
+				sounds.sunlit()
+			_gloom = 0.0
+		elif before < 0.3:
+			_gloom += 0.1
+		for i in Cities.ALL.size():
+			music.cities[i] = cities.lit(i)
 		var place := cities.haven_name(runner.up)
 		runner.skill.night = place == "" and Shade.daylight(runner.up, daylight.sun_lon) < 0.5
 		music.calm = place == "base"
@@ -810,6 +829,8 @@ func _on_gear(from: int, to: int, perfect: bool) -> void:
 			_flash_time = 0.0
 			_sparks.restart()
 		cam.kick(0.9 if perfect else 0.5)
+	elif from > Runner.RUN:
+		sounds.fold()
 
 
 func _on_boom() -> void:

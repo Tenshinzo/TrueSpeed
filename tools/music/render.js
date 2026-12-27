@@ -1,11 +1,12 @@
 // Rechnet die Musikschichten aus und legt sie als Ogg in assets/music ab.
-// node tools/music/render.js   (braucht ffmpeg)
+// node tools/music/render.js   (braucht ffmpeg), einzelne Schichten: Namen anhängen
 const fs = require("fs"), path = require("path"), os = require("os");
 const { execFileSync } = require("child_process");
 const S = require("./synth.js");
 const OUT = path.join(__dirname, "../../assets/music");
 const GAIN = 1.8; // für alle Schichten gleich, damit das Verhältnis der Hörprobe bleibt
-const NAMES = ["flaeche", "zupfen", "bass", "takt", "schlagzeug", "melodie", "nachtflaeche", "herzschlag", "nachtmotiv"];
+const NAMES = ["flaeche", "zupfen", "bass", "takt", "schlagzeug", "melodie", "nachtflaeche", "herzschlag", "nachtmotiv",
+  "stadt1", "stadt2", "stadt3", "stadt4", "stadt5"];
 
 function wav(ch) {
   const n = ch[0].length, b = Buffer.alloc(44 + n * 4);
@@ -23,7 +24,7 @@ function wav(ch) {
 
 fs.mkdirSync(OUT, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "musik-"));
-for (const name of NAMES) {
+for (const name of process.argv.length > 2 ? process.argv.slice(2) : NAMES) {
   const [data, top] = wav(S.STEMS[name]());
   const file = path.join(dir, name + ".wav");
   fs.writeFileSync(file, data);

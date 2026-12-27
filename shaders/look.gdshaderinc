@@ -59,6 +59,8 @@ vec3 sky_at(vec3 d, float rough) {
 vec3 sky_fill(vec3 n) {
 	float y = dot(n, sky_up) * 0.5 + 0.5;
 	vec3 c = mix(sky_floor * 0.85, mix(sky_mid, sky_zenith, 0.35), y);
+	// Steht die Sonne tief, füllt das Himmelslicht stärker auf, sonst versinkt der Boden im Schwarz.
+	c *= 1.2 + 1.7 * (1.0 - smoothstep(0.02, 0.42, dot(sky_sun, sky_up)));
 	return c + sky_glow * 0.10 * (dot(n, sky_sun) * 0.5 + 0.5);
 }
 
@@ -87,13 +89,16 @@ void light() {
 		float vis = 0.25 / mix(max(nl * nv, 0.02), 0.5 * (nl + nv), a);
 		vec3 f0 = mix(vec3(0.04), ALBEDO, METALLIC);
 		vec3 f = f0 + (1.0 - f0) * pow(1.0 - max(dot(h, LIGHT), 0.0), 5.0);
-		SPECULAR_LIGHT += LIGHT_COLOR / PI * min(dd * vis, 24.0) * f * nl * lit;
+		SPECULAR_LIGHT += LIGHT_COLOR / PI * min(dd * vis, mix(24.0, 0.8, sqrt(ROUGHNESS))) * f * nl * lit;
 	}
 #endif
 }
 
 // Kommt ans Ende jedes fragment(): Himmelslicht, Spiegelung des Himmels, Licht der Leuchttürme
+// Am Rand vereinfachter Modelle zeigt die Normale manchmal vom Auge weg. Godots Spiegelanteil wird dann
+// riesig und es blitzen weiße Punkte auf, deshalb wird sie vorher zurückgedreht.
 #define SKY_LIGHT { \
+	NORMAL = normalize(NORMAL + VIEW * max(0.06 - dot(NORMAL, VIEW), 0.0)); \
 	vec3 n_world = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz; \
 	IRRADIANCE = vec4(sky_fill(n_world) * (1.0 - 0.35 * max(big_shade, 0.0)), 1.0); \
 	RADIANCE = vec4(sky_at((INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz, ROUGHNESS), 1.0); \

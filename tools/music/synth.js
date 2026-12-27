@@ -100,6 +100,32 @@ const Synth = (() => {
     }
     return s;
   }
+  // Das Hauptthema auf dem Instrument einer Stadt. Alle fünf teilen sich Tonleiter, Akkorde und Raster,
+  // jedes hat eigene Töne, Lage und Seite, damit sie zusammen klingen statt zu verschwimmen.
+  const wave = (p, parts) => { let v = 0; for (const [h, g] of parts) v += Math.sin(p * h) * g; return v; };
+  function city(notes, up, side, tone, echo) {
+    const s = stem();
+    for (const [b, d, m] of notes) for (const [dl, g, p] of [[0, 1, side], [0.375, echo, -side], [0.75, echo * 0.45, side * 0.4]])
+      put(s, b * BEAT + dl, tone.len ? tone.len : d * BEAT + 0.4, g * 0.3, p, tone(hz(m + up), d * BEAT + 0.4));
+    return s;
+  }
+  const THEME = [[0, 1.5, 74], [1.5, 1.5, 77], [3, 1, 79], [4, 3, 81], [8, 1.5, 79], [9.5, 1.5, 76], [11, 1, 74], [12, 4, 72],
+    [16, 1.5, 74], [17.5, 1.5, 77], [19, 1, 79], [20, 2, 81], [22, 2, 84], [24, 1.5, 84], [25.5, 1.5, 81], [27, 1, 79], [28, 3.5, 76]];
+  const glass = f => t => wave(2 * Math.PI * f * t, [[1, 1], [2.76, 0.35 * Math.exp(-t * 5)], [5.4, 0.15 * Math.exp(-t * 12)]]) * Math.exp(-t * 2.2) * Math.min(1, t * 400);
+  glass.len = 2.2;
+  const wood = f => t => wave(2 * Math.PI * f * t, [[1, 1], [3.9, 0.4 * Math.exp(-t * 30)], [9.2, 0.12 * Math.exp(-t * 60)]]) * Math.exp(-t * 8) * Math.min(1, t * 900);
+  wood.len = 0.8;
+  const flute = (f, len) => { const air = smooth(0.35, 0.05); return t => {
+    const v = 0.012 * Math.min(1, t * 2.5) * Math.sin(2 * Math.PI * 4.8 * t);
+    return (wave(2 * Math.PI * f * t + v * 14, [[1, 1], [2, 0.22], [3, 0.08]]) + air() * 0.35) * Math.min(1, t * 9) * Math.min(1, (len - t) * 4); }; };
+  const harp = f => t => saw(2 * Math.PI * f * t, 0.5 + 1.6 * Math.exp(-t * 6)) * Math.exp(-t * 2.8) * Math.min(1, t * 500);
+  harp.len = 1.7;
+  const choir = (f, len) => t => { let v = 0; for (const k of [-0.006, 0, 0.005]) v += wave(2 * Math.PI * f * (1 + k) * t + 0.1 * Math.sin(2 * Math.PI * 5 * t + k * 900), [[1, 1], [2, 0.5], [3, 0.35], [4, 0.1]]); return v * Math.min(1, t * 3) * Math.min(1, (len - t) * 3); };
+  // Holz spielt gegen den Schlag, die Harfe zerlegt den Akkord, der Chor hält nur die Zieltöne
+  const OFFBEAT = DAY.flatMap((c, b) => [0.5, 1.5, 2.25, 3.5, 4.5, 5.5, 6.25, 7].map((a, i) => [b * 8 + a, 0.5, c[2 + [0, 1, 2, 1, 3, 2, 1, 0][i]]]));
+  const HARP = DAY.flatMap((c, b) => [0, 0.5, 1, 1.5, 2, 4, 4.5, 5, 5.5, 6].map((a, i) => [b * 8 + a, 1, c[1 + i % 5] + (i % 5 === 4 ? 0 : 12)]));
+  const LONG = [[0, 4, 74], [4, 4, 77], [8, 4, 76], [12, 4, 72], [16, 4, 74], [20, 4, 81], [24, 4, 79], [28, 4, 76]];
+
   function pulse() {
     const s = stem();
     for (let bar = 0; bar < 8; bar++) for (const [a, g] of [[0, 1], [0.25, 0.65]]) put(s, bar * 2 + a, 0.5, 0.9 * g, 0, t => Math.sin(2 * Math.PI * (44 * t + 3 * (1 - Math.exp(-t * 25)))) * Math.exp(-t * 9));
@@ -146,6 +172,11 @@ const Synth = (() => {
     nachtflaeche: () => level(pad(NIGHT, 0.9), 0.055),
     herzschlag: () => level(pulse(), 0.060),
     nachtmotiv: () => level(arp(NIGHT, [0, 2, 1, 3, 4, 3, 1, 2], 0.25, 1.2, 0), 0.032),
+    stadt1: () => level(city(THEME, 12, -0.45, glass, 0.4), 0.024),
+    stadt2: () => level(city(OFFBEAT, 0, 0.5, wood, 0.25), 0.026),
+    stadt3: () => level(city(THEME, 0, 0.3, flute, 0.3), 0.026),
+    stadt4: () => level(city(HARP, 0, -0.6, harp, 0.3), 0.024),
+    stadt5: () => level(city(LONG, -12, 0, choir, 0.5), 0.030),
     motor: () => level(engine(), 0.050),
     wind: () => level(wind(), 0.035),
   };

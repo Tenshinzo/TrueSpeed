@@ -6,6 +6,9 @@ extends Node
 const RATE := 22050
 const LOOP_RMS := 0.13          ## gemeinsame Lautheit aller Antriebe
 
+## Eigener Anteil der hellen Note, die mit der Energie kommt
+const SPARK := 0.16
+
 ## Kleine Abstufung in Dezibel: Board, Bike, Düse, Gleiten
 const LOOP_DB: Array[float] = [-1.0, 0.0, 0.0, -0.5]
 
@@ -31,7 +34,13 @@ var _loops: Array[AudioStreamPlayer] = []
 var _mix: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var _wind := AudioStreamPlayer.new()
 var _rail := AudioStreamPlayer.new()
-var _step := Shot.new()
+var _steps: Array[Shot] = []      ## je Boden einer, Reihenfolge wie in Ambience
+var _changes: Array[Shot] = []    ## Umbau zu Board, Bike und Düse
+var _fold := Shot.new()
+var _glow := Shot.new()
+var _spark := AudioStreamPlayer.new()
+var _load := 0.0
+var ground := 0
 var _land := Shot.new()
 var _whoosh := Shot.new()
 var _click := Shot.new()
@@ -76,7 +85,18 @@ func _ready() -> void:
 	_setup(_wind, _wav(_level(_seamless(_noise(3.4, 0.10), 0.4), LOOP_RMS), true), -80.0)
 	_setup(_rail, _wav(_level(_tones(2.0, [[220.0, 0.5], [330.0, 0.35], [441.0, 0.2], [55.0, 0.6]], 3.0), LOOP_RMS), true), -80.0)
 	_setup(_skid, _wav(_level(_seamless(_noise(2.4, 0.45, 0.15), 0.4), LOOP_RMS), true), -80.0)
-	_setup(_step, _wav(_level(_shape(_noise(0.09, 0.25), 38.0), 0.10)), -9.0)
+	for k in 5:
+		var s := Shot.new()
+		_setup(s, _wav(_level(_footstep(k), 0.10)), [-10.0, -10.0, -9.0, -10.5, -8.0][k])
+		s.max_polyphony = 3
+		_steps.append(s)
+	for g in 3:
+		var s := Shot.new()
+		_setup(s, _wav(_level(_change(g + 1), 0.12)), -2.0)
+		_changes.append(s)
+	_setup(_fold, _wav(_level(_servo(0.32, 520.0, 210.0), 0.09)), -8.0)
+	_setup(_glow, _wav(_level(_charging(), 0.08)), -5.0)
+	_setup(_spark, _wav(_level(_tones(2.0, [[587.0, 1.0], [880.0, 0.45], [1174.5, 0.25]], 5.0), LOOP_RMS), true), -80.0)
 	_setup(_land, _wav(_level(_shape(_noise(0.5, 0.07), 9.0), 0.13)), -4.0)
 	_setup(_whoosh, _wav(_level(_swell(_noise(0.9, 0.3)), 0.13)), -5.0)
 	_setup(_click, _wav(_level(_clunk(), 0.12)), -3.0)
@@ -93,13 +113,12 @@ func _ready() -> void:
 	_setup(_radio, _wav(_level(_shape(_tones(0.16, [[1174.0, 1.0], [2349.0, 0.25]], 1.0), 14.0), 0.09)), -20.0)
 	_setup(_triumph, _wav(_level(_ascent(), 0.10)), -1.0)
 	randomize()
-	for p: AudioStreamPlayer in _loops + [_rail]:
+	for p: AudioStreamPlayer in _loops + [_rail, _spark]:
 		p.bus = bus(&"Antrieb")
 	_wind.bus = bus(&"Wind")
 	_skid.bus = bus(&"Effekte")
-	_step.max_polyphony = 3
 	_thud.max_polyphony = 3
-	for p: AudioStreamPlayer in _loops + [_wind, _rail, _skid]:
+	for p: AudioStreamPlayer in _loops + [_wind, _rail, _skid, _spark]:
 		p.play()
 	# Sicherheitsnetz: Überlagerungen werden nie lauter als dieser Deckel.
 	if AudioServer.get_bus_effect_count(0) == 0:
@@ -117,9 +136,16 @@ static func set_volume(value: float) -> void:
 ## Eigene Kanäle, damit sich jede Gruppe getrennt regeln lässt
 static func bus(title: StringName) -> StringName:
 	if AudioServer.get_bus_index(title) < 0:
+		var over := &"Master" if title in [&"Stimmen", &"Welt"] else world_bus()
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(AudioServer.bus_count - 1, title)
+		AudioServer.set_bus_send(AudioServer.bus_count - 1, over)
 	return title
+
+
+## Alles außer den Stimmen läuft hier durch, damit die Welt im Schatten dumpf klingen kann.
+static func world_bus() -> StringName:
+	return bus(&"Welt")
 
 
 static func voice_bus() -> StringName:
@@ -144,9 +170,14 @@ func update(r: Runner, delta: float) -> void:
 				goals[2] = 0.35 + 0.65 * jet
 				goals[3] = 1.0 - 0.6 * jet
 	var rev := clampf(r.speed / float(Runner.GEARS[r.gear].top), 0.0, 1.2)
+	# Unter Last kräftiger, beim Rollen leiser
+	_load = lerpf(_load, 1.0 if r.on_rail else clampf(r.move_input.y, 0.0, 1.0), 1.0 - exp(-5.0 * delta))
+	var full := smoothstep(0.55, 1.0, r.skill.energy) * smoothstep(0.35, 0.9, rev) if r.gear != Runner.RUN and not r.swimming else 0.0
+	_spark.volume_db = lerpf(_spark.volume_db, linear_to_db(maxf(full * SPARK, 0.0001)) - _duck * 11.0, 1.0 - exp(-4.0 * delta))
+	_spark.pitch_scale = lerpf(0.75, 1.12, minf(rev, 1.0))
 	for g in 4:
 		_mix[g] = move_toward(_mix[g], goals[g], delta * 2.6)
-		_loops[g].volume_db = linear_to_db(maxf(sin(_mix[g] * PI * 0.5) * (0.55 + 0.45 * minf(rev, 1.0)), 0.0001)) + LOOP_DB[g] - _duck * 6.0
+		_loops[g].volume_db = linear_to_db(maxf(sin(_mix[g] * PI * 0.5) * (0.55 + 0.45 * minf(rev, 1.0)), 0.0001)) + LOOP_DB[g] + lerpf(-3.5, 0.5, _load) - _duck * 11.0
 		if goals[g] > 0.0:
 			_loops[g].pitch_scale = lerpf(_loops[g].pitch_scale, lerpf(0.7, 1.3, rev), 1.0 - exp(-6.0 * delta))
 	_rail_mix = move_toward(_rail_mix, 1.0 if r.on_rail else 0.0, delta * 2.0)
@@ -163,8 +194,9 @@ func update(r: Runner, delta: float) -> void:
 
 
 func step() -> void:
-	_step.pitch_scale = randf_range(0.85, 1.15)
-	_step.play()
+	var s := _steps[ground]
+	s.pitch_scale = randf_range(0.9, 1.1)
+	s.play()
 
 
 ## kind wie Runner.landing: perfekt rastet hell ein, normal rumst nach Wucht, hart scheppert.
@@ -190,13 +222,29 @@ func whoosh(pitch: float) -> void:
 
 
 func shift(to: int, perfect: bool) -> void:
-	_click.pitch_scale = 0.8 + to * 0.12
-	_click.play()
-	whoosh(1.5 if perfect else 0.95)
+	_changes[clampi(to, 1, 3) - 1].play()
+	if perfect:
+		whoosh(1.5)
+
+
+## Zurückschalten: Das Fahrzeug klappt zusammen.
+func fold() -> void:
+	_fold.play()
+
+
+## Zurück in der Sonne
+func sunlit() -> void:
+	_glow.play()
+
+
+## Knapp vorbei: ein kurzes Zischen
+func swish() -> void:
+	whoosh(2.3)
 
 
 func boom() -> void:
-	_duck = 1.0
+	# Nach dem Knall ist es einen Moment fast still.
+	_duck = 1.7
 	_boom.play()
 
 
@@ -252,7 +300,7 @@ func hush(on: bool) -> void:
 	if on == _quiet:
 		return
 	_quiet = on
-	for p: AudioStreamPlayer in _loops + [_wind, _rail, _skid]:
+	for p: AudioStreamPlayer in _loops + [_wind, _rail, _skid, _spark]:
 		p.stream_paused = on
 
 
@@ -276,21 +324,86 @@ func splash() -> void:
 
 # --- Klang berechnen ---------------------------------------------------------
 
-## 0 Board-Summen, 1 Motor, 2 Düse, 3 Gleitflug
+## 0 Board, 1 Bike, 2 Düse, 3 Gleitflug. Alle elektrisch: Spulen, die gegeneinander schweben, und ein feines Singen
 static func engine_loop(g: int) -> PackedFloat32Array:
 	match g:
 		0:
-			return _level(_tones(2.0, [[98.0, 1.0], [147.0, 0.5], [196.0, 0.35], [294.0, 0.12]], 2.0), LOOP_RMS)
+			var hum := _tones(2.0, [[98.0, 1.0], [99.0, 0.7], [147.0, 0.45], [196.0, 0.4], [294.0, 0.18], [589.0, 0.07], [784.0, 0.05]], 3.0)
+			return _level(_blend(hum, _seamless(_noise(2.4, 0.3, 0.1), 0.4), 0.10), LOOP_RMS)
 		1:
-			var motor := _tones(2.0, [[64.0, 1.0], [96.0, 0.7], [128.0, 0.8], [192.0, 0.5], [256.0, 0.4], [384.0, 0.22], [512.0, 0.12]], 16.0)
+			var motor := _tones(2.0, [[64.0, 1.0], [65.0, 0.5], [96.0, 0.6], [128.0, 0.8], [192.0, 0.55], [256.0, 0.35], [384.0, 0.25], [768.0, 0.10], [1152.0, 0.07]], 12.0)
 			for i in motor.size():
-				motor[i] = tanh(motor[i] * 1.3)
-			return _level(_blend(motor, _seamless(_noise(2.4, 0.2), 0.4), 0.2), LOOP_RMS)
+				# Magnete, die nacheinander greifen
+				var x := float(i) / motor.size()
+				motor[i] = tanh(motor[i] * (1.2 + 0.5 * sin(TAU * 64.0 * x) * sin(TAU * 7.0 * x)))
+			return _level(_blend(motor, _seamless(_noise(2.4, 0.25, 0.03), 0.4), 0.16), LOOP_RMS)
 		2:
 			return _level(_blend(_seamless(_noise(3.4, 0.14), 0.4),
-				_tones(3.0, [[70.0, 1.0], [140.0, 0.6], [880.0, 0.10], [1174.0, 0.06]], 9.0), 0.4), LOOP_RMS)
+				_tones(3.0, [[70.0, 1.0], [71.0, 0.6], [140.0, 0.6], [880.0, 0.12], [885.0, 0.10], [1174.0, 0.07]], 9.0), 0.45), LOOP_RMS)
 	return _level(_blend(_seamless(_noise(3.4, 0.2), 0.4),
 		_tones(3.0, [[110.0, 1.0], [165.0, 0.7], [660.0, 0.12]], 1.0), 0.45), LOOP_RMS)
+
+
+## Roboterschritt: feines Surren im Gelenk, dann der Boden. 0 Gras, 1 Stein, 2 Sand, 3 Straße, 4 Schnee
+static func _footstep(kind: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(0.2 * RATE))
+	var skin: Array = [[0.22, 0.02, 30.0], [0.6, 0.15, 60.0], [0.45, 0.12, 20.0], [0.75, 0.2, 80.0], [0.35, 0.08, 17.0]][kind]
+	var rough := _level(_noise(0.2, skin[0], skin[1]), 0.3)
+	var hard: float = [0.12, 0.5, 0.05, 0.6, 0.04][kind]
+	var phase := 0.0
+	for i in out.size():
+		var t := float(i) / RATE
+		phase += TAU * lerpf(950.0, 430.0, minf(t * 14.0, 1.0)) / RATE
+		var late := maxf(t - 0.035, 0.0)
+		var on := minf(late * 900.0, 1.0)
+		var crunch := 1.0 if kind != 4 else 0.45 + 0.55 * signf(sin(late * 420.0))
+		out[i] = sin(phase) * 0.07 * exp(-t * 26.0) + rough[i] * on * exp(-late * skin[2]) * crunch \
+			+ (sin(TAU * 1240.0 * late) * 0.5 + sin(TAU * 240.0 * late)) * hard * on * exp(-late * 70.0)
+	return out
+
+
+## Stellmotor, dessen Ton von a nach b gleitet
+static func _servo(length: float, a: float, b: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(length * RATE))
+	var phase := 0.0
+	for i in out.size():
+		var x := float(i) / out.size()
+		phase += TAU * lerpf(a, b, x * x * (3.0 - 2.0 * x)) / RATE
+		out[i] = (sin(phase) + 0.4 * sin(phase * 3.0) + 0.2 * sin(phase * 7.0)) * sin(PI * minf(x * 1.05, 1.0)) * (1.0 + 0.3 * sin(phase * 0.125))
+	return out
+
+
+## Umbau in drei Schritten: ausklappen, einrasten, zünden
+static func _change(to: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(1.15 * RATE))
+	var parts: Array = [[0.0, _servo(0.26, 180.0 + 40.0 * to, 420.0 + 90.0 * to), 0.30]]
+	for k in to + 1:
+		parts.append([0.16 + 0.32 * k / (to + 1.0), _clunk(), 0.55 + 0.25 * k])
+	var fire := _swell(_noise(0.62, 0.16 + 0.08 * to))
+	parts.append([0.42, _level(fire, 0.22), 1.0])
+	parts.append([0.46, _servo(0.6, 110.0 * to, 260.0 + 160.0 * to), 0.16])
+	for p: Array in parts:
+		var from := int(p[0] * RATE)
+		for i in p[1].size():
+			if from + i < out.size():
+				out[from + i] += p[1][i] * p[2]
+	return out
+
+
+## Kurzes, helles Aufladen
+static func _charging() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(0.9 * RATE))
+	for k in 5:
+		var f := 440.0 * pow(2.0, ([62, 69, 74, 77, 81][k] - 69) / 12.0) * 2.0
+		var from := int(k * 0.06 * RATE)
+		for i in range(from, out.size()):
+			var t := float(i - from) / RATE
+			out[i] += sin(TAU * f * t) * exp(-t * 6.0) * minf(1.0, t * 60.0) * (0.5 + 0.12 * k)
+	return out
 
 
 ## Tiefpassgefiltertes Rauschen, mit high > 0 zusätzlich ohne Bässe
