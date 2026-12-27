@@ -56,6 +56,9 @@ var _skid_goal := 0.0
 var _charge := 0.0
 var _bells := {}                ## je Technik eine eigene Klangfarbe, die Tonhöhe folgt der Kette
 var _chime := Shot.new()
+var _goods := {}                ## je Rohstoff ein kurzer Klang
+var _stow_at := 0.0
+var _stow_step := 0
 var _radio := Shot.new()
 var _triumph := Shot.new()
 var _quiet := false             ## Spiel angehalten
@@ -109,6 +112,10 @@ func _ready() -> void:
 		_setup(p, _wav(_level(_bell(TIMBRES[kind][0], TIMBRES[kind][1]), 0.07)), -3.0)
 		p.max_polyphony = 4
 		_bells[kind] = p
+	for g: StringName in Goods.RAW:
+		var p := Shot.new()
+		_setup(p, _wav(_level(_pick(g), 0.10)), -4.0)
+		_goods[g] = p
 	_setup(_chime, _wav(_level(_fanfare(), 0.09)), -2.0)
 	_setup(_radio, _wav(_level(_shape(_tones(0.16, [[1174.0, 1.0], [2349.0, 0.25]], 1.0), 14.0), 0.09)), -20.0)
 	_setup(_triumph, _wav(_level(_ascent(), 0.10)), -1.0)
@@ -272,6 +279,21 @@ func technique(kind: StringName, chain: int) -> void:
 	p.play()
 
 
+func gather(g: StringName) -> void:
+	_goods[g].pitch_scale = randf_range(0.95, 1.06)
+	_goods[g].play()
+
+
+## Etwas wandert ins Lager: Mehrere hintereinander klettern die Leiter hinauf.
+func stow() -> void:
+	var now := Time.get_ticks_msec() * 0.001
+	if now - _stow_at < 0.05:
+		return
+	_stow_step = _stow_step + 1 if now - _stow_at < 2.0 else 1
+	_stow_at = now
+	technique(&"shift", _stow_step)
+
+
 ## Tor im Zeitlauf, step = wievieltes
 func gate(step: int) -> void:
 	technique(&"shift", step + 2)
@@ -390,6 +412,27 @@ static func _change(to: int) -> PackedFloat32Array:
 		for i in p[1].size():
 			if from + i < out.size():
 				out[from + i] += p[1][i] * p[2]
+	return out
+
+
+## Einpacken: Holz klopft, Stein klackt, Erz klingt metallisch, Sand rieselt, Schrott scheppert, Splitter singen
+static func _pick(g: StringName) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(0.7 * RATE))
+	# [Tonhöhen, Ausklang, Anteil Rauschen, Helligkeit des Rauschens, Schläge]
+	var how: Array = {Goods.WOOD: [[210.0, 480.0], 26.0, 0.25, 0.2, 2], Goods.STONE: [[620.0, 1130.0], 45.0, 0.5, 0.4, 2],
+		Goods.ORE: [[880.0, 2210.0, 3370.0], 11.0, 0.15, 0.5, 2], Goods.SAND: [[90.0], 9.0, 1.2, 0.35, 1],
+		Goods.SCRAP: [[410.0, 990.0, 1730.0], 15.0, 0.35, 0.6, 3], Goods.SHARD: [[1174.7, 1760.0, 2349.0], 6.0, 0.0, 0.5, 3]}[g]
+	var rough := _level(_noise(0.7, how[3], 0.05), 0.3)
+	for k: int in how[4]:
+		var from := int(k * (0.10 if g != Goods.SHARD else 0.07) * RATE)
+		var bend := 1.0 + 0.12 * k
+		for i in range(from, out.size()):
+			var t := float(i - from) / RATE
+			var a := exp(-t * how[1]) * minf(1.0, t * 500.0) * (0.7 + 0.3 * k)
+			for n: int in how[0].size():
+				out[i] += sin(TAU * how[0][n] * bend * t) * a / (n + 1.0)
+			out[i] += rough[i - from] * how[2] * exp(-t * how[1] * 0.7)
 	return out
 
 

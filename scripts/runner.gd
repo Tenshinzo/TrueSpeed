@@ -195,6 +195,13 @@ func pop() -> void:
 	climb = climb * 1.05 + 5.0 + speed * 0.035
 
 
+## Klapprampe: hebt sofort ab
+func kick(rise: float) -> void:
+	airborne = true
+	air_time = 0.0
+	climb = maxf(climb, 0.0) + rise
+
+
 func press_jump() -> void:
 	_jump_buffer = 0.15
 

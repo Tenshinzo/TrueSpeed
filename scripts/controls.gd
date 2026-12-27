@@ -18,6 +18,8 @@ static func setup() -> void:
 	_add("talk", [KEY_V], [JOY_BUTTON_LEFT_STICK])
 	_add("interact", [KEY_G], [JOY_BUTTON_X])
 	_add("inventory", [KEY_I], [JOY_BUTTON_DPAD_UP])
+	for k in 4:
+		_add("tool_%d" % (k + 1), [KEY_1 + k], [])
 	_add("restart", [KEY_R], [])
 	_add("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
 	_add("look_left", [], [], JOY_AXIS_RIGHT_X, -1.0)

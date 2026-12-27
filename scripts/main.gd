@@ -23,6 +23,9 @@ var courses := Courses.new()
 var trial := Trial.new()
 var music := Music.new()
 var ambience := Ambience.new()
+var pack := Pack.new()
+var finds := Finds.new()
+var camps := Camps.new()
 var shade := Shade.new()
 var fade := Fade.new()
 var cities := Cities.new()
@@ -88,6 +91,7 @@ func _ready() -> void:
 	cities.world = world
 	cities.setup(planet, country, courses, places)
 	shade.cities = cities
+	shade.camps = camps
 	night_side.setup(planet, shade)
 	if bot.is_valid():
 		_find_ramp()
@@ -100,6 +104,8 @@ func _ready() -> void:
 	for c in courses.list:
 		CourseModel.put(c, places)
 	add_child(places)
+	add_child(finds)
+	add_child(camps)
 	runner.planet = planet
 	runner.highways = highways
 	runner.roads = roads
@@ -134,6 +140,7 @@ func _ready() -> void:
 	hud.menu.world = world
 	hud.menu.cities = cities
 	_build_net()
+	_build_goods()
 	_build_courier()
 	_build_trial()
 	_build_world()
@@ -174,6 +181,7 @@ func _ready() -> void:
 		restart()
 	else:
 		world.load_own()
+		camps.refresh()
 		if world.fresh:
 			_new_world(1)
 		else:
@@ -235,6 +243,7 @@ func _spawn(place: String) -> void:
 ## Neue Welt: In der ersten Stadt ist es früher Morgen.
 func _new_world(pace: int) -> void:
 	daylight.start_at(country.towns[Cities.ALL[0].town].dir, 0.12)
+	pack.clear()
 	world.begin(pace)
 	_spawn("base")
 
@@ -330,6 +339,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("auto_run"):
 		auto_run = not auto_run
 		hud.toast("Auto ride: " + ("on" if auto_run else "off"))
+	elif event.is_action_pressed("tool_1"):
+		use_tool(Goods.TOOLS[0])
+	elif event.is_action_pressed("tool_2"):
+		use_tool(Goods.TOOLS[1])
+	elif event.is_action_pressed("tool_3"):
+		use_tool(Goods.TOOLS[2])
+	elif event.is_action_pressed("tool_4"):
+		use_tool(Goods.TOOLS[3])
 	elif event.is_action_pressed("restart"):
 		if trial.active():
 			start_trial(trial.course)
@@ -392,6 +409,9 @@ func _process(delta: float) -> void:
 	_guide_goal(delta)
 	net.update(delta, cam.position)
 	courier.update(delta)
+	finds.sun_lon = daylight.sun_lon
+	finds.update(delta)
+	camps.update(delta)
 	trial.update(delta)
 	hud.update(delta)
 	_update_effects(delta)
@@ -456,6 +476,13 @@ func _build_world() -> void:
 	world.spread = net.spread
 	world.changed.connect(_on_world)
 	world.replaced.connect(func() -> void:
+		if world.guest:
+			pack.visit()
+		else:
+			pack.home()
+		fade.drop.erase("bag")
+		camps.refresh()
+		hud.deliveries.refresh()
 		cities.refresh("", false)
 		if hud.goal == _city_goal:
 			hud.goal = Vector3.ZERO
@@ -488,6 +515,20 @@ func _on_world(key: String, value: Variant) -> void:
 	var who := Net.clean(str(value), Net.NAME_LENGTH)
 	var part := key.split("/")
 	match part[0]:
+		"put":
+			camps.change(key, value)
+		"store":
+			hud.deliveries.refresh()
+			if hud.deliveries.panel_open:
+				sounds.stow()
+		"job":
+			hud.deliveries.refresh()
+			if str(value) == "":
+				sounds.finish(1)
+				hud.toast("The workshop has finished a job", Hud.ONTO)
+		"base":
+			hud.deliveries.refresh()
+			hud.toast("THE BASE HAS GROWN", Hud.ONTO)
 		"anchor":
 			cities.refresh(key, true)
 			var c := cities.course(part[1])
@@ -557,6 +598,7 @@ func _watch_light(delta: float) -> void:
 
 func _build_fade() -> void:
 	add_child(fade)
+	fade.pack = pack
 	fade.setup(runner, courier, planet, daylight, shade)
 	fade.drop = courier.lost
 	hud.fade = fade
@@ -592,6 +634,75 @@ func _wake() -> void:
 
 
 # --- Lieferungen -------------------------------------------------------------
+
+## Sammeln, Lager, Werkstatt und Werkzeug
+func _build_goods() -> void:
+	if bot.is_valid():
+		pack.save_path = ""
+	add_child(pack)
+	finds.planet = planet
+	finds.country = country
+	finds.courses = courses
+	finds.world = world
+	finds.pack = pack
+	finds.runner = runner
+	camps.planet = planet
+	camps.world = world
+	camps.runner = runner
+	hud.camps = camps
+	var ui := hud.deliveries
+	ui.pack = pack
+	ui.finds = finds
+	ui.store.ui = ui
+	ui.store.pack = pack
+	ui.store.world = world
+	ui.store.net = net
+	ui.store.cities = cities
+	ui.store.runner = runner
+	courier.pack = pack
+	courier.cities = cities
+	world.grant = net.grant
+	net.granted.connect(func(g: StringName, n: int) -> void:
+		pack.add(g, n, true)
+		hud.toast(("Now yours: %s" if g in Goods.GEAR else "Taken: %s") % Goods.title(g), Hud.ONTO)
+		sounds.finish(2))
+	net.trust_changed.connect(ui.refresh)
+	pack.changed.connect(func() -> void:
+		runner.skill.battery = 1.33 if pack.gear.has(&"battery") else 1.0
+		runner.skill.lamp = 0.75 if pack.gear.has(&"lamp") else 1.0
+		ui.refresh())
+	finds.taken.connect(func(g: StringName, _n: int) -> void: sounds.gather(g))
+	finds.full.connect(func() -> void: hud.toast("Your bag is full. Store it at the base or in a lit city", Hud.PINK))
+	ui.said.connect(func(text: String) -> void: hud.toast(text, Hud.PINK))
+	ui.tool_used.connect(use_tool)
+	camps.launched.connect(func() -> void:
+		sounds.whoosh(1.7)
+		cam.kick(0.8))
+	pack.load_file()
+
+
+## Fackel, Lampe, Rampe oder Polster benutzen
+func use_tool(g: StringName) -> void:
+	if not pack.has(g) or runner.down() or runner.swimming or fade.state == Fade.GONE:
+		return
+	if g == &"padding":
+		if courier.parcels.is_empty():
+			hud.toast("You carry no packages")
+			return
+		pack.use(g)
+		for o in courier.parcels:
+			o.padded = true
+		hud.toast("PACKAGES PADDED", Hud.ONTO)
+	else:
+		if runner.on_rail or runner.on_trial or runner.on_water or g != &"flare" and runner.height_above() > 4.0:
+			hud.toast("Not here", Hud.PINK)
+			return
+		pack.use(g)
+		# Die Rampe steht ein Stück voraus, sonst fährt man schon daran vorbei.
+		var ahead := 22.0 + runner.speed * 0.6 if g == &"kicker" else 0.0
+		world.act(&"put", [g, (runner.up + runner.fwd * (ahead / Planet.RADIUS)).normalized(), runner.fwd], net.my_name)
+	sounds.technique(&"landing", 2)
+
 
 func _build_courier() -> void:
 	if bot.is_valid():

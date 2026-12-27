@@ -29,6 +29,7 @@ var guide := Guide.new()
 var skill := SkillUi.new()
 var trial: Trial
 var cities: Cities
+var camps: Camps
 var city := CityUi.new()
 
 var _speed := Label.new()
@@ -356,6 +357,14 @@ func _mini_line(dirs: PackedVector3Array, step: int, c: Color, width: float, fad
 
 
 func _draw_mini() -> void:
+	for s in deliveries.finds.spots():
+		var p := _inside_mini(s.dir)
+		if p.is_finite():
+			_dot(_mini_mark, p, Goods.info(s.good).color, 3.5)
+	for t in camps.list:
+		var p := _inside_mini(t.dir)
+		if p.is_finite():
+			_dot(_mini_mark, p, Beacon.FIRE if t.reach > 0.0 else PAPER, 5.0)
 	for c in runner.courses.list:
 		if c.middle.angle_to(runner.up) < _reach + 0.12:
 			_mini_line(c.trace, 1, INK, 7.0)

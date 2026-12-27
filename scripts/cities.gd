@@ -15,6 +15,7 @@ var spots := {}                          ## Strecke -> Platz des Ankers
 var reach := PackedFloat32Array()        ## je Stadt der Radius ihres Lichts in Metern
 var base := Vector3.UP                   ## Mitte der Basis
 var start := Vector3.UP                  ## Startplatz
+var workshop := Vector3.UP               ## Werkstatt der Basis
 var world: World
 var country: Country
 var courses: Courses
@@ -51,6 +52,9 @@ func setup(p: Planet, c: Country, k: Courses, places: Places) -> void:
 	start = (Vector3.UP + to * (16.0 / Planet.RADIUS)).normalized()
 	for h: Array in Beacon.HUTS:
 		c.claim(_offset(base, to, h[0], h[1]), 9.0, h[2])
+	workshop = _offset(base, to, Beacon.SHOP[0], Beacon.SHOP[1])
+	c.claim(workshop, 9.0, 4.2)
+	c.claim(_offset(base, to, Beacon.STORE[0], Beacon.STORE[1]), 6.0, 3.4)
 	c.claim(base, 46.0, 0.0)
 	places._add(base, planet.height(base * Planet.RADIUS), _make_base.bind(to))
 
@@ -97,6 +101,13 @@ func title(city: int) -> String:
 
 func lit(city: int) -> bool:
 	return world.has("city/" + ALL[city].id)
+
+
+func count_lit() -> int:
+	var n := 0
+	for i in ALL.size():
+		n += int(lit(i))
+	return n
 
 
 func anchor_lit(c: Course) -> bool:

@@ -8,11 +8,13 @@ signal changed                          ## Status oder Spielerliste geändert
 signal notice(text: String)
 signal said(who: String, text: String, color: Color)
 signal went_home                        ## Besuch zu Ende, zurück in die eigene Welt
+signal granted(good: StringName, count: int)   ## Ware aus dem Lager des Hosts
+signal trust_changed
 signal welcomed(place: Dictionary)      ## Startplatz neben dem Host
 
 enum { SOLO, JOINING, GUEST, HOST }
 
-const PROTOCOL := 7                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
+const PROTOCOL := 8                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
 const MAX_PLAYERS := 8
 const PORT := 47800
 const NAME_LENGTH := 18
@@ -33,6 +35,7 @@ var my_color := 0
 var players := {}                       ## id -> {name, color}, ohne mich selbst
 var remotes := {}                       ## id -> RemotePlayer
 var muted := {}
+var my_key := ""                        ## Kennung dieses Spielers, damit der Host Freunde wiedererkennt
 var planet: Planet
 var daylight: Daylight
 var world: World
@@ -42,6 +45,7 @@ var voice_bus := &"Master"
 var _password := ""
 var _strikes := {}                      ## Host: Zeitpunkt der letzten Chatzeile je Spieler
 var _waiting := {}                      ## Host: verbundene, aber noch nicht angemeldete Gegenstellen
+var _keys := {}                         ## Host: Kennung je Spieler, wird nie weitergegeben
 var _send_wait := 0.0
 var _far_wait := 0.0
 var _ping_wait := 0.0
@@ -55,7 +59,7 @@ func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer)
 	multiplayer.peer_disconnected.connect(_on_gone)
 	multiplayer.connected_to_server.connect(func() -> void:
-		_knock.rpc_id(1, PROTOCOL, _password, my_name, my_color))
+		_knock.rpc_id(1, PROTOCOL, _password, my_name, my_color, my_key))
 	multiplayer.connection_failed.connect(func() -> void: _end("No connection to the host"))
 	multiplayer.server_disconnected.connect(func() -> void: _end("Lost the connection to the host"))
 
@@ -95,6 +99,7 @@ func _end(why: String) -> void:
 	players.clear()
 	_waiting.clear()
 	_strikes.clear()
+	_keys.clear()
 	muted.clear()
 	var old := multiplayer.multiplayer_peer
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -142,7 +147,7 @@ func _on_gone(id: int) -> void:
 
 
 @rpc("any_peer", "reliable")
-func _knock(protocol: int, password: String, who: String, color: int) -> void:
+func _knock(protocol: int, password: String, who: String, color: int, key: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if state != HOST or players.has(id) or not _waiting.has(id):
 		return
@@ -156,12 +161,14 @@ func _knock(protocol: int, password: String, who: String, color: int) -> void:
 		_waiting.erase(id)
 		var all := players.duplicate()
 		all[1] = {name = my_name, color = my_color}
-		var place := {up = runner.up, fwd = runner.fwd, sun = daylight.sun_lon}
+		var place := {up = runner.up, fwd = runner.fwd, sun = daylight.sun_lon, clock = world.clock}
 		_welcome.rpc_id(id, world_name, all, place, world.data, world.pace)
 		var profile := _profile(who, color)
 		for other: int in players:
 			_joined.rpc_id(other, id, profile.name, profile.color)
 		_joined(id, profile.name, profile.color)
+		_keys[id] = clean(key, 40)
+		_trust.rpc_id(id, trusts(id))
 
 
 func _refuse(id: int, why: String) -> void:
@@ -184,7 +191,7 @@ func _welcome(title: String, all: Dictionary, place: Dictionary, stand: Dictiona
 	if state != JOINING:
 		return
 	state = GUEST
-	world.enter(stand, pace)
+	world.enter(stand, pace, place.clock if place.get("clock") is float and is_finite(place.clock) else 0.0)
 	world_name = clean(title, 30)
 	for id: Variant in all:
 		if id is int and all[id] is Dictionary:
@@ -227,6 +234,7 @@ func _add(id: int, profile: Dictionary) -> void:
 
 func _drop(id: int) -> void:
 	players.erase(id)
+	_keys.erase(id)
 	if remotes.has(id):
 		remotes[id].queue_free()
 		remotes.erase(id)
@@ -279,7 +287,7 @@ func update(delta: float, eye: Vector3) -> void:
 		if _sun_wait <= 0.0:
 			_sun_wait = 10.0
 			for id: int in players:
-				_sun.rpc_id(id, daylight.sun_lon)
+				_sun.rpc_id(id, daylight.sun_lon, world.clock)
 	for r: RemotePlayer in remotes.values():
 		r.update(delta, eye, runner)
 
@@ -306,9 +314,10 @@ func _pong(t: int) -> void:
 
 
 @rpc("authority", "unreliable")
-func _sun(lon: float) -> void:
-	if state == GUEST and is_finite(lon):
+func _sun(lon: float, time: float) -> void:
+	if state == GUEST and is_finite(lon) and is_finite(time):
 		daylight.sun_lon = lon
+		world.clock = time
 
 
 # --- Stand der Welt -----------------------------------------------------------------
@@ -342,8 +351,52 @@ func _wish(kind: StringName, args: Array) -> void:
 		var c := world.cities.course(args[0]) if args.size() == 1 and args[0] is String else null
 		if c == null or not remotes[id].known or remotes[id].dir.distance_to(c.dir_at(c.finish)) * Planet.RADIUS > 1500.0:
 			return
-	if kind in World.GUEST_WISHES:
-		world.decide(kind, args, players[id].name)
+	elif kind in [&"store", &"take"] and (not remotes[id].known or world.cities.haven_name(remotes[id].dir) == ""):
+		return
+	elif kind == &"put" and (args.size() != 3 or not args[1] is Vector3 or remotes[id].dir.distance_to(args[1]) * Planet.RADIUS > 300.0):
+		return
+	if kind in World.GUEST_WISHES or kind in World.FRIEND_WISHES and trusts(id):
+		world.decide(kind, args, players[id].name, id)
+
+
+# --- Freunde und Gäste -----------------------------------------------------------------
+
+## Host: Darf dieser Spieler bauen und aus dem Lager nehmen?
+func trusts(id: int) -> bool:
+	return _keys.get(id, "") != "" and world.rights.has(_keys[id])
+
+
+func set_trust(id: int, on: bool) -> void:
+	if state != HOST or _keys.get(id, "") == "":
+		return
+	if on:
+		world.rights[_keys[id]] = players[id].name
+	else:
+		world.rights.erase(_keys[id])
+	world.save()
+	_trust.rpc_id(id, on)
+	changed.emit()
+
+
+@rpc("authority", "reliable")
+func _trust(on: bool) -> void:
+	if state == GUEST:
+		world.trusted = on
+		trust_changed.emit()
+
+
+## Ware aushändigen. from = 0 bin ich selbst
+func grant(from: int, good: StringName, count: int) -> void:
+	if from == 0:
+		granted.emit(good, count)
+	elif players.has(from):
+		_grant.rpc_id(from, good, count)
+
+
+@rpc("authority", "reliable")
+func _grant(good: StringName, count: int) -> void:
+	if state == GUEST and Goods.known(good) and count > 0 and count <= 200:
+		granted.emit(good, count)
 
 
 # --- Chat und Stimme ----------------------------------------------------------------

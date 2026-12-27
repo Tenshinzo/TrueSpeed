@@ -171,6 +171,56 @@ def spike():
         a=r.uniform(0,360);q=1 if i==0 else r.uniform(.4,.75)
         with at((0 if i==0 else math.cos(a)*1.1,0 if i==0 else math.sin(a)*1.1,-.5),(r.uniform(-20,20),r.uniform(-20,20),a)): loft([(0,.5*q,.5*q),(3.5*q,.42*q,.36*q),(7*q,.02,.02)],'crystal:#6a2cff:1.2',5,bevel=0)
 add('spike',spike)
+# --- Rohstoffe zum Sammeln, dazu Werkstatt und Hilfsmittel
+from props import crate,barrel,shard,lantern
+def logs():
+    r=random.Random(2)
+    for i,(x,z) in enumerate(((-.42,.2),(0,.2),(.42,.2),(-.2,.55),(.22,.55),(0,.9))):
+        L=r.uniform(1.5,1.9); cyl(.2,L,'wood:#6b4a33',(x,r.uniform(-.1,.1),z),(90,0,0),n=9); 
+        for s in(-1,1): cyl(.17,.02,'wood:#d8a565',(x,s*L/2+(0),z),(90,0,0),n=9,bevel=0)
+    for y in(-.5,.5): tube([(-.68,y,0),(-.62,y,.42),(0,y,1.12),(.62,y,.42),(.68,y,0)],.03,AC,6)
+def stones():
+    for i,(x,y,z,q) in enumerate(((-.5,0,.3,.55),(.45,.2,.28,.5),(.05,-.45,.22,.4),(0,.1,.75,.42))): drock(q,'rock:#b3aab0:#8c8290',(x,y,z),i+4,sub=2)
+def ore():
+    drock(.8,'rock:#5d4a52:#3f343e',(0,0,.35),3,sub=2); r=random.Random(5)
+    for i in range(9):
+        a=r.uniform(0,6.3);e=r.uniform(.2,1.1); drock(r.uniform(.12,.22),'brass:#e08a3c',(math.cos(a)*.72*math.cos(e),math.sin(a)*.72*math.cos(e),.35+.6*math.sin(e)),i,sub=1)
+def dune():
+    loft([(-.1,1.1,1.0),(.15,.85,.75),(.42,.45,.4),(.6,.1,.1)],'sand:#f0c98a',12,bevel=0,smooth=True); r=random.Random(7)
+    for i in range(6):
+        a=i*1.05; 
+        with at((math.cos(a)*.6,math.sin(a)*.5,.22),(r.uniform(-30,30),r.uniform(-30,30),0)): loft([(0,.07,.07),(.3,.09,.08),(.42,.01,.01)],'glass:#bff0ff:.5:1.2',5,bevel=0)
+def scrap():
+    r=random.Random(8); barrel('rust:#a4552c')
+    with at((.55,.1,.3),(20,60,10)): cyl(.42,.18,SM,n=14,bevel=.03); ring(.3,.05,'brass:#d9a04a',(0,0,.1),n=14,k=6)
+    with at((-.5,.2,.2),(10,-30,40)): box((.9,.6,.08),AC,bevel=.02); box((.5,.3,.1),SD,(0,0,.06),bevel=.02)
+    tube([(-.2,-.5,.05),(.2,-.55,.4),(.6,-.4,.2),(.8,-.2,.02)],.05,RD,7); box((.3,.3,.3),SH,(.1,-.6,.15),(0,0,25),bevel=.04); ball(.07,GL,(.1,-.76,.17),8)
+def sunshard(): shard(1.5,3,4.0,'#ffa630'); drock(.55,'rock:#6c6270:#4a4250',(0,0,.02),2,k=(1.2,1.1,.35),sub=1)
+for n_,f_ in dict(logs=logs,stones=stones,ore=ore,dune=dune,scrap=scrap,sunshard=sunshard).items(): add('f_'+n_,f_)
+def workshop():
+    P_=rr(8,5.5,1.2,6); band(P_,[(.3,0),(.3,.16),(.1,.2)],SD,(0,1)); 
+    for x in(-3.7,3.7):
+        for y in(-2.4,2.4): tube([(x,y,.1),(x,y,3.3)],.1,SM,8)
+    with at((0,0,3.35),(-5,0,0)): box((8.6,6.2,.22),SH,bevel=.09); box((8.7,.14,.12),AC,(0,-3.1,0),bevel=.03); box((7.8,.06,.05),GW,(0,-2.6,-.14),bevel=0)
+    box((7.4,.16,2.8),'corr:#b9b2b8',(0,2.35,1.6),bevel=.02); box((3.6,1.1,.95),SM,(-1.7,-.4,.65),bevel=.05); box((3.8,1.25,.1),'wood:#8a5f42',(-1.7,-.4,1.16),bevel=.02)
+    with at((-2.4,-.4,1.22)): tube([(0,0,0),(0,.1,.6),(.35,-.05,.95),(.7,-.15,.7)],.06,AC,8); ball(.09,GL,(.7,-.15,.66),8)
+    box((.6,.5,.4),SH,(-.7,-.35,1.4),bevel=.06); box((.45,.02,.26),GL,(-.7,-.61,1.42),bevel=0)
+    with at((2.2,.3,.2)): loft([(0,1.0,1.0),(1.5,.95,.95),(2.0,.5,.5),(4.4,.34,.34)],SM,14,bevel=.05); box((.9,.1,.6),'glow:#ff8a3c:7',(0,-.97,.7),bevel=0); ring(.98,.05,AC,(0,0,1.2),n=20,k=6)
+    for i,(x,y) in enumerate(((3.1,-1.6),(3.2,-.8))):
+        with at((x,y,.18)): crate(.75)
+def store():
+    for i,x in enumerate((-2.4,0,2.4)):
+        with at((x,0,0)): box((2.1,2.1,2.0),(SH,SM,SH)[i],(0,0,1.0),bevel=.09); box((1.7,.06,1.4),SD,(0,-1.05,1.0),bevel=.03); box((1.3,.04,.12),(GL,AC,GW)[i],(0,-1.09,1.5),bevel=0); box((2.15,2.15,.12),AC,(0,0,2.03),bevel=.03)
+def flare(): cyl(.09,.5,AC,(0,0,.25),n=10); cyl(.07,.08,'glow:#ff5a3c:12',(0,0,.54),n=10,bevel=0); ring(.2,.03,SM,(0,0,.03),n=14,k=5)
+def camplight():
+    loft([(0,.7,.7),(.2,.62,.62),(.3,.3,.3)],SM,10,bevel=.04); tube([(0,0,.2),(0,0,2.6)],.07,SH,8); ball(.34,'glow:#ffc56a:9',(0,0,2.9),14,smooth=True); ring(.5,.04,AC,(0,0,2.9),(0,0,0),n=20,k=6); ring(.5,.03,SM,(0,0,2.9),(90,0,0),n=20,k=6)
+    for a in range(3): tube([(math.cos(a*2.09)*.55,math.sin(a*2.09)*.55,.1),(0,0,1.2)],.04,SM,6)
+def kicker():
+    V=[(-2,-3,0),(2,-3,0),(2,0,.62),(-2,0,.62),(2,2.2,1.7),(-2,2.2,1.7),(-2,2.2,0),(2,2.2,0),(-2,0,0),(2,0,0)]
+    obj(V,[(0,1,2,3),(3,2,4,5),(5,4,7,6),(0,3,8),(3,5,6,8),(1,9,2),(2,9,7,4)],SH,.03)
+    for i in range(3): box((2.2-i*.4,.25,.06),AC,(0,-1.9+i*.8,.27+i*.17),(12,0,0),bevel=0)
+    for x in(-1.95,1.95): tube([(x,-3,.05),(x,0,.67),(x,2.2,1.76)],.07,GL,6)
+for n_,f_ in dict(workshop=workshop,store=store,flare=flare,camplight=camplight,kicker=kicker).items(): add(n_,f_)
 if __name__=='__main__':
     for n in sys.argv[1:] or JOBS:
         fn,flip=JOBS[n]; reset(); fn(); write(n,flip)

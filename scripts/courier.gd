@@ -30,6 +30,8 @@ const BOOM_HURT := 15.0
 var planet: Planet
 var country: Country
 var runner: Runner
+var pack: Pack
+var cities: Cities
 var money := 0
 var done := 0                              ## abgelieferte Pakete
 var parcels: Array[Dictionary] = []
@@ -62,6 +64,14 @@ func setup(p: Planet, c: Country, r: Runner) -> void:
 
 func giver_dir(town: int) -> Vector3:
 	return country.givers[town]
+
+
+## Brennt hier ein Leuchtturm?
+func lit(town: int) -> bool:
+	for i in Cities.ALL.size():
+		if Cities.ALL[i].town == town:
+			return cities.lit(i)
+	return false
 
 
 func town_name(town: int) -> String:
@@ -111,6 +121,8 @@ func deliver(town: int) -> Array[Dictionary]:
 		done += 1
 		parcels.erase(o)
 		_pending.erase(o.get("id", 0))
+		if o.get("count", 0) > 0 and Goods.known(o.get("good", &"")):
+			pack.add(o.good, o.count, true)
 		out.append({order = o, pay = pay})
 	target = maxi(0, parcels.find(goal))
 	_refresh()
@@ -210,6 +222,8 @@ func _new_offer(town: int, others: Array) -> Dictionary:
 		if not others.any(func(x: Dictionary) -> bool: return x.get("name", "") == o.name):
 			break
 	o.easy = easy
+	o.good = Goods.of_town(planet, giver_dir(o.to), o.to)
+	o.count = clampi(2 + roundi(o.meters / 14000.0), 2, 8)
 	o.id = _rng.randi()
 	return o
 

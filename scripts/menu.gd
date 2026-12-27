@@ -265,6 +265,10 @@ func _build_character(page: VBoxContainer) -> void:
 	_name.text_submitted.connect(func(_t: String) -> void: _name_done())
 	_text(side, "Your color", 26)
 	var colors := _row(side)
+	net.my_key = _config.get_value("spieler", "kennung", "")
+	if net.my_key.length() < 16:
+		net.my_key = Crypto.new().generate_random_bytes(12).hex_encode()
+		_save("kennung", net.my_key, "spieler")
 	net.my_color = clampi(int(_config.get_value("spieler", "akzent", 0)), 0, Net.COLORS.size() - 1)
 	for i in Net.COLORS.size():
 		var b := Button.new()
@@ -542,6 +546,7 @@ func _show_people() -> void:
 				net.muted[id] = true
 			_show_people(), 90)
 		if net.state == Net.HOST:
+			_button(row, "Friend" if net.trusts(id) else "Guest", func() -> void: net.set_trust(id, not net.trusts(id)), 120).tooltip_text = "Friends may take from the storage, build and use the workshop"
 			_button(row, "Remove", net.kick.bind(id), 120)
 
 

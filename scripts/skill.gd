@@ -27,6 +27,9 @@ var shadow_drain := 1.0 / 30.0    ## großer Schatten am Tag
 var night_drain := 1.0 / 15.0     ## Nacht am Boden
 var night_flight := 1.0 / 10.0    ## Flug bei Nacht
 
+var battery := 1.0                ## Ausrüstung: 1.33 = hält ein Drittel länger
+var lamp := 1.0                   ## Ausrüstung: Anteil des Verlusts bei Nacht
+
 var energy := 0.5
 var flow := 0.0
 var chain := 0
@@ -65,7 +68,11 @@ func update(r: Runner, delta: float) -> void:
 		extra = 0.0
 	# Im Dunkeln zählt nur der Verlust durch die Dunkelheit, nicht auch noch der durch das Tempo.
 	var dark := shadow_drain if not night else (night_flight if r.gear == Runner.FLIGHT else night_drain)
-	energy = clampf(energy + (sun_fill * light - maxf(full_drain * extra, dark * (1.0 - light))) * delta, 0.0, 1.0)
+	# Auf Prüfungsstrecken fahren alle mit derselben Ausrüstung.
+	if night and not r.on_trial:
+		dark *= lamp
+	var lasts := 1.0 if r.on_trial else battery
+	energy = clampf(energy + (sun_fill * light - maxf(full_drain * extra, dark * (1.0 - light)) / lasts) * delta, 0.0, 1.0)
 	_watch_surf(r, delta)
 	_watch_drift(r, delta)
 	_watch_near(r, delta)

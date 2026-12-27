@@ -22,9 +22,10 @@ const MEMORY := 60                ## so viele helle Orte merkt sich das Spiel
 
 var state := AWAKE
 var time := 0.0
-var drop := {}                    ## {parcels, dir}: verlorene Ladung, höchstens eine
+var drop := {}                    ## {parcels, bag, dir}: verlorene Ladung, höchstens eine
 var runner: Runner
 var courier: Courier
+var pack: Pack
 var planet: Planet
 var daylight: Daylight
 var shade: Shade
@@ -81,10 +82,11 @@ func _vanish() -> void:
 	var forever := not drop.is_empty()
 	drop = {}
 	var load := courier.take_all()
-	if load:
-		drop = {parcels = load, dir = runner.up}
+	var bag := pack.take_all()
+	if load or bag:
+		drop = {parcels = load, bag = bag, dir = runner.up}
 	courier.lost = drop
-	faded.emit(not load.is_empty(), forever)
+	faded.emit(not drop.is_empty(), forever)
 
 
 func _remember(delta: float) -> void:
@@ -133,6 +135,7 @@ func _seek(delta: float) -> void:
 	if way < GRAB and runner.height_above() < 8.0 and not runner.down():
 		var n: int = drop.parcels.size()
 		courier.give_back(drop.parcels)
+		pack.give_back(drop.get("bag", {}))
 		drop = {}
 		courier.lost = drop
 		found.emit(n)

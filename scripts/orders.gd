@@ -92,6 +92,8 @@ static func late(o: Dictionary) -> bool:
 
 
 static func hurt(o: Dictionary, amount: float) -> float:
+	if o.get("padded", false):
+		amount *= 0.5
 	var before: float = o.state
 	o.state = maxf(LOWEST, before - amount)
 	return before - float(o.state)

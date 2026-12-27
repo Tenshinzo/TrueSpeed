@@ -20,6 +20,7 @@ const REACH := 4200.0            ## halbe Kantenlänge in Metern
 const FRESH := 2.5               ## Sekunden zwischen zwei Karten
 
 var planet: Planet
+var camps: Camps                  ## Fackeln und Lampen der Spieler
 var cities: Cities                ## Lichtinseln, in denen es nie dunkel wird
 var _task := -1
 var _wait := 0.0
@@ -121,7 +122,7 @@ func light(up: Vector3, alt: float, sun_lon: float) -> float:
 			var at := c.locate(up)
 			if at and at.over < 6.0 and c.dark_at(at) and alt < c.surface(at) + Course.ROOF:
 				return 0.0
-	if haven(up):
+	if haven(up) or camps and camps.lit(up, alt):
 		return 1.0
 	var day := daylight(up, sun_lon)
 	if day <= 0.0:

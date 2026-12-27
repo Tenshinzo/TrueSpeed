@@ -8,6 +8,9 @@ const LAMP := 47.0               ## Höhe der Lampe im Leuchtturm
 ## Häuser der Basis: Meter rechts, voraus, Radius als Hindernis
 const HUTS: Array[Array] = [[-27.0, -14.0, 5.2], [29.0, -10.0, 5.2], [4.0, -33.0, 5.2]]
 
+const SHOP: Array[float] = [21.0, 15.0]
+const STORE: Array[float] = [31.0, 5.0]
+
 static var _hum: AudioStreamWAV
 
 var _lights: Array[ShaderMaterial] = []   ## leuchtende Teile der Modelle
@@ -139,6 +142,10 @@ func build_base(planet: Planet, mat: Material, up: Vector3, ahead: Vector3, sign
 		var p: Vector3 = ground.call(HUTS[i][0], HUTS[i][1])
 		_model("hut", Transform3D(Basis(Vector3.UP, atan2(p.x, p.z)), p + Vector3(0, 0.5, 0)))
 	_model("dish", Transform3D(Basis(Vector3.UP, 0.6), ground.call(-24.0, 14.0)))
+	var shop: Vector3 = ground.call(SHOP[0], SHOP[1])
+	_model("workshop", Transform3D(Basis(Vector3.UP, atan2(-shop.x, -shop.z)), shop + Vector3(0, 0.1, 0)))
+	shop = ground.call(STORE[0], STORE[1])
+	_model("store", Transform3D(Basis(Vector3.UP, atan2(-shop.x, -shop.z)), shop))
 	for k in 10:
 		var a := TAU * (k + 0.5) / 10.0
 		var p: Vector3 = ground.call(cos(a) * 21.0, sin(a) * 21.0)

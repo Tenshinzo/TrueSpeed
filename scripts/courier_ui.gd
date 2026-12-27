@@ -2,6 +2,8 @@ class_name CourierUi
 extends Control
 ## Oben rechts Geld und Pakete, dazu Auftragsbrett, Ankunft und Inventar.
 
+signal tool_used(good: StringName)
+signal said(text: String)
 signal toggled(on: bool)                   ## Ein Fenster ging auf oder zu
 
 const CARD := Vector2(380.0, 92.0)
@@ -9,14 +11,19 @@ const GOOD := Color(0.55, 0.92, 0.55)
 
 var courier: Courier
 var panel_open := false
+var store := StoreUi.new()                 ## Lager und Werkstatt
+var pack: Pack
+var finds: Finds
 
 var _strip := Control.new()
 var _prompt := Label.new()
 var _back := ColorRect.new()
 var _box := VBoxContainer.new()
+var _page := &""                           ## offenes Fenster: board, inventory, shop, storage
 var _town := -1                            ## Stadt des offenen Auftragsbretts, -1 = Inventar
 var _flash := {}                           ## Paket -> Restzeit des roten Blitzes
 var _shown_money := 0.0
+var _stale := false
 
 
 func _ready() -> void:
@@ -59,8 +66,13 @@ func update(delta: float) -> void:
 			_flash.erase(id)
 	_strip.visible = not panel_open
 	_strip.queue_redraw()
-	_prompt.visible = courier.here >= 0 and not panel_open
-	if _prompt.visible:
+	var shop := store.near_shop()
+	_prompt.visible = (courier.here >= 0 or shop or finds.here != null) and not panel_open
+	if panel_open and _page == &"shop":
+		store.tick()
+	if _prompt.visible and courier.here < 0:
+		_prompt.text = "G  WORKSHOP" if shop else "G  TAKE %s" % Goods.title(finds.here.good).to_upper()
+	elif _prompt.visible:
 		var due := courier.due(courier.here).size()
 		_prompt.text = "G  " + ("DELIVER PACKAGE" if due == 1 else "DELIVER %d PACKAGES" % due if due else "SEE JOBS")
 	# Wer weiterrollt, lässt das Brett stehen.
@@ -71,6 +83,14 @@ func update(delta: float) -> void:
 ## Taste G
 func interact() -> void:
 	if courier.here < 0:
+		if store.near_shop():
+			courier.runner.move_input = Vector2.ZERO
+			store.store_all()
+			_open(-1)
+			_page = &"shop"
+			store.show(true)
+		elif finds.here:
+			finds.take(finds.here)
 		return
 	courier.runner.move_input = Vector2.ZERO
 	var town := courier.here
@@ -88,6 +108,7 @@ func toggle_inventory() -> void:
 		close()
 		return
 	_open(-1)
+	_page = &"inventory"
 	_show_inventory()
 	courier.opened_inventory.emit()
 
@@ -100,7 +121,18 @@ func close() -> void:
 	toggled.emit(false)
 
 
+## Weltdaten haben sich geändert, während ein Fenster offen ist
+func refresh() -> void:
+	if panel_open and _page in [&"shop", &"storage"] and not _stale:
+		_stale = true
+		(func() -> void:
+			_stale = false
+			if panel_open and _page in [&"shop", &"storage"]:
+				store.show(_page == &"shop")).call_deferred()
+
+
 func _open(town: int) -> void:
+	_page = &"board"
 	_town = town
 	panel_open = true
 	_back.visible = true
@@ -113,6 +145,23 @@ func _draw_strip() -> void:
 	var font := _strip.get_theme_default_font()
 	_write(font, Vector2(-CARD.x - 32.0, 64.0), "%s Coins" % Hud._thousands(roundi(_shown_money)), 30, Hud.ONTO, CARD.x, HORIZONTAL_ALIGNMENT_RIGHT)
 	var y := 84.0
+	var n := pack.count()
+	if n > 0:
+		_write(font, Vector2(-CARD.x - 32.0, 98.0), "Bag %d/%d" % [n, n + pack.room()], 21, Hud.PAPER if pack.room() > 0 else Hud.ACCENT.lightened(0.3), CARD.x, HORIZONTAL_ALIGNMENT_RIGHT)
+		y = 112.0
+		var x := -32.0
+		for g: StringName in pack.bag:
+			var text := "%s %d" % [Goods.title(g), pack.bag[g]]
+			var key := Goods.TOOLS.find(g)
+			if key >= 0:
+				text = "[%d] %s" % [key + 1, text]
+			var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0
+			if x - w < -CARD.x - 60.0:
+				x = -32.0
+				y += 25.0
+			x -= w
+			_write(font, Vector2(x + 16.0, y + 14.0), text, 18, Goods.info(g).color, w)
+		y += 30.0
 	for i in courier.parcels.size():
 		_draw_card(font, Vector2(-CARD.x - 32.0, y), courier.parcels[i], i == courier.target)
 		y += CARD.y + 10.0
@@ -191,6 +240,8 @@ func _show_board(town: int) -> void:
 		if o.limit > 0.0:
 			_text(card, "Time: %s minutes" % clock(o.limit), 20, Orders.TRAITS[Orders.EXPRESS].color)
 		_text(card, "%d Coins" % o.pay, 28, Hud.ONTO)
+		if o.get("count", 0) > 0:
+			_text(card, "+ %d %s" % [o.count, Goods.title(o.good)], 20, Goods.info(o.good).color)
 		var b := _button(card, "Accept", func() -> void:
 			if courier.accept(town, i):
 				close())
@@ -199,6 +250,10 @@ func _show_board(town: int) -> void:
 			first = b
 	var foot := _text(_box, "You are carrying %d of %d packages.%s" % [courier.parcels.size(), Courier.SLOTS, " Deliver one first." if full else ""], 20, Color(Hud.PAPER, 0.75))
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if courier.lit(town):
+		_button(_box, "Open storage", func() -> void:
+			_page = &"storage"
+			store.show(false))
 	var leave := _button(_box, "Keep riding", close)
 	(leave if full else first).grab_focus()
 
@@ -216,6 +271,8 @@ func _show_arrival(town: int, got: Array[Dictionary]) -> void:
 		if o.jumped:
 			_line(card, "Jumped on the way", "Pay cut to %d%%" % roundi(Orders.JUMP_PAY * 100.0), Hud.ACCENT.lightened(0.3))
 		_line(card, "Pay", "+%d Coins" % r.pay, Hud.ONTO)
+		if o.get("count", 0) > 0:
+			_line(card, "Material", "+%d %s" % [o.count, Goods.title(o.good)], Goods.info(o.good).color)
 	_button(_box, "See new jobs", func() -> void: _show_board(town)).grab_focus()
 	_button(_box, "Keep riding", close)
 
@@ -249,6 +306,20 @@ func _show_inventory() -> void:
 		_button(card, "Give back", func() -> void:
 			courier.drop(i)
 			_show_inventory())
+	var gear := PackedStringArray()
+	for g in Goods.GEAR:
+		if pack.gear.has(g):
+			gear.append(Goods.title(g))
+	_text(_box, "Gear: " + (", ".join(gear) if gear else "nothing yet, the workshop at the base makes some"), 20, Color(Hud.PAPER, 0.85))
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 12)
+	_box.add_child(tools)
+	for i in Goods.TOOLS.size():
+		var g := Goods.TOOLS[i]
+		if pack.has(g):
+			_button(tools, "%s (%d), key %d" % [Goods.title(g), pack.has(g), i + 1], func() -> void:
+				close()
+				tool_used.emit(g)).tooltip_text = Goods.info(g).hint
 	_button(_box, "Close", close).grab_focus()
 
 
