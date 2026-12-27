@@ -72,6 +72,15 @@ func covers(q: Vector3, margin: float) -> bool:
 	return false
 
 
+## true unter dem Gewölbe eines dunklen Abschnitts
+func roofed(q: Vector3) -> bool:
+	for c: Course in near(q):
+		var at := c.locate(q / Planet.RADIUS)
+		if at and at.over < 7.0 and c.dark_at(at):
+			return true
+	return false
+
+
 ## Stangen und Torpfosten, wie Planet.obstacles_near
 func solids_near(planet: Planet, p: Vector3, radius: float, out: PackedVector4Array) -> void:
 	for c: Course in near(planet.up_at(p) * Planet.RADIUS):

@@ -20,7 +20,8 @@ void fragment() {
 		}
 		c *= l.r * 1.12;
 	}
-	ALBEDO = pow(c, vec3(1.5));
+	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	ALBEDO = shaded(pow(c, vec3(1.5)), big_shade);
 	// Karten zeigen auf beiden Seiten nach außen, sonst wäre jede zweite dunkel.
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;

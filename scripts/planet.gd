@@ -279,6 +279,16 @@ func normal(p: Vector3, reach := 1.0) -> Vector3:
 	return (up * 2.0 * reach - a * da - b * db).normalized()
 
 
+## Wie normal(), aber für einen beliebigen Ort auf der Kugel
+func normal_at(d: Vector3, reach: float) -> Vector3:
+	var a := d.cross(Vector3.RIGHT if absf(d.x) < 0.8 else Vector3.UP).normalized()
+	var b := d.cross(a)
+	var q := d * RADIUS
+	var da := floor_height_at(q + a * reach) - floor_height_at(q - a * reach)
+	var db := floor_height_at(q + b * reach) - floor_height_at(q - b * reach)
+	return (d * 2.0 * reach - a * da - b * db).normalized()
+
+
 func recenter(p: Vector3) -> void:
 	ox += p.x
 	oy += p.y
@@ -671,7 +681,7 @@ func _build_trees(key: int, face: int, i: int, j: int) -> void:
 		var yaw := rng.randf() * TAU
 		if roll > 0.05 + density:
 			continue
-		if _on_road(q, clear, 26.0, 18.0) or courses and courses.covers(q, 14.0):
+		if _on_road(q, clear, 26.0, 18.0) or courses and (courses.covers(q, 14.0) or courses.roofed(q)):
 			continue
 		var h := height(q)
 		var kind := 2
@@ -707,7 +717,7 @@ func _build_grass(key: int, face: int, i: int, j: int) -> void:
 	for t in 420:
 		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
 		var h := height(q)
-		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 8.0) or _in_tunnel(q, h, clear) or courses and courses.covers(q, 0.5):
+		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 8.0) or _in_tunnel(q, h, clear) or courses and (courses.covers(q, 0.5) or courses.roofed(q)):
 			continue
 		# Gleiche Farbflächen wie der Boden darunter
 		var patch := smoothstep(0.34, 0.64, _patches(q))

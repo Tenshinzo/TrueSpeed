@@ -16,7 +16,8 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = pow(COLOR.rgb, vec3(1.5));
+	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	ALBEDO = shaded(pow(COLOR.rgb, vec3(1.5)), big_shade);
 	NORMAL = normalize((VIEW_MATRIX * vec4(up_dir, 0.0)).xyz);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;

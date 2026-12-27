@@ -6,7 +6,7 @@ extends PanelContainer
 const SAVE := "user://infotexte.cfg"
 const LEAST := 8.0
 const PATIENCE := 25.0       ## So lange wartet ein Text höchstens, wenn der nächste drängt.
-const URGENT: Array[String] = ["sturz", "schwimmen", "flug", "autobahn", "abfahrt"]
+const URGENT: Array[String] = ["sturz", "nacht", "schatten", "verloren", "schwimmen", "flug", "autobahn", "abfahrt"]
 const INK := Color(0.07, 0.08, 0.18)
 const PAPER := Color(1.0, 0.99, 0.95)
 const DONE := Color(0.40, 0.92, 0.62)
@@ -264,6 +264,15 @@ func _teach() -> void:
 		if _known.has("start"):
 			_first("board", "Press E to hop on your board. Q shifts back down.", riding)
 		return
+	if _hud.fade.drop and _hud.fade.state == Fade.AWAKE:
+		_first("verloren", "You faded and your cargo stayed behind. It's marked in blue on the map. You have one chance to get it back: fade again first and it's gone.",
+			func() -> bool: return _hud.fade.drop.is_empty() or _hud.map_open)
+	if r.skill.night and r.skill.light < 0.3:
+		_first("nacht", "Night drains your energy fast. Keep heading west and you'll catch up with the sun. M shows where it's still light.",
+			func() -> bool: return r.skill.light > 0.7)
+	elif r.skill.light < 0.3:
+		_first("schatten", "Only the big shadows of mountains and ravines are dangerous: no sun, no energy. Techniques keep you going until you're back in the light.",
+			func() -> bool: return r.skill.light > 0.7)
 	if r.on_trial and r.speed > 25.0:
 		_first("energie", "The sun bar is your energy. It fills in sunlight and with every technique. The fuller it is, the faster you can go.",
 			func() -> bool: return r.skill.energy > 0.6, on_trial)

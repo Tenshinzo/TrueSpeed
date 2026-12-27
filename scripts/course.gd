@@ -12,6 +12,7 @@ const COARSE := 4                ## nur jede vierte Stützstelle steht im Suchgi
 const SHOULDER := 78.0           ## so weit reicht die Böschung höchstens
 const SINK := 0.9                ## so tief liegt das Gelände unter der Fahrbahn
 const RUN_UP := 70.0             ## Anlauf vor der Startlinie
+const ROOF := 24.0               ## so hoch reicht ein dunkler Abschnitt über die Fahrbahn
 const RUN_OUT := 130.0           ## Auslauf hinter dem Ziel
 
 

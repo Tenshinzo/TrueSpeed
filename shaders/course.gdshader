@@ -35,7 +35,8 @@ void fragment() {
 	float stripe = mix(step(0.5, fract(UV.y / 10.0)), 0.35, smoothstep(250.0, 700.0, dist));
 	c = mix(c, mix(vec3(1.0, 0.42, 0.14), vec3(0.98, 0.96, 0.92), stripe), smoothstep(w - 1.3 - px, w - 1.3, a));
 	c = mix(c, vec3(0.45, 0.40, 0.38), UV2.y);
-	ALBEDO = mix(c, c * vec3(0.55, 0.55, 0.75), COLOR.b * 0.5);
+	big_shade = max(shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz), COLOR.b * shade_on);
+	ALBEDO = shaded(c, big_shade);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	if (!FRONT_FACING) NORMAL = -NORMAL;

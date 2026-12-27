@@ -20,7 +20,14 @@ var courier := Courier.new()
 var courses := Courses.new()
 var trial := Trial.new()
 var music := Music.new()
+var shade := Shade.new()
+var fade := Fade.new()
+var _light_wait := 0.0
+var _light := 1.0               ## Licht am Ort des Runners, alle paar Bilder neu
+var _dark := 0.0                ## weich: für Musik und Bild
 var _beam: MeshInstance3D        ## Lichtsäule über dem Ziel der Lieferung
+var _lost_beam: MeshInstance3D   ## Lichtsäule über verlorener Ladung
+var _lost_box: Node3D
 var auto_run := false
 var _held := Vector2.ZERO       ## Eingabe, die beim Öffnen von Menü oder Karte anlag
 var _was_busy := false
@@ -47,6 +54,8 @@ func _ready() -> void:
 	add_child(planet)
 	courses.setup(planet)
 	planet.courses = courses
+	shade.setup(planet)
+	add_child(shade)
 	for way in highways:
 		add_child(way)
 	highways[1].across(highways[0])
@@ -92,6 +101,7 @@ func _ready() -> void:
 	_build_net()
 	_build_courier()
 	_build_trial()
+	_build_fade()
 	hud.guide.cam = cam
 	add_child(hud)
 
@@ -126,7 +136,7 @@ func restart() -> void:
 	runner.skill.reset()
 	_settle()
 	if not net.active():
-		daylight.start_at(runner.up, 0.42)
+		daylight.start_at(runner.up, 0.3)
 
 
 ## Springt auf die Startgerade einer Strecke, bereits in Fahrt.
@@ -136,7 +146,7 @@ func start_trial(c: Course) -> void:
 	trial.place(c, randf_range(-7.0, 7.0) if net.active() else 0.0)
 	_settle()
 	if not net.active() and not near:
-		daylight.start_at(runner.up, 0.42)
+		daylight.start_at(runner.up, 0.3)
 
 
 ## Nach einem Ortswechsel: Kamera, Spuren und Gelände nachziehen
@@ -148,6 +158,8 @@ func _settle() -> void:
 	hud.clear_trail()
 	planet.load_all(runner.position)
 	places.fill(runner.up)
+	_light_wait = 0.0
+	shade.update_now(runner.up, daylight.sun_lon)
 
 
 ## Startplatz: grüne Wiese vor einer Auffahrt, Blick möglichst nach Westen in die tiefe Sonne
@@ -218,11 +230,15 @@ func _process(delta: float) -> void:
 	planet.set_submerged(eye < -0.5)
 	for way in highways:
 		way.show_seabed(eye < -0.5 or runner.on_rail)
+	_watch_light(delta)
 	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, eye, delta)
-	hud.sun = daylight.sun_dir
+	hud.sun_lon = daylight.sun_lon
 	sounds.update(runner, delta)
 	music.on_course = trial.state in [Trial.READY, Trial.RUNNING]
-	music.update(runner.speed, runner.skill.flow, 0.0, delta)
+	_dark = move_toward(_dark, 1.0 - _light if runner.skill.night else (1.0 - _light) * 0.6, delta * 0.4)
+	music.panic = smoothstep(0.3, 0.05, runner.skill.energy) * (1.0 - _light)
+	music.update(runner.speed, runner.skill.flow, _dark, delta)
+	fade.update(delta)
 	net.update(delta, cam.position)
 	courier.update(delta)
 	trial.update(delta)
@@ -274,6 +290,55 @@ func _build_trial() -> void:
 	trial.failed.connect(func(why: String) -> void: hud.toast(why, Hud.PINK))
 
 
+# --- Licht und Verblassen --------------------------------------------------------
+
+func _watch_light(delta: float) -> void:
+	_light_wait -= delta
+	if _light_wait <= 0.0:
+		_light_wait = 0.1
+		_light = shade.light(runner.up, runner.alt, daylight.sun_lon)
+		runner.skill.night = Shade.daylight(runner.up, daylight.sun_lon) < 0.5
+	runner.skill.light = move_toward(runner.skill.light, _light, delta * 4.0)
+	shade.update(runner.up, daylight.sun_lon, smoothstep(-0.02, 0.05, daylight.sun_dir.dot(runner.up)), delta)
+
+
+func _build_fade() -> void:
+	fade.home = _home
+	add_child(fade)
+	fade.setup(runner, courier, planet, daylight, shade)
+	fade.drop = courier.lost
+	hud.fade = fade
+	_lost_box = Node3D.new()
+	add_child(_lost_box)
+	Places._box(_lost_box, Vector3(1.3, 1.0, 1.3), Vector3.ZERO, MeshKit.toon(SkillUi.LOST, 1.5))
+	Places._box(_lost_box, Vector3(1.36, 0.16, 0.4), Vector3.ZERO, MeshKit.toon(Hud.PAPER, 1.5))
+	fade.began.connect(func() -> void: sounds.dim())
+	fade.saved.connect(func() -> void:
+		sounds.technique(&"landing", 3)
+		hud.toast("BACK IN THE LIGHT", Hud.ONTO))
+	fade.faded.connect(func(lost: bool, forever: bool) -> void:
+		trial.leave()
+		sounds.crash(20.0)
+		if forever:
+			hud.toast("Your lost cargo is gone for good", Hud.PINK)
+		elif lost:
+			hud.toast("Your cargo stayed behind", Hud.PINK))
+	fade.woke.connect(_wake)
+	fade.found.connect(func(n: int) -> void:
+		sounds.finish(2)
+		hud.toast("CARGO RECOVERED" if n == 1 else "%d PACKAGES RECOVERED" % n, Hud.ONTO))
+	fade.beeped.connect(func(near: float) -> void: sounds.beep(near))
+
+
+func _wake() -> void:
+	var d := fade.wake_place()
+	var west := d.cross(Vector3.UP)
+	runner.place(d, west.normalized() if west.length() > 0.01 else Vector3.FORWARD)
+	runner.skill.reset(0.4)
+	runner.skill.light = 1.0
+	_settle()
+
+
 # --- Lieferungen -------------------------------------------------------------
 
 func _build_courier() -> void:
@@ -295,6 +360,11 @@ func _build_courier() -> void:
 	runner.flight_denied.connect(func() -> void:
 		hud.toast("This track is board only" if runner.on_trial else "Your cargo is not allowed to fly"))
 
+	_beam = _pillar(Color(Hud.GOAL, 0.34))
+	_lost_beam = _pillar(Color(SkillUi.LOST, 0.4))
+
+
+func _pillar(c: Color) -> MeshInstance3D:
 	var m := CylinderMesh.new()
 	m.top_radius = 5.0
 	m.bottom_radius = 5.0
@@ -306,14 +376,15 @@ func _build_courier() -> void:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.albedo_color = Color(Hud.GOAL, 0.34)
+	mat.albedo_color = c
 	mat.disable_fog = true
 	m.material = mat
-	_beam = MeshInstance3D.new()
-	_beam.mesh = m
-	_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_beam.visible = false
-	add_child(_beam)
+	var n := MeshInstance3D.new()
+	n.mesh = m
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.visible = false
+	add_child(n)
+	return n
 
 
 ## Infotexte zum ersten Auftrag
@@ -340,16 +411,30 @@ func _aim_courier() -> void:
 
 func _show_beam() -> void:
 	_beam.visible = false
+	_lost_beam.visible = false
+	_lost_box.visible = not fade.drop.is_empty()
+	if fade.drop:
+		var d: Vector3 = fade.drop.dir
+		var far := runner.up.distance_to(d) * Planet.RADIUS
+		_lost_box.visible = far < 1500.0
+		if _lost_box.visible:
+			_lost_box.position = planet.from_dir(d, maxf(planet.ground(planet.from_dir(d, 0.0)), 0.0) + 1.0 + 0.25 * sin(Time.get_ticks_msec() * 0.002))
+			_lost_box.basis = Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, Time.get_ticks_msec() * 0.0006)
+		if far < 12000.0 and far > 25.0:
+			_stand_beam(_lost_beam, d, far)
 	if courier.parcels.is_empty():
 		return
 	var town: int = courier.parcels[courier.target].to
 	var way := courier.distance_to(town)
 	if way > 12000.0 or way < 40.0:
 		return
-	var d := courier.giver_dir(town)
-	_beam.visible = true
-	_beam.position = planet.from_dir(d, planet.height(d * Planet.RADIUS) + 740.0)
-	_beam.basis = Basis(Quaternion(Vector3.UP, d)) * Basis.from_scale(Vector3(1.0 + way / 700.0, 1.0, 1.0 + way / 700.0))
+	_stand_beam(_beam, courier.giver_dir(town), way)
+
+
+func _stand_beam(beam: MeshInstance3D, d: Vector3, way: float) -> void:
+	beam.visible = true
+	beam.position = planet.from_dir(d, planet.height(d * Planet.RADIUS) + 740.0)
+	beam.basis = Basis(Quaternion(Vector3.UP, d)) * Basis.from_scale(Vector3(1.0 + way / 700.0, 1.0, 1.0 + way / 700.0))
 
 
 ## Neue Version eingebaut: Wer noch zu Fuß am Start steht und allein ist, startet gleich neu.

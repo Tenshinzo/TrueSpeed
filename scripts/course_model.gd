@@ -10,6 +10,7 @@ static var _deck: ShaderMaterial
 static var _light: StandardMaterial3D
 static var _frame: ShaderMaterial
 static var _white: ShaderMaterial
+static var _rock: ShaderMaterial
 
 
 static func put(c: Course, places: Places) -> void:
@@ -30,6 +31,15 @@ static func put(c: Course, places: Places) -> void:
 	_put_arch(c, places, c.start, c.title.to_upper(), true)
 	for k in c.gates.size():
 		_put_arch(c, places, c.gates[k], "FINISH" if k == c.gates.size() - 1 else "", k == c.gates.size() - 1)
+	var from := -1
+	for k in c.dark.size():
+		var is_dark := c.dark[k] == 1
+		if is_dark and from < 0:
+			from = k
+		elif from >= 0 and (not is_dark or k - from >= PART):
+			var mid := (from + k) / 2 * Course.STEP
+			places._add(c.dir_at(mid), c.alt_at(mid), _make_vault.bind(c, from, k))
+			from = k if is_dark else -1
 	for p in c.posts:
 		places._add(c.dir_at(p.x, p.y), c.alt_at(p.x, p.y), _make_post)
 	for s in range(int(c.start) + 40, int(c.finish), 40):
@@ -92,6 +102,49 @@ static func _make_deck(center: PackedFloat64Array, c: Course, from: int, to: int
 		var last := i > 0 and c.hole[i - 1] == 1
 		if here != last:
 			node.add_child(_make_front(cv, c, i))
+	return node
+
+
+## Felsgewölbe über einem dunklen Abschnitt, innen glimmen nur schmale Streifen
+static func _make_vault(center: PackedFloat64Array, c: Course, from: int, to: int) -> Node3D:
+	if not _rock:
+		_rock = ShaderMaterial.new()
+		_rock.shader = preload("res://shaders/vault.gdshader")
+	const SIDES := 14
+	var cv := Vector3(center[0], center[1], center[2])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(from, to + 1):
+		var a := c.yaw[i]
+		var side := Vector2(cos(a), sin(a))
+		var w := c.half[i] + 1.5
+		for shell in 2:
+			for j in SIDES + 1:
+				var k := PI * j / SIDES
+				var thick := (0.0 if shell == 0 else 5.5 + 2.5 * sin(i * 1.7 + j * 2.3) + 1.5 * sin(i * 0.6 - j * 1.1))
+				var u := -cos(k) * (w + thick)
+				var d := c.dir_of(c.pos[i] + side * u)
+				var h := c.alt[i] - 7.0 + sin(k) * (Course.ROOF + 4.0 + thick)
+				st.set_uv(Vector2(float(j) / SIDES, i * Course.STEP))
+				st.set_uv2(Vector2(shell, 0))
+				st.add_vertex((d * Planet.RADIUS - cv) + d * h)
+	var row := (SIDES + 1) * 2
+	for r in to - from:
+		for shell in 2:
+			for j in SIDES:
+				var v := r * row + shell * (SIDES + 1) + j
+				for x: int in [v, v + 1, v + row, v + 1, v + row + 1, v + row]:
+					st.add_index(x)
+	# Stirnflächen
+	for r: int in [0, to - from]:
+		for j in SIDES:
+			var v := r * row + j
+			for x: int in [v, v + 1, v + SIDES + 1, v + 1, v + SIDES + 2, v + SIDES + 1]:
+				st.add_index(x)
+	st.generate_normals()
+	var node := MeshInstance3D.new()
+	node.mesh = st.commit()
+	node.material_override = _rock
 	return node
 
 

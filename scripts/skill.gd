@@ -23,12 +23,16 @@ const CHAIN_TIME := 6.0
 var sun_fill := 1.0 / 60.0        ## leere Anzeige ist in der Sonne nach so vielen Sekunden voll
 var full_drain := 1.0 / 24.0      ## volles Tempo leert sie ohne Technik in 24 Sekunden
 var crash_cost := 0.35
+var shadow_drain := 1.0 / 30.0    ## großer Schatten am Tag
+var night_drain := 1.0 / 15.0     ## Nacht am Boden
+var night_flight := 1.0 / 10.0    ## Flug bei Nacht
 
 var energy := 0.5
 var flow := 0.0
 var chain := 0
 var charge := 0.0                 ## Drift, 1 = voller Schub
-var light := 1.0                  ## 1 = Sonne
+var light := 1.0                  ## 1 = Sonne, 0 = Schatten oder Nacht
+var night := false                ## dunkel, weil Nacht ist, nicht wegen eines Schattens
 var surfing := false
 
 var _repeats := 0
@@ -59,7 +63,9 @@ func update(r: Runner, delta: float) -> void:
 	var extra := clampf((r.speed - g.motor) / maxf(g.top - g.motor, 1.0), 0.0, 1.0)
 	if r.gear == Runner.RUN or r.on_rail or r.gear == Runner.FLIGHT and light > 0.5:
 		extra = 0.0
-	energy = clampf(energy + (sun_fill * light - full_drain * extra) * delta, 0.0, 1.0)
+	# Im Dunkeln zählt nur der Verlust durch die Dunkelheit, nicht auch noch der durch das Tempo.
+	var dark := shadow_drain if not night else (night_flight if r.gear == Runner.FLIGHT else night_drain)
+	energy = clampf(energy + (sun_fill * light - maxf(full_drain * extra, dark * (1.0 - light))) * delta, 0.0, 1.0)
 	_watch_surf(r, delta)
 	_watch_drift(r, delta)
 	_watch_near(r, delta)

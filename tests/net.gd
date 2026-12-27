@@ -13,6 +13,7 @@ var _under := 0                 ## Bilder, in denen er im Boden steckte
 var _started := false
 var _done := false
 var _said := false
+var _since := 0.0               ## Sekunden seit dem Start
 
 
 func _initialize() -> void:
@@ -62,7 +63,8 @@ func _process(delta: float) -> bool:
 		_closest = minf(_closest, away)
 		if away < 400.0 and _main.planet.altitude(p.place()) < _main.planet.floor_alt(p.place()) - 0.1:
 			_under += 1
-	if _t < 66.0:
+	_since += delta * float(_started)
+	if _since < 64.0 and _t < 90.0:
 		return false
 	var ok := _done and _met > 40.0 and _closest < 100.0 and _top > 80.0 and _under == 0 and _said
 	print("%s: %s | Ziel %s, sichtbar %.0f s, nächster Abstand %.0f m, Tempo des anderen %.0f km/h, im Boden %d, Chat %s" % [

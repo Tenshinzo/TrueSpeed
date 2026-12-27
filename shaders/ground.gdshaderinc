@@ -96,7 +96,8 @@ void fragment() {
 		sea = mix(sea, vec3(0.97, 1.0, 1.0), cut(-0.9, foam, 0.08));
 		c = mix(c, sea, water);
 	}
-	ALBEDO = pow(c, vec3(1.65));
+	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	ALBEDO = shaded(pow(c, vec3(1.65)), big_shade);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 }

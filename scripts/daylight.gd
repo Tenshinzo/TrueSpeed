@@ -1,9 +1,9 @@
 class_name Daylight
 extends Node3D
-## Sonne, Himmel, Nebel und Umgebungslicht. Die Sonne umrundet den Planeten in
-## 20 Minuten: Wer mit etwa Mach 0,5 nach Westen fährt, hält den Sonnenuntergang fest.
+## Sonne, Himmel, Nebel und Umgebungslicht. Die Sonne umrundet den Planeten in 30 Minuten.
+## Wie lange es wo dunkel ist, bestimmt Shade.
 
-const DAY := 1200.0
+const DAY := 1800.0
 
 var sun_dir := Vector3.UP
 var sun_lon := 0.0
@@ -44,15 +44,16 @@ func _ready() -> void:
 	add_child(_moon)
 
 
-## Stellt die Sonne so, dass sie von hier aus im Westen mit dieser Höhe steht.
-func start_at(up: Vector3, elevation: float) -> void:
-	sun_lon = atan2(-up.z, up.x) - (PI * 0.5 - elevation)
+## Stellt die Uhr: part = Anteil des hellen Tages, der hier schon vorbei ist
+func start_at(up: Vector3, part: float) -> void:
+	sun_lon = atan2(-up.z, up.x) - (part * 2.0 - 1.0) * PI * (1.0 - Shade.night_share(up.y))
 
 
 ## eye = Höhe der Kamera, unter null ist sie im Meer
 func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) -> void:
 	sun_lon -= TAU / DAY * delta
-	sun_dir = Vector3(cos(sun_lon), 0.12, -sin(sun_lon)).normalized()
+	sun_lon = wrapf(sun_lon, -PI, PI)
+	sun_dir = Shade.sun_at(up, sun_lon)
 	var e := sun_dir.dot(up)
 	var day := smoothstep(0.12, 0.5, e)
 	var night := smoothstep(0.02, -0.22, e)
@@ -63,13 +64,13 @@ func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) ->
 	sun.visible = sun.light_energy > 0.01
 	sun.light_color = Color(1.0, 0.72, 0.50).lerp(Color(1.0, 0.95, 0.84), day)
 	_aim(_moon, (up * 1.2 - sun_dir).normalized(), up)
-	_moon.light_energy = 0.36 * night
+	_moon.light_energy = 0.27 * night
 	_moon.visible = night > 0.01
 
 	var horizon := _mix3(Color(0.70, 0.87, 0.95), Color(1.0, 0.70, 0.55), Color(0.20, 0.23, 0.42), day, dusk, night)
 	var zenith := _mix3(Color(0.20, 0.50, 0.88), Color(0.40, 0.42, 0.74), Color(0.05, 0.06, 0.18), day, dusk, night)
-	env.ambient_light_color = _mix3(Color(0.62, 0.72, 0.95), Color(0.74, 0.62, 0.86), Color(0.36, 0.42, 0.78), day, dusk, night)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_color = _mix3(Color(0.62, 0.72, 0.95), Color(0.74, 0.62, 0.86), Color(0.30, 0.34, 0.72), day, dusk, night)
+	env.ambient_light_energy = lerpf(0.55, 0.45, night)
 	env.fog_light_color = Color(pow(horizon.r, 1.2), pow(horizon.g, 1.2), pow(horizon.b, 1.2))
 	env.fog_depth_begin = 120.0
 	env.fog_depth_end = 10500.0 + maxf(alt, 0.0) * 3.0

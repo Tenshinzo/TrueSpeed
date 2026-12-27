@@ -4,7 +4,7 @@ uniform sampler2D world : filter_linear, repeat_enable, source_color;
 uniform bool globe = false;
 uniform vec3 up_dir = vec3(0.0, 1.0, 0.0);     // Kartenmitte
 uniform vec3 fwd_dir = vec3(0.0, 0.0, -1.0);   // oben auf der Karte
-uniform vec3 sun_dir = vec3(0.0, 0.0, 1.0);
+uniform float sun_lon = 0.0;                   // Nacht wie in Shade.gd
 uniform float reach = 0.1;                     // Minimap: Radius als Winkel
 uniform float zoom = 1.0;                      // Globus
 uniform vec3 road_a;
@@ -22,6 +22,17 @@ float road(vec3 d, vec3 a, vec3 b, vec3 n, vec4 w, vec2 s) {
 	float phi = atan(dot(d, b), dot(d, a));
 	float sway = w.x * sin(phi * w.y + s.x) + w.z * sin(phi * w.w + s.y);
 	return abs(asin(clamp(dot(d, n), -1.0, 1.0)) - atan(sway));
+}
+
+// Sinus der Sonnenhöhe an einem Ort, unter null ist Nacht
+float sun_height(vec3 d) {
+	float share = d.y >= 0.0 ? (1.0 - smoothstep(0.0, 0.92, d.y)) / 3.0 : 1.0 / 3.0 + pow(min(-d.y / 0.92, 1.0), 2.0) * 2.0 / 3.0;
+	float day = PI * (1.0 - share);
+	float h = abs(mod(atan(-d.z, d.x) - sun_lon + PI, TAU) - PI);
+	if (h < day) {
+		return mix(0.22 * smoothstep(0.7, 0.92, d.y), 0.8, cos(h / day * PI * 0.5));
+	}
+	return -0.6 * sqrt(share) * sin((h - day) / max(PI - day, 0.0001) * PI * 0.5);
 }
 
 void fragment() {
@@ -47,8 +58,8 @@ void fragment() {
 	}
 	vec2 uv = vec2(atan(-d.z, d.x) / TAU + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
 	vec3 c = textureLod(world, uv, 0.0).rgb;
-	float light = smoothstep(-0.12, 0.2, dot(d, sun_dir));
-	c *= mix(vec3(0.38, 0.42, 0.62), vec3(1.08, 1.04, 0.98), light) * shade;
+	float light = smoothstep(-0.05, 0.05, sun_height(d));
+	c *= mix(vec3(0.26, 0.28, 0.50), vec3(1.08, 1.04, 0.98), light) * shade;
 	float off = min(road(d, road_a, road_b, road_n, road_wave, road_shift),
 		road(d, road2_a, road2_b, road2_n, road2_wave, road2_shift));
 	c = mix(c, vec3(0.35, 0.95, 1.0), smoothstep(scale, scale * 0.5, off));

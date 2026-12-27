@@ -25,6 +25,14 @@ Esc, page **Tracks**, then **Ride**. The clock starts at the first arch, R start
 - **Near miss:** pass trees, rocks and poles closely at speed.
 - Repeating the same technique brings less and less. A crash costs energy.
 
+## Shadow and night
+
+- Sunlight fills your energy. The shadow of a mountain empties it in 30 s, the night in 15 s, night flight in 10 s.
+  Trees and houses are harmless. The bar shows how many seconds are left.
+- A day takes 30 minutes. The north pole never gets dark, nights grow longer towards the south.
+- At zero you fade within 3 s. Light saves you; otherwise you wake at the last bright place.
+- Your cargo stays where you faded. It sends a radio signal and shows on the map. You get one chance to fetch it.
+
 ## Play together
 
 - Esc, page **Players**: open your own world or join an open one, up to 8 players. Whoever opened the world is the
@@ -137,6 +145,8 @@ All text shown in the game is in English. Comments in the code are in German.
 
 `godot --headless --max-fps 60 --path . -s tests/soak.gd -- 80` lets a bot ride through all gears.
 `godot --headless --path . -s tests/orders.gd` checks the deliveries.
+`godot --headless --path . -s tests/shade.gd` checks shadow, night and fading.
+`godot --headless --path . -s tests/course.gd` rides the trial tracks.
 
 ## Release a new version
 

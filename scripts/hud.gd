@@ -16,7 +16,8 @@ const MINI := 120.0             ## Radius der Minimap
 var effects := true
 var places: Places
 var runner: Runner
-var sun := Vector3.UP
+var sun_lon := 0.0
+var fade: Fade
 var map_open := false
 var goal := Vector3.ZERO        ## Richtung zum Navigationspunkt, null = keiner gesetzt
 var net: Net
@@ -34,6 +35,7 @@ var _hint := Label.new()
 var _toast := Label.new()
 var _toast_tween: Tween
 var _fx := ColorRect.new()
+var _gloom := ColorRect.new()
 var _dash := Control.new()
 var _mini := ColorRect.new()
 var _mini_mark := Control.new()
@@ -61,6 +63,13 @@ func _ready() -> void:
 	_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fx)
+	var gloom := ShaderMaterial.new()
+	gloom.shader = preload("res://shaders/fade.gdshader")
+	gloom.set_shader_parameter("noise_tex", MeshKit.noise_texture())
+	_gloom.material = gloom
+	_gloom.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_gloom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_gloom)
 
 	_label(_speed, 76, Control.PRESET_BOTTOM_RIGHT, Rect2(-420, -196, 380, 90), HORIZONTAL_ALIGNMENT_RIGHT)
 	_label(_mach, 24, Control.PRESET_BOTTOM_RIGHT, Rect2(-420, -112, 380, 34), HORIZONTAL_ALIGNMENT_RIGHT)
@@ -97,7 +106,7 @@ func _ready() -> void:
 	add_child(_mic_mark)
 
 	add_child(skill)
-	skill.setup(runner, trial)
+	skill.setup(runner, trial, self)
 	add_child(guide)
 	add_child(deliveries)
 	deliveries.toggled.connect(func(on: bool) -> void:
@@ -158,11 +167,18 @@ func update(delta: float) -> void:
 	fx.set_shader_parameter("shock", _shock)
 	fx.set_shader_parameter("aspect", _fx.size.x / maxf(_fx.size.y, 1.0))
 	_dash.queue_redraw()
+	# Gehört zur Spielregel und lässt sich deshalb nicht abschalten.
+	var danger := (1.0 - runner.skill.light) * lerpf(0.25, 1.0, smoothstep(0.6, 0.0, runner.skill.energy))
+	_gloom.visible = danger > 0.02 or fade.amount() > 0.0
+	var gloom: ShaderMaterial = _gloom.material
+	gloom.set_shader_parameter("danger", danger)
+	gloom.set_shader_parameter("amount", fade.amount())
+	gloom.set_shader_parameter("aspect", _gloom.size.x / maxf(_gloom.size.y, 1.0))
 
 	var m: ShaderMaterial = _mini.material
 	m.set_shader_parameter("up_dir", runner.up)
 	m.set_shader_parameter("fwd_dir", runner.aim)
-	m.set_shader_parameter("sun_dir", sun)
+	m.set_shader_parameter("sun_lon", sun_lon)
 	_reach = lerpf(_reach, lerpf(2600.0, 11000.0, clampf(s / 1000.0, 0.0, 1.0)) / Planet.RADIUS, 1.0 - exp(-2.0 * delta))
 	m.set_shader_parameter("reach", _reach)
 	deliveries.update(delta)
@@ -346,6 +362,9 @@ func _draw_mini() -> void:
 		var p := _inside_mini(d)
 		if p.is_finite():
 			_house(_mini_mark, p, 7.0)
+	if fade.drop:
+		var m := Vector2(MINI, MINI)
+		_lost_mark(_mini_mark, (_to_mini(fade.drop.dir) - m).limit_length(MINI - 10.0) + m, 7.0)
 	if goal != Vector3.ZERO:
 		var m := Vector2(MINI, MINI)
 		var p := _to_mini(goal) - m
@@ -407,7 +426,7 @@ func _build_globe() -> void:
 	_globe_mark.draw.connect(_draw_globe_mark)
 	_globe_back.add_child(_globe_mark)
 	var info := Label.new()
-	info.text = "World map    Drag: rotate    Mouse wheel: zoom    M or Esc: close    yellow houses: towns with jobs\nRight click: set a waypoint, click it again to remove it\nblue: highways    yellow: on-ramps    pink: exits    orange: trial tracks\nwhite: your last 40 seconds"
+	info.text = "World map    Drag: rotate    Mouse wheel: zoom    M or Esc: close    yellow houses: towns with jobs\nRight click: set a waypoint, click it again to remove it\nblue: highways    yellow: on-ramps    pink: exits    orange: trial tracks\nwhite: your last 40 seconds    dark: night, it moves west"
 	info.position = Vector2(40, 30)
 	info.add_theme_font_size_override("font_size", 22)
 	info.add_theme_color_override("font_outline_color", INK)
@@ -468,6 +487,13 @@ func _house(on: Control, p: Vector2, s: float) -> void:
 	on.draw_colored_polygon(pts, ONTO)
 
 
+## Verlorene Ladung: Raute
+func _lost_mark(on: Control, p: Vector2, s: float) -> void:
+	var pts := PackedVector2Array([p + Vector2(0, -s * 1.3), p + Vector2(s, 0), p + Vector2(0, s * 1.3), p + Vector2(-s, 0)])
+	on.draw_polyline(pts + PackedVector2Array([pts[0], pts[1]]), INK, 6.0, true)
+	on.draw_colored_polygon(pts, SkillUi.LOST)
+
+
 ## Nadel, deren Spitze auf dem Ort steht
 func _pin(on: Control, p: Vector2, size: float) -> void:
 	var tip := PackedVector2Array([p, p + Vector2(-0.75, -1.35) * size, p + Vector2(0.75, -1.35) * size])
@@ -520,7 +546,7 @@ func _refresh_globe() -> void:
 	var m: ShaderMaterial = _globe.material
 	m.set_shader_parameter("up_dir", _globe_center)
 	m.set_shader_parameter("fwd_dir", _globe_north)
-	m.set_shader_parameter("sun_dir", sun)
+	m.set_shader_parameter("sun_lon", sun_lon)
 	m.set_shader_parameter("zoom", _zoom * _globe_radius() * 2.0 / side)
 	_globe_mark.queue_redraw()
 
@@ -585,6 +611,12 @@ func _draw_globe_mark() -> void:
 		_pin(_globe_mark, there, 11.0)
 		_globe_mark.draw_string_outline(font, there + Vector2(18, -12), _goal_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 8, INK)
 		_globe_mark.draw_string(font, there + Vector2(18, -12), _goal_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, GOAL.lightened(0.35))
+	if fade.drop:
+		var p := _to_globe(fade.drop.dir)
+		if p.is_finite():
+			_lost_mark(_globe_mark, p, 10.0)
+			_globe_mark.draw_string_outline(font, p + Vector2(16, 8), "Lost cargo", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 8, INK)
+			_globe_mark.draw_string(font, p + Vector2(16, 8), "Lost cargo", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, SkillUi.LOST)
 	var me := _to_globe(runner.up)
 	if me.is_finite():
 		var f := Vector2(runner.fwd.dot(_globe_north.cross(_globe_center)), -runner.fwd.dot(_globe_north))

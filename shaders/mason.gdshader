@@ -50,7 +50,8 @@ void fragment() {
 	}
 	// Fenster sind reines Gelb und leuchten nachts.
 	float window = step(0.99, COLOR.r) * step(COLOR.b, 0.31);
-	ALBEDO = pow(c, vec3(1.5));
+	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	ALBEDO = shaded(pow(c, vec3(1.5)), big_shade);
 	EMISSION = window * vec3(1.0, 0.62, 0.25) * (0.12 + 0.9 * night);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;

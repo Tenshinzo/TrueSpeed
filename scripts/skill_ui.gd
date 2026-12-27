@@ -5,6 +5,8 @@ extends Control
 const INK := Hud.INK
 const PAPER := Hud.PAPER
 const SUN := Color(1.0, 0.80, 0.22)
+const LOST := Color(0.42, 0.72, 1.0)
+const DARK := Color(0.60, 0.52, 1.0)
 const LOW := Color(1.0, 0.36, 0.16)
 const TINTS := {Skill.SURF: Color(0.36, 0.86, 1.0), Skill.LANDING: Color(1.0, 0.84, 0.26), Skill.DRIFT: Color(1.0, 0.50, 0.20),
 	Skill.NEAR: Color(1.0, 0.42, 0.66), Skill.SHIFT: Color(0.62, 0.95, 0.52)}
@@ -12,6 +14,7 @@ const MEDAL_TINTS: Array[Color] = [PAPER, Color(0.85, 0.55, 0.32), Color(0.82, 0
 
 var runner: Runner
 var trial: Trial
+var hud: Hud
 var _shown := 0.5
 var _pops: Array[Dictionary] = []     ## text, color, age, chain
 var _split := {}                      ## text, color, age
@@ -19,8 +22,9 @@ var _glow := 0.0
 var _result_age := 0.0
 
 
-func setup(r: Runner, t: Trial) -> void:
+func setup(r: Runner, t: Trial, h: Hud) -> void:
 	runner = r
+	hud = h
 	trial = t
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -77,10 +81,13 @@ func _draw_energy() -> void:
 		return PackedVector2Array([r.position + skew, r.position + Vector2(r.size.x, 0) + skew, r.end - skew, r.position + Vector2(0, r.size.y) - skew])
 	draw_colored_polygon(quad.call(box.grow(4.0)), INK)
 	var tint := LOW.lerp(SUN, smoothstep(0.12, 0.35, _shown)).lerp(Color.WHITE, _glow * 0.6)
+	if runner.skill.light < 0.5:
+		tint = tint.lerp(DARK, 0.55)
 	if _shown < 0.15 and fmod(Time.get_ticks_msec() * 0.001, 0.6) < 0.3:
 		tint = tint.lightened(0.45)
 	if _shown > 0.01:
 		draw_colored_polygon(quad.call(Rect2(box.position, Vector2(w * _shown, box.size.y))), tint)
+	_draw_light(box)
 	# Marke, ab der das volle Tempo erreichbar ist
 	var full := box.position.x + w * 0.75
 	draw_line(Vector2(full + 4, box.position.y), Vector2(full - 4, box.end.y), Color(INK, 0.7), 3.0, true)
@@ -103,6 +110,30 @@ func _draw_energy() -> void:
 		var m := Vector2(size.x * 0.5, size.y - 118.0)
 		draw_arc(m, 34.0, 0.0, TAU, 40, Color(INK, 0.7), 12.0, true)
 		draw_arc(m, 34.0, -PI * 0.5, -PI * 0.5 + TAU * c, 40, TINTS[Skill.DRIFT] if c < 0.98 else Color.WHITE, 7.0, true)
+
+
+## Über dem Balken: im Dunkeln die Zeit, die noch bleibt, sonst die Zeit bis zur Nacht
+func _draw_light(box: Rect2) -> void:
+	var font := get_theme_default_font()
+	var s := runner.skill
+	var text := ""
+	var c := PAPER
+	if hud.fade.state == Fade.FADING:
+		text = "FADING  %.1f" % maxf(0.0, Fade.TIME - hud.fade.time)
+		c = Hud.PINK
+	elif s.light < 0.5:
+		var rate := s.shadow_drain if not s.night else (s.night_flight if runner.gear == Runner.FLIGHT else s.night_drain)
+		text = "%s  %d s left" % ["NIGHT" if s.night else "SHADOW", ceili(s.energy / rate)]
+		c = DARK.lightened(0.25) if s.energy > 0.3 else Hud.PINK
+	else:
+		var left := Shade.until_night(runner.up, hud.sun_lon)
+		if left < 300.0:
+			text = "Night in %d:%02d" % [int(left / 60.0), int(left) % 60]
+			c = SUN if left > 60.0 else Hud.PINK
+	if text:
+		var p := Vector2(box.position.x, box.position.y - 14.0)
+		draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 8, INK)
+		draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, c)
 
 
 func _draw_pops() -> void:

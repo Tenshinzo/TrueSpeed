@@ -29,7 +29,8 @@ void fragment() {
 	float pr = length(fract(UV * 1.6) - 0.5);
 	earth = mix(earth, vec3(0.74, 0.71, 0.66), step(0.93, peb) * smoothstep(0.3, 0.24, pr) * (1.0 - smoothstep(40.0, 90.0, dist)));
 	earth = mix(earth, vec3(0.55, 0.47, 0.28), smoothstep(2.1, 2.6, x) * 0.55);
-	ALBEDO = pow(earth, vec3(1.65));
+	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	ALBEDO = shaded(pow(earth, vec3(1.65)), big_shade);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 }

@@ -57,6 +57,8 @@ func _ride(c: Course, skilled: bool) -> float:
 	var clock := 0.0
 	var top := 0.0
 	var next := 0.0
+	var gloom := 0.0
+	var least := 1.0
 	while t.state != Trial.DONE and clock < 240.0:
 		if t.state == Trial.IDLE or t.state == Trial.LOST:
 			_fail("%s: Lauf abgebrochen bei %.0f m" % [c.id, clock])
@@ -80,6 +82,7 @@ func _ride(c: Course, skilled: bool) -> float:
 		var gap := c.hole[clampi(int(at.s / Course.STEP) + 2, 0, c.hole.size() - 1)] == 1 or c.hole[clampi(int((at.s + r.speed * 0.5) / Course.STEP), 0, c.hole.size() - 1)] == 1
 		r.dive_held = skilled and slope < -0.04 and not gap
 		var was := r.airborne
+		r.skill.light = _main.shade.light(r.up, r.alt, _main.daylight.sun_lon)
 		r.advance(DT)
 		if r.position.length() > 2000.0:
 			_main.planet.recenter(r.position)
@@ -90,13 +93,15 @@ func _ride(c: Course, skilled: bool) -> float:
 		top = maxf(top, r.speed)
 		low = maxf(low, r.floor_height - r.alt)
 		clock += DT
+		gloom += DT * (1.0 - r.skill.light)
+		least = minf(least, r.skill.energy)
 		if clock > next and _only and _only != "alle":
 			next += 2.0
 			print("  %5.1f s | s %5.0f u %5.1f | %3.0f km/h | Energie %.2f Flow %.2f | Höhe %5.1f über Boden %4.1f | %s%s%s" % [clock, at.s, at.u, r.speed * 3.6, r.skill.energy, r.skill.flow, r.alt, r.height_above(),
 				"Luft " if r.airborne else "", "Drift " if r.drifting() else "", "Surf" if r.surfing() else ""])
 	r.crashed.disconnect(count)
-	print("%s %s: %s, Spitze %.0f km/h, Luft %.1f s, Stürze %d, Techniken %s, Medaille %s" % [c.id, "mit Technik" if skilled else "nur Gas",
-		Trial.clock(t.time), top * 3.6, air, crashes[0], _log, Trial.MEDALS[t.medal]])
+	print("%s %s: %s, Spitze %.0f km/h, Luft %.1f s, Stürze %d, im Dunkeln %.1f s, Energie mindestens %.2f, Techniken %s, Medaille %s" % [c.id, "mit Technik" if skilled else "nur Gas",
+		Trial.clock(t.time), top * 3.6, air, crashes[0], gloom, least, _log, Trial.MEDALS[t.medal]])
 	if t.state != Trial.DONE:
 		_fail("%s: kein Ziel" % c.id)
 	if low > 0.05:

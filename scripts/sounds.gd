@@ -29,6 +29,7 @@ var _skid_goal := 0.0
 var _charge := 0.0
 var _bells := {}                ## je Technik eine eigene Klangfarbe, die Tonhöhe folgt der Kette
 var _chime := AudioStreamPlayer.new()
+var _radio := AudioStreamPlayer.new()
 
 ## d-Moll-Pentatonik, passt zu jedem Akkord der Tagesmusik
 const LADDER: Array[int] = [74, 77, 79, 81, 84, 86, 89, 91]
@@ -66,6 +67,8 @@ func _ready() -> void:
 		_bells[kind] = p
 	_setup(_chime, _wav(_level(_fanfare(), 0.09)), -2.0)
 	_chime.bus = bus(&"Effekte")
+	_setup(_radio, _wav(_level(_shape(_tones(0.16, [[1174.0, 1.0], [2349.0, 0.25]], 1.0), 14.0), 0.09)), -20.0)
+	_radio.bus = bus(&"Effekte")
 	randomize()
 	for p: AudioStreamPlayer in _loops + [_rail]:
 		p.bus = bus(&"Antrieb")
@@ -197,6 +200,20 @@ func gate(step: int) -> void:
 func finish(medal: int) -> void:
 	_chime.pitch_scale = [0.75, 0.84, 0.89, 1.0, 1.122][medal]
 	_chime.play()
+
+
+## Die Energie ist weg, das Verblassen beginnt.
+func dim() -> void:
+	_chime.pitch_scale = 0.42
+	_chime.play()
+	_duck = 1.0
+
+
+## Funksignal der verlorenen Ladung, near von 0 bis 1
+func beep(near: float) -> void:
+	_radio.volume_db = lerpf(-20.0, -7.0, near)
+	_radio.pitch_scale = lerpf(0.9, 1.25, near)
+	_radio.play()
 
 
 func splash() -> void:

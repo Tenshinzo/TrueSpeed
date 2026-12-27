@@ -35,6 +35,7 @@ var done := 0                              ## abgelieferte Pakete
 var parcels: Array[Dictionary] = []
 var target := 0                            ## Paket, dessen Ziel auf der Karte steht
 var here := -1                             ## Stadt, mit deren Auftraggeber man gerade reden kann
+var lost := {}                             ## Ladung, die nach dem Verblassen liegen blieb: {parcels, dir}
 var save_path := SAVE                      ## Tests schreiben woanders hin
 
 var _offers := {}
@@ -126,6 +127,23 @@ func drop(i: int) -> void:
 		target = maxi(0, target - 1)
 	_refresh()
 	_store()
+
+
+## Gibt alle Pakete heraus und trägt danach nichts mehr
+func take_all() -> Array[Dictionary]:
+	var out := parcels.duplicate()
+	parcels.clear()
+	target = 0
+	_refresh()
+	_store.call_deferred()
+	return out
+
+
+func give_back(list: Array) -> void:
+	for o: Dictionary in list:
+		parcels.append(o)
+	_refresh()
+	_store.call_deferred()
 
 
 func aim_at(i: int) -> void:
@@ -273,6 +291,7 @@ func _store() -> void:
 	f.set_value("kurier", "geliefert", done)
 	f.set_value("kurier", "pakete", parcels)
 	f.set_value("kurier", "ziel", target)
+	f.set_value("kurier", "verloren", lost)
 	f.save(save_path)
 
 
@@ -288,4 +307,5 @@ func _load() -> void:
 				and absf(_between(o.from, o.to) - o.meters) < 500.0 and parcels.size() < SLOTS:
 			Orders.rename(o)
 			parcels.append(o)
+	lost = f.get_value("kurier", "verloren", {})
 	target = clampi(f.get_value("kurier", "ziel", 0), 0, maxi(0, parcels.size() - 1))
