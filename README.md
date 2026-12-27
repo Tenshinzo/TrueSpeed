@@ -8,7 +8,7 @@ into a bike, and finally take off. The planet really is round: 200 km around.
 ## Play
 
 Download `TrueSpeed-Windows.zip` from [Releases](https://github.com/Tenshinzo/TrueSpeed/releases/latest), unzip it and
-start `TrueSpeed.exe`. The game announces new versions in the menu and installs them at the press of a button. The exe is
+start `TrueSpeed.exe`. The game downloads and installs new versions by itself (you can turn that off on the **Game** page). The exe is
 not signed, so Windows may ask for confirmation the first time.
 
 From source: `Spielen.bat` downloads Godot 4.8 (about 70 MB) to `_godot` the first time and starts the game.

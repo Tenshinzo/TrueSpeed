@@ -352,6 +352,26 @@ func _show_beam() -> void:
 	_beam.basis = Basis(Quaternion(Vector3.UP, d)) * Basis.from_scale(Vector3(1.0 + way / 700.0, 1.0, 1.0 + way / 700.0))
 
 
+## Neue Version eingebaut: Wer noch zu Fuß am Start steht und allein ist, startet gleich neu.
+## Mitten in der Fahrt gilt sie erst ab dem nächsten Start.
+func _on_update() -> void:
+	match updater.state:
+		Updater.LOADING:
+			hud.toast("Downloading version %s" % updater.version, Hud.CYAN)
+		Updater.READY:
+			if _untouched():
+				hud.toast("UPDATED TO %s, RESTARTING" % updater.version, Hud.CYAN)
+				await get_tree().create_timer(2.0).timeout
+				if _untouched():
+					updater.restart()
+					return
+			hud.toast("Version %s is ready, it starts next time" % updater.version, Hud.CYAN)
+
+
+func _untouched() -> bool:
+	return not net.active() and not hud.busy() and runner.gear == Runner.RUN and runner.up.distance_to(_home) * Planet.RADIUS < 250.0
+
+
 # --- Mehrspieler ------------------------------------------------------------
 
 func _build_net() -> void:
@@ -367,6 +387,7 @@ func _build_net() -> void:
 	hud.mic = mic
 	hud.menu.mic = mic
 	hud.menu.updater = updater
+	updater.changed.connect(_on_update)
 	hud.menu.visit.connect(_visit)
 	hud.menu.color_picked.connect(func(c: Color) -> void: runner.model.accent = c)
 	hud.chat.sent.connect(net.say)

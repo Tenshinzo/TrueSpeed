@@ -1,7 +1,7 @@
 class_name Updater
 extends Node
-## Fragt beim Start auf GitHub nach einer neueren Version. In der fertigen exe lädt er sie auf
-## Knopfdruck, prüft die Prüfsumme und tauscht die Dateien aus.
+## Fragt beim Start auf GitHub nach einer neueren Version. Die fertige exe lädt sie von selbst, prüft die
+## Prüfsumme, tauscht die Dateien aus und startet neu, wenn das gerade niemanden stört.
 
 signal changed
 
@@ -12,10 +12,15 @@ const PAGE := "https://github.com/Tenshinzo/TrueSpeed/releases/latest"
 const ASSET := "TrueSpeed-Windows.zip"
 const OLD := ".alt"             ## Endung der ausgetauschten Dateien bis zum nächsten Start
 const MOST := 400 * 1024 * 1024
+const NOTE := "user://update.cfg"
+const AGAIN := 90.0             ## Sekunden bis zur nächsten Frage, solange die Datei auf GitHub noch fehlt
+const TRIES := 8
 
 var state := IDLE
 var version := ""               ## neueste Version auf GitHub
 var problem := ""
+var automatic := true           ## von selbst laden und einbauen
+var _tries := 0
 
 var _http := HTTPRequest.new()
 var _url := ""
@@ -62,8 +67,16 @@ func read(text: String) -> void:
 		if a is Dictionary and a.get("name") == ASSET:
 			_url = str(a.get("browser_download_url", ""))
 			_sum = str(a.get("digest", "")).trim_prefix("sha256:")
+	if _url.is_empty():
+		# Gerade erst veröffentlicht, die Zip wird noch gebaut.
+		_tries += 1
+		if is_inside_tree() and _tries < TRIES:
+			get_tree().create_timer(AGAIN).timeout.connect(check)
+		return
 	state = AVAILABLE
 	changed.emit()
+	if automatic and can_install() and not _tried(version):
+		install()
 
 
 static func newer(a: String, b: String) -> bool:
@@ -75,6 +88,23 @@ static func newer(a: String, b: String) -> bool:
 		if p != q:
 			return p > q
 	return false
+
+
+## Jede Version wird nur einmal von selbst eingebaut. Klappt es nicht, bleibt der Knopf im Menü.
+func _tried(v: String) -> bool:
+	var f := ConfigFile.new()
+	f.load(NOTE)
+	if f.get_value("update", "version", "") == v:
+		return true
+	f.set_value("update", "version", v)
+	f.save(NOTE)
+	return false
+
+
+func set_automatic(on: bool) -> void:
+	automatic = on
+	if on and state == AVAILABLE and can_install() and not _tried(version):
+		install()
 
 
 func progress() -> float:

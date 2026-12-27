@@ -112,6 +112,7 @@ func _ready() -> void:
 	_check(game, "gras", "Show grass", true, func(on: bool) -> void: grass_toggled.emit(on))
 	_check(game, "effekte", "Speed effects at the screen edges", true, func(on: bool) -> void: effects_toggled.emit(on))
 	_check(game, "ruhig", "Calm camera", false, func(on: bool) -> void: calm_toggled.emit(on))
+	_check(game, "updates", "Download and install new versions automatically", true, updater.set_automatic)
 	_check(game, "infotexte", "Tips in new situations", true, func(on: bool) -> void: guide_toggled.emit(on))
 	_button(game, "Show all tips again", func() -> void: guide_reset.emit(), 420).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var help := GridContainer.new()
