@@ -10,7 +10,7 @@ set "SUM=77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd111
 
 if exist "%EXE%" goto run
 rem Testversion im Unterordner: das schon geladene Godot mitbenutzen
-if exist "%~dp0..\_godot\Godot_v%VER%_win64.exe" set "EXE=%~dp0..\_godot\Godot_v%VER%_win64.exe"
+for %%D in (.. ..\..) do if exist "%~dp0%%D\_godot\Godot_v%VER%_win64.exe" set "EXE=%~dp0%%D\_godot\Godot_v%VER%_win64.exe"
 if exist "%EXE%" goto run
 
 echo Downloading Godot 4.8 once, about 70 MB ...
