@@ -12,6 +12,9 @@ var thrust := 0.0
 var retro := 0.0                ## Bremsdüsen vorn, im Flug
 var mat := Models.own("reveal") ## Farben, gilt für alle drei
 
+## Nummer in Boards.ALL
+var skin := 0
+
 var _mats: Array[ShaderMaterial] = []
 var _forms: Array[MeshInstance3D] = []
 var _flames: Array[MeshInstance3D] = []

@@ -30,6 +30,9 @@ var night_flight := 1.0 / 10.0    ## Flug bei Nacht
 var battery := 1.0                ## Ausrüstung: 1.33 = hält ein Drittel länger
 var lamp := 1.0                   ## Ausrüstung: Anteil des Verlusts bei Nacht
 
+var draft := 0.0                 ## Windschatten, siehe Team
+var chain_light := 0.0           ## Lichtkette: zusammen hält man länger durch
+
 var energy := 0.5
 var flow := 0.0
 var chain := 0
@@ -52,7 +55,7 @@ func power() -> float:
 
 func top(gear: int) -> float:
 	var g := Runner.GEARS[gear]
-	return lerpf(g.motor, g.top, power())
+	return lerpf(g.motor, g.top, power()) * (1.0 + Team.TOP * draft)
 
 
 func update(r: Runner, delta: float) -> void:
@@ -71,7 +74,8 @@ func update(r: Runner, delta: float) -> void:
 	# Auf Prüfungsstrecken fahren alle mit derselben Ausrüstung.
 	if night and not r.on_trial:
 		dark *= lamp
-	var lasts := 1.0 if r.on_trial else battery
+	# Mitspieler sparen zusammen höchstens ein Drittel, egal wie viele Vorteile gleichzeitig gelten.
+	var lasts := 1.0 if r.on_trial else battery * (1.0 + 0.5 * clampf(maxf(draft, chain_light * 0.67), 0.0, 1.0))
 	energy = clampf(energy + (sun_fill * light - maxf(full_drain * extra, dark * (1.0 - light)) / lasts) * delta, 0.0, 1.0)
 	_watch_surf(r, delta)
 	_watch_drift(r, delta)
@@ -88,6 +92,12 @@ func score(kind: StringName, worth := 1.0) -> void:
 	energy = minf(1.0, energy + gain)
 	flow = minf(1.0, flow + gain * 1.15)
 	scored.emit(kind, chain, gain)
+
+
+## Zugabe ohne eigene Technik
+func bonus(gain: float) -> void:
+	energy = minf(1.0, energy + gain)
+	flow = minf(1.0, flow + gain)
 
 
 func crash() -> void:

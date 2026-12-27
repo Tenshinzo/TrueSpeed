@@ -10,11 +10,13 @@ signal said(who: String, text: String, color: Color)
 signal went_home                        ## Besuch zu Ende, zurück in die eigene Welt
 signal granted(good: StringName, count: int)   ## Ware aus dem Lager des Hosts
 signal trust_changed
+signal given(from: int, kind: StringName, value: float)     ## Buff eines Mitspielers, siehe Team
+signal told_tale(from: int, id: String)                     ## Geschichte, die jemand neben mir gehört hat
 signal welcomed(place: Dictionary)      ## Startplatz neben dem Host
 
 enum { SOLO, JOINING, GUEST, HOST }
 
-const PROTOCOL := 8                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
+const PROTOCOL := 9                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
 const MAX_PLAYERS := 8
 const PORT := 47800
 const NAME_LENGTH := 18
@@ -32,6 +34,7 @@ var state := SOLO
 var world_name := ""
 var my_name := "Runner"
 var my_color := 0
+var my_look := {hat = -1, face = 0, skin = 0}
 var players := {}                       ## id -> {name, color}, ohne mich selbst
 var remotes := {}                       ## id -> RemotePlayer
 var muted := {}
@@ -59,7 +62,7 @@ func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer)
 	multiplayer.peer_disconnected.connect(_on_gone)
 	multiplayer.connected_to_server.connect(func() -> void:
-		_knock.rpc_id(1, PROTOCOL, _password, my_name, my_color, my_key))
+		_knock.rpc_id(1, PROTOCOL, _password, my_name, my_color, my_look, my_key))
 	multiplayer.connection_failed.connect(func() -> void: _end("No connection to the host"))
 	multiplayer.server_disconnected.connect(func() -> void: _end("Lost the connection to the host"))
 
@@ -147,7 +150,7 @@ func _on_gone(id: int) -> void:
 
 
 @rpc("any_peer", "reliable")
-func _knock(protocol: int, password: String, who: String, color: int, key: String) -> void:
+func _knock(protocol: int, password: String, who: String, color: int, look: Dictionary, key: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if state != HOST or players.has(id) or not _waiting.has(id):
 		return
@@ -160,13 +163,13 @@ func _knock(protocol: int, password: String, who: String, color: int, key: Strin
 	else:
 		_waiting.erase(id)
 		var all := players.duplicate()
-		all[1] = {name = my_name, color = my_color}
+		all[1] = {name = my_name, color = my_color, look = my_look}
 		var place := {up = runner.up, fwd = runner.fwd, sun = daylight.sun_lon, clock = world.clock}
 		_welcome.rpc_id(id, world_name, all, place, world.data, world.pace)
-		var profile := _profile(who, color)
+		var profile := _profile(who, color, look)
 		for other: int in players:
-			_joined.rpc_id(other, id, profile.name, profile.color)
-		_joined(id, profile.name, profile.color)
+			_joined.rpc_id(other, id, profile.name, profile.color, profile.look)
+		_joined(id, profile.name, profile.color, profile.look)
 		_keys[id] = clean(key, 40)
 		_trust.rpc_id(id, trusts(id))
 
@@ -176,9 +179,22 @@ func _refuse(id: int, why: String) -> void:
 	_waiting[id] = 0.6
 
 
-static func _profile(who: String, color: int) -> Dictionary:
+## Aussehen aus dem Netz: nur bekannte Nummern
+static func clean_look(raw: Variant) -> Dictionary:
+	var out := {hat = -1, face = 0, skin = 0}
+	if raw is Dictionary:
+		for key: String in out:
+			if raw.get(key) is int:
+				out[key] = raw[key]
+	out.hat = clampi(out.hat, -1, Journal.HATS.size() - 1)
+	out.face = clampi(out.face, 0, Journal.FACES.size() - 1)
+	out.skin = clampi(out.skin, 0, Boards.ALL.size() - 1)
+	return out
+
+
+static func _profile(who: String, color: int, look: Variant) -> Dictionary:
 	var text := clean(who, NAME_LENGTH)
-	return {name = text if text else "Runner", color = clampi(color, 0, COLORS.size() - 1)}
+	return {name = text if text else "Runner", color = clampi(color, 0, COLORS.size() - 1), look = clean_look(look)}
 
 
 @rpc("authority", "reliable")
@@ -195,7 +211,7 @@ func _welcome(title: String, all: Dictionary, place: Dictionary, stand: Dictiona
 	world_name = clean(title, 30)
 	for id: Variant in all:
 		if id is int and all[id] is Dictionary:
-			_add(id, _profile(str(all[id].get("name", "")), int(all[id].get("color", 0))))
+			_add(id, _profile(str(all[id].get("name", "")), int(all[id].get("color", 0)), all[id].get("look")))
 	if place.get("sun") is float:
 		daylight.sun_lon = place.sun
 	if place.get("up") is Vector3 and place.get("fwd") is Vector3 and place.up.is_finite() and place.up.length() > 0.5 and place.fwd.is_finite():
@@ -205,8 +221,8 @@ func _welcome(title: String, all: Dictionary, place: Dictionary, stand: Dictiona
 
 
 @rpc("authority", "reliable")
-func _joined(id: int, who: String, color: int) -> void:
-	_add(id, _profile(who, color))
+func _joined(id: int, who: String, color: int, look: Dictionary) -> void:
+	_add(id, _profile(who, color, look))
 	notice.emit("%s joined" % players[id].name)
 	changed.emit()
 
@@ -230,6 +246,7 @@ func _add(id: int, profile: Dictionary) -> void:
 	r.voice_bus = voice_bus
 	remotes[id] = r
 	add_child(r)
+	r.dress(profile.look)
 
 
 func _drop(id: int) -> void:
@@ -397,6 +414,50 @@ func grant(from: int, good: StringName, count: int) -> void:
 func _grant(good: StringName, count: int) -> void:
 	if state == GUEST and Goods.known(good) and count > 0 and count <= 200:
 		granted.emit(good, count)
+
+
+# --- Miteinander ------------------------------------------------------------------------
+
+func give(id: int, kind: StringName, value: float) -> void:
+	if active() and remotes.has(id):
+		_give.rpc_id(id, kind, value)
+
+
+@rpc("any_peer", "reliable")
+func _give(kind: StringName, value: float) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if players.has(id) and is_finite(value):
+		given.emit(id, kind, value)
+
+
+## Wer daneben steht, hört die Geschichte mit.
+func share_tale(tale: String) -> void:
+	for id: int in remotes:
+		if remotes[id].known and remotes[id].distance_to(runner.position) < 40.0:
+			_tale.rpc_id(id, tale)
+
+
+@rpc("any_peer", "reliable")
+func _tale(tale: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if remotes.has(id) and tale.length() < 20 and Tales.valid(tale) and remotes[id].distance_to(runner.position) < 200.0:
+		told_tale.emit(id, tale)
+
+
+## Neuer Hut oder neues Gesicht
+func dress(look: Dictionary) -> void:
+	my_look = look
+	if active():
+		for id: int in remotes:
+			_dress.rpc_id(id, look)
+
+
+@rpc("any_peer", "reliable")
+func _dress(look: Dictionary) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if players.has(id):
+		players[id].look = clean_look(look)
+		remotes[id].dress(players[id].look)
 
 
 # --- Chat und Stimme ----------------------------------------------------------------

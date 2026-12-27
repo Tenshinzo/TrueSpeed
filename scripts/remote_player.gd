@@ -87,7 +87,8 @@ static func pack(r: Runner, here: Array[float], moved: Vector3) -> PackedByteArr
 	b.encode_half(62, r.move_input.y)
 	b.encode_half(64, minf(r.air_time, 100.0))
 	b[66] = r.gear
-	b.encode_u16(67, int(r.airborne) | int(r.swimming) << 1 | int(r.on_rail) << 2 | int(r.braking) << 3
+	b[69] = roundi(r.skill.energy * 255.0)
+	b.encode_u16(67, int(r.fading) << 8 | int(r.rescuable) << 9 | int(r.airborne) | int(r.swimming) << 1 | int(r.on_rail) << 2 | int(r.braking) << 3
 		| int(r.dive_held) << 4 | int(r.drift_held) << 5 | r.crash_state << 6)
 	return b
 
@@ -161,6 +162,10 @@ func receive(b: PackedByteArray) -> void:
 	p.dive_held = bits & 16
 	p.drift_held = bits & 32
 	p.hard_brake = p.braking and p.drift_held
+	p.fading = bits & 256
+	p.rescuable = bits & 512
+	p.skill.energy = b[69] / 255.0
+	p.model.energy = p.skill.energy
 	var fall := bits >> 6 & 3
 	if fall != p.crash_state:
 		p.crash_state = fall
@@ -194,6 +199,25 @@ func gear() -> int:
 
 func speed() -> float:
 	return _puppet.speed
+
+
+func energy() -> float:
+	return _puppet.skill.energy
+
+
+func fading() -> bool:
+	return _puppet.fading
+
+
+func rescuable() -> bool:
+	return _puppet.rescuable
+
+
+## Hut und Gesicht
+func dress(look: Dictionary) -> void:
+	_puppet.model.face = look.face
+	_puppet.model.hat = look.hat
+	_puppet.model.craft.skin = look.skin
 
 
 func place() -> Vector3:
@@ -243,6 +267,8 @@ func update(delta: float, eye: Vector3, me: Runner) -> void:
 	_label.visible = away < FAR_LABEL
 	_label.position = p + r.up * (2.6 + away * 0.012)
 	_label.text = title + ("  •))" if voice.talking > 0.0 else "")
+	if r.fading:
+		_label.text = "FADING\n" + _label.text
 	if away > 150.0:
 		_label.text += "\n" + distance_text(away)
 	voice.position = p

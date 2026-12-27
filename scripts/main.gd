@@ -26,6 +26,9 @@ var ambience := Ambience.new()
 var pack := Pack.new()
 var finds := Finds.new()
 var camps := Camps.new()
+var relics := Relics.new()
+var journal := Journal.new()
+var team := Team.new()
 var shade := Shade.new()
 var fade := Fade.new()
 var cities := Cities.new()
@@ -106,6 +109,12 @@ func _ready() -> void:
 	add_child(places)
 	add_child(finds)
 	add_child(camps)
+	relics.planet = planet
+	relics.country = country
+	relics.journal = journal
+	relics.runner = runner
+	relics.setup()
+	add_child(relics)
 	runner.planet = planet
 	runner.highways = highways
 	runner.roads = roads
@@ -139,12 +148,14 @@ func _ready() -> void:
 	hud.cities = cities
 	hud.menu.world = world
 	hud.menu.cities = cities
+	_build_look()
 	_build_net()
 	_build_goods()
 	_build_courier()
 	_build_trial()
 	_build_world()
 	_build_fade()
+	_build_team()
 	hud.guide.cam = cam
 	if not bot.is_valid():
 		graphics.load_file()
@@ -339,6 +350,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("auto_run"):
 		auto_run = not auto_run
 		hud.toast("Auto ride: " + ("on" if auto_run else "off"))
+	elif event.is_action_pressed("help"):
+		team.help()
 	elif event.is_action_pressed("tool_1"):
 		use_tool(Goods.TOOLS[0])
 	elif event.is_action_pressed("tool_2"):
@@ -412,6 +425,9 @@ func _process(delta: float) -> void:
 	finds.sun_lon = daylight.sun_lon
 	finds.update(delta)
 	camps.update(delta)
+	relics.update(delta)
+	team.update(delta)
+	sounds.others(net.remotes.values(), cam.position)
 	trial.update(delta)
 	hud.update(delta)
 	_update_effects(delta)
@@ -823,6 +839,48 @@ func _on_update() -> void:
 
 func _untouched() -> bool:
 	return not net.active() and not hud.busy() and runner.gear == Runner.RUN and runner.up.distance_to(_home) * Planet.RADIUS < 250.0
+
+
+# --- Figur, Geschichten und Buffs -------------------------------------------
+
+func _build_look() -> void:
+	if bot.is_valid():
+		journal.save_path = ""
+	add_child(journal)
+	hud.menu.journal = journal
+	hud.deliveries.journal = journal
+	hud.deliveries.relics = relics
+	hud.deliveries.net = net
+	hud.deliveries.fade_time = func() -> float: return INF if shade.haven(runner.up) else Shade.until_night(runner.up, daylight.sun_lon)
+	hud.deliveries.told.connect(sounds.speak)
+	journal.changed.connect(func() -> void:
+		var look := journal.look()
+		runner.model.face = look.face
+		runner.model.hat = look.hat
+		runner.model.craft.skin = look.skin
+		if look != net.my_look:
+			net.dress(look))
+	journal.learned.connect(func(_id: String) -> void:
+		sounds.stow()
+		if journal.complete():
+			hud.city.banner("LOGBOOK COMPLETE", "You know the whole story now. The Halo and the Keeper face are yours.")
+			sounds.triumph())
+	journal.load_file()
+
+
+func _build_team() -> void:
+	add_child(team)
+	team.setup(net, runner, fade)
+	hud.skill.team = team
+	const TITLES := {Team.DRAFT: "DRAFT", Team.CHAIN: "LIGHT CHAIN", Team.SYNC: "SYNC"}
+	team.gained.connect(func(kind: StringName) -> void:
+		sounds.buff(kind)
+		if TITLES.has(kind):
+			hud.skill.pop(TITLES[kind], Hud.CYAN))
+	team.told.connect(func(text: String, good: bool) -> void: hud.toast(text, Hud.ONTO if good else Hud.PINK))
+	net.told_tale.connect(func(from: int, id: String) -> void:
+		if journal.learn(id):
+			hud.toast("%s heard a story. It's in your logbook too" % net.players[from].name, Hud.ONTO))
 
 
 # --- Mehrspieler ------------------------------------------------------------

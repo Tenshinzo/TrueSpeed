@@ -83,6 +83,15 @@ func distance_to(town: int) -> float:
 
 
 ## Pakete, die in diese Stadt gehören
+## Geld ausgeben. false = zu wenig
+func spend(cost: int) -> bool:
+	if money < cost:
+		return false
+	money -= cost
+	_store()
+	return true
+
+
 func due(town: int) -> Array[Dictionary]:
 	return parcels.filter(func(o: Dictionary) -> bool: return o.to == town)
 

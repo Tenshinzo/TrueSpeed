@@ -14,6 +14,12 @@ var panel_open := false
 var store := StoreUi.new()                 ## Lager und Werkstatt
 var pack: Pack
 var finds: Finds
+var relics: Relics
+var journal: Journal
+var net: Net
+var fade_time := Callable()                ## Sekunden bis zur Nacht am Ort des Runners
+
+signal told(text: String, town: int)       ## jemand erzählt, dazu gehören Silbentöne
 
 var _strip := Control.new()
 var _prompt := Label.new()
@@ -67,11 +73,11 @@ func update(delta: float) -> void:
 	_strip.visible = not panel_open
 	_strip.queue_redraw()
 	var shop := store.near_shop()
-	_prompt.visible = (courier.here >= 0 or shop or finds.here != null) and not panel_open
+	_prompt.visible = (courier.here >= 0 or shop or finds.here != null or relics.here >= 0) and not panel_open
 	if panel_open and _page == &"shop":
 		store.tick()
 	if _prompt.visible and courier.here < 0:
-		_prompt.text = "G  WORKSHOP" if shop else "G  TAKE %s" % Goods.title(finds.here.good).to_upper()
+		_prompt.text = "G  WORKSHOP" if shop else "G  READ THE STONE" if relics.here >= 0 else "G  TAKE %s" % Goods.title(finds.here.good).to_upper()
 	elif _prompt.visible:
 		var due := courier.due(courier.here).size()
 		_prompt.text = "G  " + ("DELIVER PACKAGE" if due == 1 else "DELIVER %d PACKAGES" % due if due else "SEE JOBS")
@@ -89,6 +95,8 @@ func interact() -> void:
 			_open(-1)
 			_page = &"shop"
 			store.show(true)
+		elif relics.here >= 0:
+			_show_relic(relics.here)
 		elif finds.here:
 			finds.take(finds.here)
 		return
@@ -222,7 +230,7 @@ func _clear(title: String, line: String) -> void:
 
 func _show_board(town: int) -> void:
 	var who := Giver.person(town)
-	_clear("%s in %s" % [who.name, courier.town_name(town)], "“%s”" % who.spruch)
+	_clear("%s in %s" % [who.name, courier.town_name(town)], "“%s”" % _greeting(town, who.spruch))
 	var full := courier.parcels.size() >= Courier.SLOTS
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
@@ -254,6 +262,13 @@ func _show_board(town: int) -> void:
 		_button(_box, "Open storage", func() -> void:
 			_page = &"storage"
 			store.show(false))
+	var more := HBoxContainer.new()
+	more.add_theme_constant_override("separation", 12)
+	_box.add_child(more)
+	var talk := _button(more, "Listen to a story" if journal.next_tale(town) else "No new stories here", _show_tale.bind(town))
+	talk.disabled = journal.next_tale(town) == ""
+	talk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(more, "Hats and faces", _show_hats.bind(town)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var leave := _button(_box, "Keep riding", close)
 	(leave if full else first).grab_focus()
 
@@ -320,7 +335,116 @@ func _show_inventory() -> void:
 			_button(tools, "%s (%d), key %d" % [Goods.title(g), pack.has(g), i + 1], func() -> void:
 				close()
 				tool_used.emit(g)).tooltip_text = Goods.info(g).hint
+	_button(_box, "Logbook  %d / %d" % [journal.tales.size(), Tales.total()], show_logbook)
 	_button(_box, "Close", close).grab_focus()
+
+
+# --- Geschichten und Hüte ---------------------------------------------------------------
+
+## Begrüßung, die zur Lage passt: Nacht, Leuchtturm, Hut, sonst der übliche Spruch
+func _greeting(town: int, usual: String) -> String:
+	var k := courier.done + town
+	var left: float = fade_time.call() if fade_time.is_valid() else INF
+	if left < 150.0 and not courier.lit(town):
+		return Tales.NIGHT[k % Tales.NIGHT.size()]
+	if journal.hat >= 0 and journal.hat != town and journal.hat < Tales.TOWNS.size() and k % 2 == 0:
+		return Tales.HATS[k % Tales.HATS.size()] % courier.town_name(journal.hat)
+	if courier.lit(town) and k % 3 > 0:
+		return Tales.LIT[k % Tales.LIT.size()]
+	return usual
+
+
+func _show_tale(town: int) -> void:
+	var id := journal.next_tale(town)
+	if id == "":
+		return
+	var text := Tales.text(id, courier.country)
+	_clear(Giver.person(town).name, "")
+	_story(text)
+	journal.learn(id)
+	net.share_tale(id)
+	told.emit(text, town)
+	_button(_box, "Back", _show_board.bind(town)).grab_focus()
+
+
+func _show_relic(k: int) -> void:
+	_open(-1)
+	_page = &"tale"
+	_clear("An old stone", "")
+	var id := Tales.RUIN % k
+	_story(Tales.text(id, courier.country))
+	if journal.learn(id):
+		net.share_tale(id)
+	_button(_box, "Close", close).grab_focus()
+
+
+func _story(text: String) -> void:
+	var card := _frame(_box, Hud.ONTO, false)
+	var l := _text(card, text, 28)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(900, 130)
+	_text(card, "Added to your logbook", 18, Color(Hud.PAPER, 0.6))
+
+
+## Alles Gehörte, nach Orten sortiert
+func show_logbook() -> void:
+	_page = &"logbook"
+	_clear("Logbook", "Every story of this planet is in here. The Halo is yours." if journal.complete() else "%d of %d entries. Talk to the people in the towns and read the stones in the ruins." % [journal.tales.size(), Tales.total()])
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(1060, 560)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_box.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 7)
+	scroll.add_child(list)
+	for town in Tales.TOWNS.size():
+		_entry(list, courier.town_name(town), [Tales.VILLAGE % [town, 0], Tales.VILLAGE % [town, 1]])
+	var stones := []
+	for k in Tales.RELICS.size():
+		stones.append(Tales.RUIN % k)
+	_entry(list, "Ruins", stones)
+	_button(_box, "Back", func() -> void:
+		_page = &"inventory"
+		_show_inventory()).grab_focus()
+
+
+func _entry(list: Container, title: String, ids: Array) -> void:
+	var known := ids.filter(func(id: String) -> bool: return journal.tales.has(id))
+	_text(list, "%s   %d / %d" % [title, known.size(), ids.size()], 23, Hud.ONTO if known.size() == ids.size() else Color(Hud.PAPER, 0.9 if known else 0.45))
+	for id: String in known:
+		var l := _text(list, "    " + Tales.text(id, courier.country), 19, Color(Hud.PAPER, 0.85))
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+## Jeder Ort verkauft einen eigenen Hut und ein eigenes Gesicht.
+func _show_hats(town: int) -> void:
+	_clear("Hats and faces of " + courier.town_name(town), "You only find these two here.")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 24)
+	_box.add_child(row)
+	var booth := Booth.new(Vector2(380, 440), 1.75, 1.62)
+	booth.dress(Net.COLORS[net.my_color], {hat = town, face = town + 1})
+	row.add_child(booth)
+	var side := VBoxContainer.new()
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.add_theme_constant_override("separation", 18)
+	row.add_child(side)
+	_offer(side, town, Journal.HATS[town].title, "hat", town, town in journal.hats, Journal.hat_price(town), journal.give_hat)
+	_offer(side, town, "Face: " + Journal.FACES[town + 1], "face", town + 1, town + 1 in journal.faces, Journal.face_price(town), journal.give_face)
+	_button(_box, "Back", _show_board.bind(town)).grab_focus()
+
+
+func _offer(side: Container, town: int, title: String, what: String, i: int, own: bool, cost: int, give: Callable) -> void:
+	var card := _frame(side, Hud.CYAN, false)
+	_text(card, title, 27)
+	var worn: bool = journal.get(what) == i
+	var b := _button(card, "You're wearing it" if worn else "Wear it" if own else "Buy for %d Coins" % cost, func() -> void:
+		if own or courier.spend(cost):
+			give.call(i)
+			told.emit("Suits you well", town)
+			_show_hats(town))
+	b.disabled = worn or not own and courier.money < cost
 
 
 # --- Bausteine -----------------------------------------------------------------------

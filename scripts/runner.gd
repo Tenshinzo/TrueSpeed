@@ -72,6 +72,8 @@ const MAX_PITCH := 1.25
 
 var planet: Planet
 var courses: Courses
+var fading := false                 ## verblasst gerade, sehen auch die Mitspieler
+var rescuable := true
 var skill := Skill.new()
 var highways: Array[Highway] = []
 var roads: Roads

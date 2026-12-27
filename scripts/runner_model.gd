@@ -23,6 +23,12 @@ var face := 0:
 	set(i):
 		face = i
 		_face_mat.set_shader_parameter("who", i)
+## Nummer in Journal.HATS, -1 = keiner
+var hat := -1:
+	set(i):
+		if hat != i:
+			hat = i
+			_wear()
 ## Ladung des Sonnenkerns, 0 bis 1
 var energy := 1.0
 
@@ -34,6 +40,7 @@ var _hips: Node3D
 var _chest: Node3D
 var _head: Node3D
 var _cargo: Node3D
+var _hat: Node3D
 var _legs: Array[Node3D] = []
 var _knees: Array[Node3D] = []
 var _arms: Array[Node3D] = []
@@ -72,7 +79,16 @@ func _ready() -> void:
 		_knees.append(knee)
 		_arms.append(arm)
 		_elbows.append(elbow)
+	_wear()
 	_paint()
+
+
+func _wear() -> void:
+	if _hat:
+		_hat.queue_free()
+		_hat = null
+	if hat >= 0 and _head:
+		_hat = Models.put(_head, "hat_" + Journal.HATS[hat].id, Transform3D.IDENTITY, _mat)
 
 
 func _paint() -> void:

@@ -33,4 +33,19 @@ const ALL: Array[Dictionary] = [
 		["turn", -118, 200, 32], ["hills", 260, 1, 22.0], ["jump", 11.0, 60, 190], ["straight", 70], ["gate"],
 		["turn", 64, 260, 26], ["straight", 60], ["jump", 13.0, 60, 220], ["straight", 60],
 	]},
+	# Stadt 2 lehrt den Drift-Schub: enge, erhöhte Kurven, danach Platz für den Schub.
+	{id = "lindenwell_1", title = "Slipway", town = 4, par = 44.0, plan = [
+		["straight", 160], ["turn", 92, 130, 26], ["straight", 130], ["turn", -104, 125, 28], ["straight", 130], ["gate"],
+		["turn", 118, 115, 30], ["straight", 150], ["hills", 260, 1, 18.0], ["gate"],
+		["turn", -128, 110, 32], ["straight", 120], ["turn", 96, 115, 30], ["straight", 150], ["gate"],
+		["pipe", 300, 40, 11.0], ["turn", -112, 115, 30], ["straight", 170], ["gate"],
+		["turn", 124, 110, 32], ["straight", 120], ["turn", -86, 130, 26], ["straight", 120],
+	]},
+	{id = "lindenwell_2", title = "Hairpin Garden", town = 4, par = 48.0, plan = [
+		["straight", 150], ["turn", -158, 95, 34], ["straight", 170], ["gate"],
+		["turn", 162, 95, 34], ["straight", 180], ["gate"],
+		["hills", 280, 1, 20.0], ["turn", -140, 100, 32], ["straight", 110], ["slalom", 260, 3], ["gate"],
+		["turn", 150, 95, 34], ["straight", 160], ["jump", 9.0, 50, 170], ["straight", 60], ["gate"],
+		["turn", -120, 105, 32], ["straight", 130], ["turn", 108, 105, 32], ["straight", 140],
+	]},
 ]

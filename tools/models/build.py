@@ -8,7 +8,7 @@ import robot as rb
 OUT='/tmp/ts_models'
 KINDS=['matte','shell','deck','paint','edge','steel','brass','rust','concrete','asphalt','plaster','corr','rubber','leather','cloth','wood','rock','sand','snow','grass','crystal','glow']
 SAME={'straw':'cloth','sea':'deck','shadow':'crystal'}
-FACES=['1d','2d','3l','4l','5d','6d']
+FACES=['1d','2d','3l','4l','5d','6d']   # weitere Gesichter wechselt nur das Spiel, siehe faces.py
 CASE,ACC='#ece4dc','#ff6236'
 def rgb(h): return tuple(int(h[i:i+2],16)/255 for i in(1,3,5))
 def collect(flip):
@@ -85,6 +85,16 @@ def fore(s):
             with at((0,0,-.225),k=1.3*k): rb.hand(P,-s,.3)
     return f
 for n,f in dict(r_hips=hips,r_chest=chest,r_head=headp,r_thigh=thigh,r_shin=shin,r_arm_l=upper(1),r_arm_r=upper(-1),r_fore_l=fore(1),r_fore_r=fore(-1)).items(): add(n,f,True)
+def relic():
+    loft([(-.5,.75,.6),(.1,.7,.55),(.16,.62,.48)],'rock:#8d8678',8,bevel=.03,sq=.5)
+    with at((0,.05,.12),(-14,0,0)):
+        box((.82,.14,1.05),'rock:#a39b8a',(0,0,.55),bevel=.03); box((.62,.02,.78),'rock:#7c7568',(0,-.075,.56),bevel=.008)
+        for i in range(6): box((.44-.05*(i%3),.012,.022),'glow:#ffc35a:2.2',(-.03*(i%2),-.09,.86-i*.105),bevel=0)
+        cyl(.05,.03,'glow:#ffb347:3.0',(0,-.08,.985),(90,0,0),n=8)
+add('relic',relic)
+# --- Hüte, je Ort einer, in der Lage des Kopfes
+import hats
+for k in hats.ALL: add('hat_'+k,(lambda k: lambda: hats.put(k,A,KU*1.18))(k),True)
 add('board',lambda:board2(CASE,ACC),True); add('bike',lambda:bike2(CASE,ACC),True); add('jet',lambda:jet2(CASE,ACC),True)
 # --- Stadt
 B=[(11,10,3,1,0),(12,12,5,2,3),(14,10,4,3,0),(13,13,8,4,1),(12,11,6,5,2),(16,11,3,6,0),(11,11,10,7,3)]

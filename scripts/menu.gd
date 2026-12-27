@@ -56,7 +56,9 @@ var _named := false                     ## hat sich schon einen Namen gegeben
 var _then := Callable()                 ## wartet auf den Namen: Welt öffnen oder beitreten
 var _note := Label.new()
 var _go: Button
-var _model := RunnerModel.new()
+var _booth := Booth.new()
+var journal: Journal
+var _wears := {}                        ## Beschriftungen für Gesicht, Hut und Board
 var _lobby := VBoxContainer.new()       ## solange man allein ist
 var _room := VBoxContainer.new()        ## in einer Sitzung
 var _list := VBoxContainer.new()
@@ -172,7 +174,7 @@ func _ready() -> void:
 func open(on: bool) -> void:
 	visible = on
 	if on:
-		_model._relax()
+		_booth.model._relax()
 		_resume.grab_focus()
 		_fill_devices()
 		_show_details()
@@ -192,7 +194,6 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	_meter.value = mic.level * 100.0
-	_model.rotation.y += delta * 0.5
 	_wait -= delta
 	if _wait <= 0.0:
 		_wait = 1.0
@@ -251,7 +252,8 @@ func _build_players(page: VBoxContainer) -> void:
 func _build_character(page: VBoxContainer) -> void:
 	var both := _row(page)
 	both.add_theme_constant_override("separation", 30)
-	both.add_child(_stage())
+	both.add_child(_booth)
+	color_picked.connect(func(_c: Color) -> void: _show_look())
 	var side := VBoxContainer.new()
 	side.add_theme_constant_override("separation", 14)
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -280,6 +282,10 @@ func _build_character(page: VBoxContainer) -> void:
 			color_picked.emit(Net.COLORS[i]))
 		_swatches.append(b)
 		colors.add_child(b)
+	for row: Array in [["face", "Face"], ["hat", "Hat"], ["skin", "Board"]]:
+		_chooser(side, row[0], row[1])
+	_text(side, "Hats and faces are sold in the towns, each has its own.", 17, 0.7)
+	journal.changed.connect(_show_look)
 	_paint()
 	color_picked.emit.call_deferred(Net.COLORS[net.my_color])
 	_note.add_theme_font_size_override("font_size", 19)
@@ -291,42 +297,23 @@ func _build_character(page: VBoxContainer) -> void:
 	_name_changed()
 
 
-## Kleine Bühne, auf der sich die eigene Figur dreht
-func _stage() -> SubViewportContainer:
-	var box := SubViewportContainer.new()
-	box.custom_minimum_size = Vector2(300, 470)
-	box.stretch = true
-	var view := SubViewport.new()
-	view.own_world_3d = true
-	view.transparent_bg = true
-	view.msaa_3d = Viewport.MSAA_4X
-	view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	box.add_child(view)
-	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0.13, 0.15, 0.30)
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.62, 0.72, 0.95)
-	env.environment.ambient_light_energy = 0.6
-	env.environment.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.environment.tonemap_white = 6.0
-	env.environment.tonemap_exposure = 0.8
-	Daylight.to_screen(env.environment)
-	view.add_child(env)
-	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(-0.7, 0.6, 0.0)
-	sun.light_energy = 2.8
-	view.add_child(sun)
-	view.add_child(_model)
-	_model.craft.visible = false
-	_model.rotation.y = PI - 0.5
-	var cam := Camera3D.new()
-	cam.position = Vector3(0, 1.02, 3.3)
-	cam.fov = 40.0
-	view.add_child(cam)
-	color_picked.connect(func(c: Color) -> void: _model.accent = c)
-	return box
+## Zeile mit Pfeilen zum Durchblättern der eigenen Stücke
+func _chooser(side: Container, what: String, title: String) -> void:
+	var row := _row(side)
+	_text(row, title, 22).custom_minimum_size.x = 80
+	_button(row, "<", func() -> void: journal.turn(what, -1), 46)
+	var l := _text(row, "", 21)
+	l.custom_minimum_size.x = 210
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_button(row, ">", func() -> void: journal.turn(what, 1), 46)
+	_wears[what] = l
+
+
+func _show_look() -> void:
+	_wears.face.text = Journal.FACES[journal.face]
+	_wears.hat.text = Journal.hat_title(journal.hat)
+	_wears.skin.text = Boards.ALL[journal.skin].title
+	_booth.dress(Net.COLORS[net.my_color], journal.look())
 
 
 ## Öffnet die Figurenseite. then = danach weiter, zum Beispiel Welt öffnen

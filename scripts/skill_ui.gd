@@ -16,6 +16,7 @@ var runner: Runner
 var trial: Trial
 var hud: Hud
 var _shown := 0.5
+var team: Team
 var _pops: Array[Dictionary] = []     ## text, color, age, chain
 var _split := {}                      ## text, color, age
 var _glow := 0.0
@@ -41,6 +42,13 @@ func _on_scored(kind: StringName, chain: int, _gain: float) -> void:
 	if _pops.size() > 3:
 		_pops.resize(3)
 	_glow = 1.0
+
+
+## Vorteil durch Mitspieler, in derselben Reihe wie die Techniken
+func pop(text: String, c: Color) -> void:
+	_pops.push_front({text = text, color = c, age = 0.0, chain = 0})
+	if _pops.size() > 3:
+		_pops.resize(3)
 
 
 func update(delta: float) -> void:
@@ -69,6 +77,7 @@ static func _delta_color(ahead: float) -> Color:
 func _draw() -> void:
 	_draw_energy()
 	_draw_pops()
+	_draw_team()
 	if trial.active():
 		_draw_trial()
 
@@ -138,6 +147,27 @@ func _draw_light(box: Rect2) -> void:
 		var p := Vector2(box.position.x, box.position.y - 14.0)
 		draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 8, INK)
 		draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, c)
+
+
+## Mitspieler: laufende Vorteile über dem Balken und wem man gerade helfen kann
+func _draw_team() -> void:
+	var font := get_theme_default_font()
+	var p := Vector2(size.x - 352.0, size.y - 296.0)
+	for b: Array in [["DRAFT", team.draft, Hud.CYAN, team.fresh], ["LIGHT CHAIN", team.chain, SUN, 1.0]]:
+		if b[1] > 0.05:
+			var c := Color(b[2], b[1])
+			draw_string_outline(font, p, b[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 8, Color(INK, b[1]))
+			draw_string(font, p, b[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, c)
+			draw_line(p + Vector2(150, -7), p + Vector2(300, -7), Color(INK, 0.6 * b[1]), 9.0)
+			draw_line(p + Vector2(152, -7), p + Vector2(152 + 146.0 * b[3], -7), c, 5.0)
+			p.y -= 30.0
+	if team.partner >= 0:
+		var o: RemotePlayer = hud.net.remotes[team.partner]
+		var y := size.y - 330.0
+		if team.saving:
+			_centered(font, size.x * 0.5, y, "H  PULL %s BACK" % o.title.to_upper(), 36, Hud.PINK)
+		elif o.energy() < 0.35 and runner.skill.energy > 0.4:
+			_centered(font, size.x * 0.5, y, "H  SHARE ENERGY WITH %s" % o.title.to_upper(), 26, SUN)
 
 
 func _draw_pops() -> void:

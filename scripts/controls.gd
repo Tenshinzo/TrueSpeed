@@ -20,6 +20,7 @@ static func setup() -> void:
 	_add("inventory", [KEY_I], [JOY_BUTTON_DPAD_UP])
 	for k in 4:
 		_add("tool_%d" % (k + 1), [KEY_1 + k], [])
+	_add("help", [KEY_H], [JOY_BUTTON_DPAD_RIGHT])
 	_add("restart", [KEY_R], [])
 	_add("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
 	_add("look_left", [], [], JOY_AXIS_RIGHT_X, -1.0)

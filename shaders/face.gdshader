@@ -10,7 +10,7 @@ void vertex() { id = CUSTOM0.x * 255.0; }
 
 void fragment() {
 	int i = who >= 0 ? who : int(id + 0.5);
-	vec4 c = texture(faces, (clamp(UV, vec2(0.01), vec2(0.99)) + vec2(float(i % 3), float(i / 3))) / vec2(3.0, 2.0));
+	vec4 c = texture(faces, (clamp(UV, vec2(0.01), vec2(0.99)) + vec2(float(i % 5), float(i / 5))) / vec2(5.0, 4.0));
 	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	ALBEDO = shaded(c.rgb, big_shade);
 	ALPHA = c.a;

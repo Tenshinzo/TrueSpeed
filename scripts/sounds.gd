@@ -61,6 +61,10 @@ var _stow_at := 0.0
 var _stow_step := 0
 var _radio := Shot.new()
 var _triumph := Shot.new()
+var _buffs := {}                ## Vorteile durch Mitspieler
+var _voice := AudioStreamPlayer.new()
+var _others: Array[AudioStreamPlayer3D] = []   ## Antrieb der vier nächsten Mitspieler
+var _engines: Array[AudioStreamWAV] = []
 var _quiet := false             ## Spiel angehalten
 
 ## d-Moll-Pentatonik, passt zu jedem Akkord der Tagesmusik
@@ -83,7 +87,9 @@ func _ready() -> void:
 		_pool.append(p)
 	seed(7)
 	for g in 4:
-		var p := _player(_wav(engine_loop(g), true), -80.0)
+		var wav := _wav(engine_loop(g), true)
+		_engines.append(wav)
+		var p := _player(wav, -80.0)
 		_loops.append(p)
 	_setup(_wind, _wav(_level(_seamless(_noise(3.4, 0.10), 0.4), LOOP_RMS), true), -80.0)
 	_setup(_rail, _wav(_level(_tones(2.0, [[220.0, 0.5], [330.0, 0.35], [441.0, 0.2], [55.0, 0.6]], 3.0), LOOP_RMS), true), -80.0)
@@ -119,6 +125,22 @@ func _ready() -> void:
 	_setup(_chime, _wav(_level(_fanfare(), 0.09)), -2.0)
 	_setup(_radio, _wav(_level(_shape(_tones(0.16, [[1174.0, 1.0], [2349.0, 0.25]], 1.0), 14.0), 0.09)), -20.0)
 	_setup(_triumph, _wav(_level(_ascent(), 0.10)), -1.0)
+	for b: Array in [[Team.DRAFT, [62, 69, 74], 0.05, 5.0], [Team.CHAIN, [69, 74, 81], 0.09, 3.0], [Team.SYNC, [74, 81, 86], 0.0, 4.0],
+			[Team.SHARE, [81, 77, 74, 69], 0.07, 6.0], [Team.RESCUE, [62, 65, 69, 74, 77, 81], 0.07, 3.0]]:
+		var s := Shot.new()
+		_setup(s, _wav(_level(_notes(b[1], b[2], b[3]), 0.08)), -4.0)
+		_buffs[b[0]] = s
+	_voice.bus = bus(&"Effekte")
+	_voice.volume_db = -7.0
+	add_child(_voice)
+	for i in 4:
+		var p := AudioStreamPlayer3D.new()
+		p.bus = bus(&"Antrieb")
+		p.unit_size = 14.0
+		p.max_distance = 420.0
+		p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		add_child(p)
+		_others.append(p)
 	randomize()
 	for p: AudioStreamPlayer in _loops + [_rail, _spark]:
 		p.bus = bus(&"Antrieb")
@@ -277,6 +299,74 @@ func technique(kind: StringName, chain: int) -> void:
 	var p: Shot = _bells[kind]
 	p.pitch_scale = pow(2.0, (LADDER[mini(chain, LADDER.size()) - 1] - LADDER[0]) / 12.0)
 	p.play()
+
+
+## Vorteil durch einen Mitspieler
+func buff(kind: StringName) -> void:
+	_buffs[kind].play()
+
+
+## Kurze Tonfolge, aus denselben Tönen wie die Techniken
+static func _notes(list: Array, apart: float, decay: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int((list.size() * apart + 0.9) * RATE))
+	for k in list.size():
+		var f := 440.0 * pow(2.0, (list[k] - 69) / 12.0)
+		var from := int(k * apart * RATE)
+		for i in range(from, out.size()):
+			var t := float(i - from) / RATE
+			out[i] += (sin(TAU * f * t) + 0.35 * sin(TAU * f * 2.0 * t)) * exp(-t * decay) * minf(1.0, t * 80.0)
+	return out
+
+
+## Bewohner reden in Silbentönen. Jeder hat seine eigene Stimmlage, Fragen enden oben.
+func speak(text: String, who: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(text)
+	var out := PackedFloat32Array()
+	var base: float = [150.0, 118.0, 205.0, 170.0, 240.0, 132.0][who % 6] * (1.0 + 0.03 * (who % 5))
+	var words := text.split(" ", false)
+	for w in mini(words.size(), 9):
+		for k in clampi(roundi(words[w].length() / 3.0), 1, 3):
+			var long := rng.randf_range(0.075, 0.12)
+			var f := base * pow(2.0, [0, 2, 3, 5, 7][rng.randi() % 5] / 12.0)
+			if w == words.size() - 1 and text.ends_with("?"):
+				f *= 1.4
+			var vowel: float = [700.0, 480.0, 1900.0, 900.0, 1250.0][rng.randi() % 5]
+			var from := out.size()
+			out.resize(from + int(long * RATE))
+			for i in range(from, out.size()):
+				var t := float(i - from) / RATE
+				var x := t / long
+				var v := 0.0
+				for h in range(1, 9):
+					v += sin(TAU * f * h * t * (1.0 + 0.04 * x)) * exp(-pow((f * h - vowel) / 420.0, 2.0)) + (0.5 * sin(TAU * f * t) if h == 1 else 0.0)
+				out[i] = v * sin(PI * minf(1.0, x)) 
+		var gap := out.size()
+		out.resize(gap + int((0.13 if words[w].right(1) in [".", ",", "!", "?"] else 0.035) * RATE))
+	_voice.stream = _wav(_level(out, 0.10))
+	_voice.play()
+
+
+## Antriebe der vier nächsten Mitspieler, alle weiteren bleiben still
+func others(list: Array, eye: Vector3) -> void:
+	var near := list.filter(func(o: RemotePlayer) -> bool: return o.known and o.visible and o.gear() != Runner.RUN and o.place().distance_to(eye) < 400.0)
+	near.sort_custom(func(a: RemotePlayer, b: RemotePlayer) -> bool: return a.place().distance_to(eye) < b.place().distance_to(eye))
+	for i in 4:
+		var p := _others[i]
+		if i >= near.size():
+			p.stop()
+			continue
+		var o: RemotePlayer = near[i]
+		var kind := 0 if o.gear() == Runner.BOARD else (1 if o.gear() == Runner.BIKE else 2)
+		if p.stream != _engines[kind] or not p.playing:
+			p.stream = _engines[kind]
+			p.play(randf())
+		p.position = o.place()
+		p.volume_db = -3.0
+		# Vorbeifahrt: der Ton sinkt, sobald sich jemand entfernt
+		var toward := (eye - o.place()).normalized().dot(o.fwd) * o.speed()
+		p.pitch_scale = clampf(lerpf(0.75, 1.25, clampf(o.speed() / float(Runner.GEARS[o.gear()].top), 0.0, 1.0)) * 340.0 / (340.0 - clampf(toward, -300.0, 170.0)), 0.4, 2.2)
 
 
 func gather(g: StringName) -> void:
