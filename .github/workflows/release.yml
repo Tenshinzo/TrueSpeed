@@ -1,25 +1,53 @@
 name: Veröffentlichen
 
-# Ein Tag wie v0.4.0 baut das Spiel und legt es als Release ab. Das Spiel sucht dort nach Updates.
-# Auf main wird nur probeweise gebaut, veröffentlicht wird dabei nichts.
+# Veröffentlicht von selbst: Liegt zu config/version eine Datei releases/<Version>.md und gibt es den Tag
+# noch nicht, wird gebaut und ein Release mit diesem Text angelegt. Das Spiel sucht dort nach Updates.
+# Ohne diese Datei wird auf main nur probeweise gebaut. Ein Tag von Hand wie v0.4.0 geht weiterhin.
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
     tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
 
 permissions:
   contents: write
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+      tag: ${{ steps.look.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^config\/version="\([0-9][0-9.]*\)"$/\1/p' project.godot)
+          test -n "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+            tag="v$version"
+          elif [ -f "releases/$version.md" ] && ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
+            # Testversionen haben einen eigenen Namen und gehen nie hinaus.
+            grep -qx 'config/name="TrueSpeed"' project.godot
+            ! grep -q '^config/stage=' project.godot
+            tag="v$version"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -n "$tag" ] || [ "$GITHUB_REF_NAME" = main ]; then echo "build=yes" >> "$GITHUB_OUTPUT"; fi
+
   windows:
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     runs-on: ubuntu-latest
     env:
       GODOT: https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable
     steps:
       - uses: actions/checkout@v4
-      - name: Version prüfen
-        if: github.ref_type == 'tag'
-        run: grep -qx "config/version=\"${GITHUB_REF_NAME#v}\"" project.godot
       - name: Godot laden
         run: |
           curl -fsSL -o godot.zip "${GODOT}_linux.x86_64.zip"
@@ -51,12 +79,16 @@ jobs:
           grep -q "^Fehler 0 " <<< "$log"
           ! grep -q "SCRIPT ERROR" <<< "$log"
       - name: Release anlegen
-        if: github.ref_type == 'tag'
+        if: needs.plan.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          # Das Release kann schon da sein, wenn es auf GitHub von Hand angelegt wurde.
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --prerelease --title "TrueSpeed ${GITHUB_REF_NAME#v}" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" build/TrueSpeed-Windows.zip --clobber
-          gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest
+          # Erst als Entwurf mit fertigem Zip, dann öffentlich: So sieht das Spiel nie ein leeres Release.
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            notes=(--generate-notes)
+            [ -f "releases/${TAG#v}.md" ] && notes=(--notes-file "releases/${TAG#v}.md")
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "TrueSpeed ${TAG#v}" "${notes[@]}"
+          fi
+          gh release upload "$TAG" build/TrueSpeed-Windows.zip --clobber
+          gh release edit "$TAG" --draft=false --prerelease=false --latest
