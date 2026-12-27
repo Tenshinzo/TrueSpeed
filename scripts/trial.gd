@@ -58,10 +58,11 @@ static func medal_for(c: Course, t: float) -> int:
 
 
 ## Setzt den Runner mit Schwung vor die Startlinie. Der Aufrufer lädt danach das Gelände.
-func place(c: Course) -> void:
+## u = Meter rechts der Mitte
+func place(c: Course, u := 0.0) -> void:
 	course = c
 	_ready_up()
-	runner.place(c.dir_at(4.0), c.heading(4.0))
+	runner.place(c.dir_at(4.0, u), c.heading(4.0))
 	runner.launch(Runner.BOARD, ROLL)
 	runner.skill.reset()
 	_s = 4.0

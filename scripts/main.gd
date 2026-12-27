@@ -132,7 +132,8 @@ func restart() -> void:
 ## Springt auf die Startgerade einer Strecke, bereits in Fahrt.
 func start_trial(c: Course) -> void:
 	var near := runner.up.distance_to(c.dir) * Planet.RADIUS < 12000.0
-	trial.place(c)
+	# Mitspieler starten nebeneinander statt ineinander.
+	trial.place(c, randf_range(-7.0, 7.0) if net.active() else 0.0)
 	_settle()
 	if not net.active() and not near:
 		daylight.start_at(runner.up, 0.42)

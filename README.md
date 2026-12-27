@@ -14,6 +14,17 @@ not signed, so Windows may ask for confirmation the first time.
 From source: `Spielen.bat` downloads Godot 4.8 (about 70 MB) to `_godot` the first time and starts the game.
 `Editor.bat` opens the project in the editor.
 
+## Trial tracks
+
+Esc, page **Tracks**, then **Ride**. The clock starts at the first arch, R starts over at any time. Tracks are board only.
+
+- The sun bar is your energy. Sunlight and techniques fill it, and the fuller it is, the faster you can go.
+- **Slope surf:** hold Ctrl downhill, let go as the slope climbs again.
+- **Drift boost:** hold the drift until the ring is full, then let go.
+- **Perfect landing:** touch down along the slope instead of slamming into it.
+- **Near miss:** pass trees, rocks and poles closely at speed.
+- Repeating the same technique brings less and less. A crash costs energy.
+
 ## Play together
 
 - Esc, page **Players**: open your own world or join an open one, up to 8 players. Whoever opened the world is the
@@ -28,18 +39,18 @@ From source: `Spielen.bat` downloads Godot 4.8 (about 70 MB) to `_godot` the fir
 | Key | Action |
 |---|---|
 | W A S D, mouse | Ride, steer, brake, look around |
-| Left mouse button or Shift | Drift, for tight corners with board and bike |
+| Left mouse button or Shift | Drift, hold it to charge a boost |
 | S, S and drift key | Brake gently, emergency stop |
 | E or mouse wheel up | Shift up |
 | Q or mouse wheel down | Shift down |
 | Space | Jump. In flight: climb. In water: back onto the board |
 | Mouse in flight | Nose up and down |
-| Ctrl, C or right mouse button | Dive, descend in flight |
+| Ctrl, C or right mouse button | Surf slopes, dive, descend in flight |
 | F | Auto ride |
 | M | World map (drag to rotate, mouse wheel to zoom, right click sets or removes the waypoint) |
 | G | Talk to a client, deliver packages |
 | I | Inventory |
-| R | Back to the start |
+| R | Back to the start, on a track: try again |
 | Enter or T | Chat |
 | V | Microphone on and off |
 | Esc | Menu (the world keeps running), volume, settings, report a bug |
@@ -51,9 +62,9 @@ Gamepad: left stick steer, RT throttle, LT drift, RB / LB shift, A jump, B dive,
 | Gear | Mode | from | to |
 |---|---|---|---|
 | 1 | Run | 0 | 29 km/h |
-| 2 | Board | 0 | 250 km/h |
-| 3 | Bike | 210 km/h | Mach 1 |
-| 4 | Flight | 1,150 km/h | Mach 3 |
+| 2 | Board | 0 | 250 km/h, 450 with energy |
+| 3 | Bike | 210 km/h | 750 km/h, Mach 1 with energy |
+| 4 | Flight | 1,150 km/h | Mach 1.5, Mach 3 with energy |
 
 There is half a second between two shifts. Shifting right after the signal gives a small boost, but never beyond the
 limit of the gear. You only shift down by hand, except when flying too close to the ground. The magnet always holds
