@@ -37,5 +37,5 @@ void fragment() {
 	}
 	vec3 c = mix(road, vec3(0.97, 0.97, 0.94), white * 0.9);
 	c = mix(c, vec3(0.30, 0.90, 1.0), glow);
-	ALBEDO = x > 50.0 ? vec3(0.42, 0.44, 0.54) : c;
+	ALBEDO = pow(x > 50.0 ? vec3(0.42, 0.44, 0.54) : c, vec3(2.2)) * (1.0 + 2.5 * glow);
 }

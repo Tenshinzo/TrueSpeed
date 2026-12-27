@@ -143,6 +143,7 @@ func apply_scene(v: Dictionary) -> void:
 		_range(n)
 	main.daylight.sun.directional_shadow_max_distance = SHADOW[v.shadows].x
 	RenderingServer.directional_shadow_atlas_set_size(SHADOW[v.shadows].y, true)
+	main.lamps.most = [3, 6, 10, 16][v.detail]
 	main.particle_share(PARTICLES[v.particles])
 	main.cam.base_fov = v.fov
 	_scale = v.scale / 100.0
@@ -179,12 +180,14 @@ func apply_scene(v: Dictionary) -> void:
 
 func _range(n: GeometryInstance3D) -> void:
 	n.visibility_range_end = n.get_meta(&"far") * share
+	n.visibility_range_begin = n.get_meta(&"from", 0.0) * share
 
 
 ## Sichtweite eines Bauteils, die mit der Einstellung wächst
 static func ranged(n: GeometryInstance3D, far: float) -> void:
 	n.set_meta(&"far", far)
 	n.visibility_range_end = far * share
+	n.visibility_range_begin = n.get_meta(&"from", 0.0) * share
 	n.add_to_group(FAR_GROUP)
 
 

@@ -8,7 +8,6 @@ const FINE := 5                 ## Zwischenschritte pro Punkt
 const CHUNK := 12               ## Punkte pro Straßenstück
 const TOWN_SIZE := 95.0
 const RUIN_SIZE := 34.0
-const ROOFS: Array[Color] = [Color(0.80, 0.38, 0.24, Mason.TILES), Color(0.27, 0.47, 0.62, Mason.TILES), Color(0.44, 0.55, 0.32, Mason.TILES), Color(0.62, 0.36, 0.44, Mason.TILES)]
 
 
 class Piece:
@@ -29,6 +28,7 @@ var ruins: Array[Dictionary] = []
 var givers := PackedVector3Array()   ## je Stadt der Platz des Auftraggebers
 var mason_mat := ShaderMaterial.new()
 var lane_mat := ShaderMaterial.new()
+var paving_mat := ShaderMaterial.new()
 
 var _pieces: Array[Piece] = []
 var _sites: Array[Site] = []
@@ -37,11 +37,13 @@ var _jobs: Array[Dictionary] = []
 
 func setup(p: Planet, places: Places) -> void:
 	planet = p
-	var noise := MeshKit.noise_texture()
+	var noise := Models.noise()
 	mason_mat.shader = preload("res://shaders/mason.gdshader")
 	mason_mat.set_shader_parameter("noise_tex", noise)
 	lane_mat.shader = preload("res://shaders/lane.gdshader")
 	lane_mat.set_shader_parameter("noise_tex", noise)
+	paving_mat.shader = preload("res://shaders/paving.gdshader")
+	paving_mat.set_shader_parameter("noise_tex", noise)
 	var f := FileAccess.open("res://assets/country.dat", FileAccess.READ)
 	if not f:
 		return
@@ -282,11 +284,10 @@ func _make_giver(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
 	return node
 
 
-## Eine Stadt hat über 30 Häuser, deshalb entsteht sie nebenher in einem Thread.
+## Plätze, Hindernisse und Pflaster einer Stadt entstehen nebenher in einem Thread.
 func _make_town(_center: PackedFloat64Array, s: Site, id: int) -> Node3D:
-	var node := MeshInstance3D.new()
+	var node := Node3D.new()
 	node.basis = _frame(s.dir, 0.0)
-	Graphics.ranged(node, 6500.0)
 	# Der Thread schreibt nur in "out", der Hauptthread liest es erst danach.
 	var out := {}
 	_jobs.append({node = weakref(node), site = s, out = out,
@@ -303,22 +304,27 @@ func collect() -> void:
 		_jobs.erase(job)
 		var out: Dictionary = job.out
 		job.site.solids = out.solids
-		var node: MeshInstance3D = job.node.get_ref()
+		var node: Node3D = job.node.get_ref()
 		if not node:
 			continue
+		var paving := MeshInstance3D.new()
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out.arrays)
-		mesh.surface_set_material(0, mason_mat)
-		node.mesh = mesh
-		if out.has("mill"):
-			var wings := MeshInstance3D.new()
-			var w := Mason.new()
-			w.sails()
-			wings.mesh = w.finish(mason_mat)
-			wings.position = out.mill + Vector3(0, 12.4, 3.4)
-			Graphics.ranged(wings, 6500.0)
-			node.add_child(wings)
-			wings.create_tween().set_loops().tween_property(wings, "rotation:z", TAU, 14.0).from(0.0)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out.paving)
+		paving.mesh = mesh
+		paving.material_override = paving_mat
+		paving.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		Graphics.ranged(paving, 2500.0)
+		node.add_child(paving)
+		for p: Array in out.houses:
+			Models.pair(node, p[0], p[1], 230.0, 6500.0)
+			Graphics.ranged(Models.put(node, "plinth", p[1] * Transform3D(Basis.from_scale(p[2]), Vector3.ZERO)), 700.0)
+		var lamps := PackedVector3Array()
+		for p: Array in out.props:
+			Graphics.ranged(Models.put(node, p[0], p[1]), p[2])
+			if p[0] == "lamp":
+				lamps.append(p[1] * Vector3(0, 5.6, 2.0))
+		node.set_meta(&"lamps", lamps)
+		node.add_to_group(Lamps.GROUP)
 
 
 func finish() -> void:
@@ -337,47 +343,127 @@ func _build_town(s: Site, id: int, out: Dictionary) -> void:
 	for q in lanes_near(s.dir, TOWN_SIZE + 20.0):
 		var v := inv * ((q - s.dir) * Planet.RADIUS)
 		lane.append(Vector2(v.x, v.z))
-	var m := Mason.new()
-	var col := ROOFS[id % ROOFS.size()]
 	var taken: Array[Vector3] = [Vector3(0, 0, 11.0)]
 	var stand := inv * ((givers[id] - s.dir) * Planet.RADIUS)
 	taken.append(Vector3(stand.x, stand.z, 4.0))
-	_put(m, s, solids, frame, stand.x, stand.z, 0.0, 1.9)
-	# Brunnen am Platz, Wahrzeichen daneben
-	var spot := _free_spot(rng, lane, taken, 14.0, 34.0, 7.0)
+	_solid(s, solids, frame, stand.x, stand.z, 1.9)
+	var houses: Array[Array] = []
+	var props: Array[Array] = []
+	# Wahrzeichen: der höchste Turm am Platz
+	var spot := _free_spot(rng, lane, taken, 14.0, 34.0, 9.0)
 	if spot != Vector2.INF:
-		taken.append(Vector3(spot.x, spot.y, 7.0))
-		var mill := id % 2 == 0
-		_put(m, s, solids, frame, spot.x, spot.y, 0.0, 4.2)
-		m.landmark(mill, col)
-		if mill:
-			out.mill = m.at.origin
-	for k in 12:
-		spot = _free_spot(rng, lane, taken, 6.0, 16.0, 2.2)
+		_house(s, houses, solids, taken, frame, lane, spot, 4 + id % 3, rng)
+	for i in 30:
+		var kind := rng.randi() % 7
+		var out_there := smoothstep(35.0, 85.0, i * 3.0)
+		if rng.randf() < out_there:
+			kind = [0, 2, 5][rng.randi() % 3]     # am Rand niedriger
+		spot = _free_spot(rng, lane, taken, 14.0, TOWN_SIZE - 9.0, 8.5)
 		if spot != Vector2.INF:
-			taken.append(Vector3(spot.x, spot.y, 3.0))
-			_put(m, s, solids, frame, spot.x, spot.y, rng.randf() * TAU, 1.6)
-			m.well()
-			break
-	for i in 34:
-		spot = _free_spot(rng, lane, taken, 14.0, TOWN_SIZE - 8.0, 7.0)
+			_house(s, houses, solids, taken, frame, lane, spot, kind, rng)
+	# Laternen im Wechsel links und rechts der Straßen
+	var last := Vector2.INF
+	var side := 1.0
+	for i in lane.size() - 1:
+		var q := lane[i]
+		var f := lane[i + 1] - q
+		if q.length() > TOWN_SIZE or f.length() > 20.0 or f.length() < 0.5 or last != Vector2.INF and q.distance_to(last) < 24.0:
+			continue
+		last = q
+		side = -side
+		var n := f.normalized().orthogonal() * side
+		var at := q + n * 5.0
+		props.append(["lamp", _stand(s, frame, at.x, at.y, atan2(-n.x, -n.y)), 900.0])
+		_solid(s, solids, frame, at.x, at.y, 0.3)
+	for i in 16:
+		spot = _free_spot(rng, lane, taken, 5.0, 60.0, 2.2)
 		if spot == Vector2.INF:
 			continue
-		taken.append(Vector3(spot.x, spot.y, 7.0))
-		# Haustür zur Straße
-		var to := -spot
-		var near := INF
-		for q in lane:
-			if q.distance_to(spot) < near:
-				near = q.distance_to(spot)
-				to = q - spot
-		_put(m, s, solids, frame, spot.x, spot.y, atan2(to.x, to.y) + rng.randf_range(-0.12, 0.12), 0.0)
-		var place := m.at.origin
-		var r := m.house(rng, col.lerp(ROOFS[rng.randi() % ROOFS.size()], 0.18 if rng.randf() < 0.8 else 0.8))
-		var p := frame * place + s.dir * planet.height(s.dir * Planet.RADIUS)
-		solids.append(Vector4(p.x, p.y, p.z, r))
+		taken.append(Vector3(spot.x, spot.y, 2.5))
+		var title: String = ["bench", "plantbox", "plantbox", "stand", "tree0", "tree0", "maple0", "bench"][i % 8]
+		props.append([title, _stand(s, frame, spot.x, spot.y, rng.randf() * TAU), 380.0 if title != "stand" else 700.0])
+		if title in ["stand", "tree0", "maple0"]:
+			_solid(s, solids, frame, spot.x, spot.y, 0.5 if title != "stand" else 1.7)
 	out.solids = PackedVector4Array(solids)
-	out.arrays = m.arrays()
+	out.houses = houses
+	out.props = props
+	out.paving = _pave(s, frame)
+
+
+## Grundfläche der Häuser block0 bis block6, siehe tools/models/build.py
+const BLOCKS: Array[Vector2] = [Vector2(11, 10), Vector2(12, 12), Vector2(14, 10), Vector2(13, 13), Vector2(12, 11), Vector2(16, 11), Vector2(11, 11)]
+
+
+## Haus mit der Ladenseite zur Straße
+func _house(s: Site, houses: Array[Array], solids: Array[Vector4], taken: Array[Vector3], frame: Basis, lane: PackedVector2Array, spot: Vector2, kind: int, rng: RandomNumberGenerator) -> void:
+	taken.append(Vector3(spot.x, spot.y, 9.0))
+	var to := -spot
+	var near := INF
+	for q in lane:
+		if q.distance_to(spot) < near:
+			near = q.distance_to(spot)
+			to = q - spot
+	var yaw := atan2(to.x, to.y) + rng.randf_range(-0.08, 0.08)
+	var size := BLOCKS[kind]
+	var at := _stand(s, frame, spot.x, spot.y, yaw)
+	# Auf den höchsten Punkt unter dem Haus, der Sockel füllt den Rest.
+	for c: Vector2 in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
+		var q := spot + (c * size).rotated(-yaw)
+		at.origin.y = maxf(at.origin.y, _stand(s, frame, q.x, q.y, 0.0).origin.y - 0.6)
+	houses.append(["block%d" % kind, at, Vector3(size.x + 1.4, 1.0, size.y + 2.6)])
+	# Rechteck aus zwei oder drei Kreisen
+	var r := size.y * 0.5
+	var n := 1 if size.x - size.y < 1.5 else 2
+	for i in n:
+		var x := (i - (n - 1) * 0.5) * (size.x - size.y)
+		var q := spot + Vector2(x, 0).rotated(-yaw)
+		_solid(s, solids, frame, q.x, q.y, r + 0.3)
+
+
+func _stand(s: Site, frame: Basis, x: float, z: float, yaw: float) -> Transform3D:
+	var d := (s.dir + (frame.x * x + frame.z * z) / Planet.RADIUS).normalized()
+	var p := (d - s.dir) * Planet.RADIUS + d * planet.height(d * Planet.RADIUS)
+	return Transform3D(Basis(Vector3.UP, yaw), frame.transposed() * (p - s.dir * planet.height(s.dir * Planet.RADIUS)))
+
+
+func _solid(s: Site, solids: Array[Vector4], frame: Basis, x: float, z: float, r: float) -> void:
+	var d := (s.dir + (frame.x * x + frame.z * z) / Planet.RADIUS).normalized()
+	var p := (d - s.dir) * Planet.RADIUS + d * planet.height(d * Planet.RADIUS)
+	solids.append(Vector4(p.x, p.y, p.z, r))
+
+
+## Pflaster rund um den Platz, liegt auf dem Gelände und franst am Rand aus
+func _pave(s: Site, frame: Basis) -> Array:
+	const N := 48
+	const STEP := 3.0
+	var pos := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for j in N + 1:
+		for i in N + 1:
+			var x := (i - N * 0.5) * STEP
+			var z := (j - N * 0.5) * STEP
+			pos.append(_stand(s, frame, x, z, 0.0).origin + Vector3(0, 0.05, 0))
+			uv.append(Vector2(x, z))
+	for j in N + 1:
+		for i in N + 1:
+			var a := pos[j * (N + 1) + mini(i + 1, N)] - pos[j * (N + 1) + maxi(i - 1, 0)]
+			var b := pos[mini(j + 1, N) * (N + 1) + i] - pos[maxi(j - 1, 0) * (N + 1) + i]
+			nrm.append(b.cross(a).normalized())
+	for j in N:
+		for i in N:
+			if Vector2(i + 0.5 - N * 0.5, j + 0.5 - N * 0.5).length() * STEP > N * 0.5 * STEP:
+				continue
+			var a := j * (N + 1) + i
+			idx.append_array([a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1])
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = pos
+	out[Mesh.ARRAY_NORMAL] = nrm
+	out[Mesh.ARRAY_TEX_UV] = uv
+	out[Mesh.ARRAY_INDEX] = idx
+	return out
 
 
 ## Freier Fleck zwischen zwei Abständen von der Mitte, weg von Straße und Nachbarn

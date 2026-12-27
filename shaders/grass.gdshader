@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
-#include "res://shaders/toon.gdshaderinc"
+#define LEAFY
+#define DULL
+#include "res://shaders/look.gdshaderinc"
 uniform vec3 pusher;            // Position der Figur
 uniform float push = 0.0;       // wie stark das Gras ausweicht
 uniform float reach = 118.0;
@@ -18,8 +20,9 @@ void vertex() {
 
 void fragment() {
 	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
-	ALBEDO = shaded(pow(COLOR.rgb, vec3(1.5)), big_shade);
+	ALBEDO = shaded(lin(COLOR.rgb) * mix(0.55, 1.25, COLOR.a), big_shade);
 	NORMAL = normalize((VIEW_MATRIX * vec4(up_dir, 0.0)).xyz);
-	ROUGHNESS = 1.0;
-	SPECULAR = 0.0;
+	ROUGHNESS = 0.8;
+	SPECULAR = 0.25;
+	SKY_LIGHT
 }

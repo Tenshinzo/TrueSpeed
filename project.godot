@@ -42,6 +42,42 @@ lobby="wss://truespeed-lobby.truespeed.workers.dev/ws"
 
 [shader_globals]
 
+look_raw={
+"type": "float",
+"value": 0.0
+}
+sky_up={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+sky_sun={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+sky_zenith={
+"type": "vec3",
+"value": Vector3(0.4, 0.4, 0.4)
+}
+sky_mid={
+"type": "vec3",
+"value": Vector3(0.4, 0.4, 0.4)
+}
+sky_horizon={
+"type": "vec3",
+"value": Vector3(0.4, 0.4, 0.4)
+}
+sky_floor={
+"type": "vec3",
+"value": Vector3(0.4, 0.4, 0.4)
+}
+sky_glow={
+"type": "vec3",
+"value": Vector3(0.4, 0.4, 0.4)
+}
+sky_night={
+"type": "float",
+"value": 0.0
+}
 haven={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

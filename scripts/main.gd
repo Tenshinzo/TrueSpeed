@@ -13,6 +13,7 @@ var cam := ChaseCamera.new()
 var hud := Hud.new()
 var sounds := Sounds.new()
 var daylight := Daylight.new()
+var lamps := Lamps.new()
 var net := Net.new()
 var mic := Mic.new()
 var updater := Updater.new()
@@ -61,6 +62,7 @@ var _sparks: CPUParticles3D
 func _ready() -> void:
 	Controls.setup()
 	add_child(daylight)
+	add_child(lamps)
 	add_child(planet)
 	courses.setup(planet)
 	planet.courses = courses
@@ -365,6 +367,8 @@ func _process(delta: float) -> void:
 		way.show_seabed(eye < -0.5 or runner.on_rail)
 	_watch_light(delta)
 	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, eye, delta)
+	lamps.update(cam.global_position, smoothstep(0.10, -0.10, daylight.sun_dir.dot(runner.up)), delta)
+	runner.model.energy = runner.skill.energy
 	hud.sun_lon = daylight.sun_lon
 	sounds.update(runner, delta)
 	music.on_course = trial.state in [Trial.READY, Trial.RUNNING]
@@ -901,7 +905,8 @@ func _build_effects() -> void:
 	_sparks.initial_velocity_min = 6.0
 	_sparks.initial_velocity_max = 16.0
 	_sparks.gravity = Vector3.ZERO
-	_sparks.color = Color(0.55, 0.98, 1.0)
+	_sparks.color = Color(1.0, 0.72, 0.35)
+	((_sparks.mesh as QuadMesh).material as ShaderMaterial).set_shader_parameter("glow", 1.0)
 	_flash = _vapor([[0.80, 0.0], [0.92, 0.02], [1.0, 0.0]])
 
 	# Schallknall: Dampfkegel um die Figur und Ring über dem Boden
@@ -918,20 +923,19 @@ func _puffs(amount: int, life: float, small: float, big: float) -> CPUParticles3
 	p.spread = 50.0
 	p.scale_amount_min = small
 	p.scale_amount_max = big
-	# Comic-Wölkchen: deckend, sie schrumpfen statt zu verblassen
-	var shrink := Curve.new()
-	shrink.add_point(Vector2(0, 0.7))
-	shrink.add_point(Vector2(0.25, 1.0))
-	shrink.add_point(Vector2(1, 0))
-	p.scale_amount_curve = shrink
-	var puff := SphereMesh.new()
-	puff.radius = 0.16
-	puff.height = 0.32
-	puff.radial_segments = 10
-	puff.rings = 5
-	var pm := StandardMaterial3D.new()
-	pm.vertex_color_use_as_albedo = true
-	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# Wölkchen wachsen und lösen sich auf.
+	var grow := Curve.new()
+	grow.add_point(Vector2(0, 0.35))
+	grow.add_point(Vector2(1, 1.0))
+	p.scale_amount_curve = grow
+	var fade_out := Gradient.new()
+	fade_out.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0)])
+	p.color_ramp = fade_out
+	var puff := QuadMesh.new()
+	puff.size = Vector2.ONE * 0.75
+	var pm := ShaderMaterial.new()
+	pm.shader = preload("res://shaders/puff.gdshader")
+	pm.set_shader_parameter("noise_tex", Models.noise())
 	puff.material = pm
 	p.mesh = puff
 	add_child(p)
@@ -955,7 +959,7 @@ func _vapor(rows: Array) -> MeshInstance3D:
 				st.add_index(v)
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/vapor.gdshader")
-	mat.set_shader_parameter("noise_tex", MeshKit.noise_texture())
+	mat.set_shader_parameter("noise_tex", Models.noise())
 	var n := MeshInstance3D.new()
 	n.mesh = st.commit()
 	n.material_override = mat
@@ -995,9 +999,8 @@ func _update_effects(delta: float) -> void:
 	var fast := clampf(s / 600.0, 0.0, 1.0)
 	_dust.initial_velocity_max = lerpf(6.0, 26.0, fast)
 	_dust.scale_amount_max = lerpf(1.6, 7.0, fast) + (1.2 if skid else 0.0)
-	var night := clampf(0.35 + daylight.sun_dir.dot(up) * 3.0, 0.35, 1.0)
-	_dust.color = (Color(0.93, 0.99, 1.0) if runner.on_water else Color(0.96, 0.92, 0.80)) * night
-	_splash.color = Color(0.93, 0.99, 1.0) * night
+	_dust.color = (Color(0.93, 0.99, 1.0) if runner.on_water else Color(0.80, 0.72, 0.58))
+	_splash.color = Color(0.93, 0.99, 1.0)
 
 	var grass := planet.grass_material
 	grass.set_shader_parameter("pusher", p)

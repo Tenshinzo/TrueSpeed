@@ -17,7 +17,7 @@ void fragment() {
 		float a = texture(noise_tex, UV * 0.010 + TIME * 0.011).r;
 		float b = texture(noise_tex, UV.yx * 0.013 - TIME * 0.013).r;
 		float line = 1.0 - smoothstep(0.012, 0.05, abs(a - b));
-		ALBEDO = mix(vec3(0.10, 0.45, 0.62), vec3(0.55, 0.92, 0.95), line * 0.8);
+		ALBEDO = pow(mix(vec3(0.10, 0.45, 0.62), vec3(0.55, 0.92, 0.95), line * 0.8), vec3(2.0));
 	} else {
 		float broad = texture(noise_tex, UV * 0.004).r;
 		float mid = texture(noise_tex, UV * 0.027).r;
@@ -26,6 +26,6 @@ void fragment() {
 		// Lichtnetz vom bewegten Wasser
 		float net = 1.0 - smoothstep(0.0, 0.05, abs(texture(noise_tex, UV * 0.021 + TIME * 0.012).r - texture(noise_tex, UV.yx * 0.019 - TIME * 0.012).r));
 		sand += vec3(0.20, 0.26, 0.20) * net * smoothstep(-90.0, -10.0, UV2.x);
-		ALBEDO = pow(sand * vec3(0.55, 0.85, 1.0), vec3(1.3));
+		ALBEDO = pow(sand * vec3(0.55, 0.85, 1.0), vec3(2.0));
 	}
 }

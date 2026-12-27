@@ -110,7 +110,7 @@ func _setup_noise(n: FastNoiseLite, s: int, f: float) -> void:
 
 
 func _ready() -> void:
-	var noise := MeshKit.noise_texture()
+	var noise := Models.noise()
 	ground_material = ShaderMaterial.new()
 	ground_material.shader = preload("res://shaders/ground.gdshader")
 	ground_material.set_shader_parameter("noise_tex", noise)
@@ -118,13 +118,15 @@ func _ready() -> void:
 	cut_material.shader = preload("res://shaders/ground_cut.gdshader")
 	cut_material.set_shader_parameter("noise_tex", noise)
 	# Reihenfolge wie in _build_trees: Nadelbaum, Herbstbaum, Fels, Laubbaum
-	for near: bool in [true, false]:
-		var kinds: Array[Mesh] = [MeshKit.pine(near), MeshKit.broad_tree(Color(0.62, 0.36, 0.20), Color(0.96, 0.72, 0.34), near),
-			MeshKit.rock(), MeshKit.broad_tree(Color(0.16, 0.36, 0.17), Color(0.50, 0.70, 0.24), near)]
+	for i in 2:
+		var kinds: Array[Mesh] = [Models.mesh("pine%d" % i), Models.mesh("maple%d" % i), Models.mesh("rock%d" % i), Models.mesh("tree%d" % i)]
 		_tree_meshes.append(kinds)
 	grass_material = ShaderMaterial.new()
 	grass_material.shader = preload("res://shaders/grass.gdshader")
-	_tufts = [MeshKit.tuft(true, grass_material), MeshKit.tuft(false, grass_material)]
+	for i in 2:
+		var m: ArrayMesh = Models.mesh("tuft%d" % i)
+		m.surface_set_material(0, grass_material)
+		_tufts.append(m)
 
 
 func _exit_tree() -> void:
@@ -775,9 +777,9 @@ static func _in_tunnel(q: Vector3, h: float, clear: Dictionary) -> bool:
 
 
 static func grass_color(b: float) -> Color:
-	var green := Color(0.60, 0.75, 0.31)
-	var gold := Color(0.93, 0.79, 0.44)
-	var heath := Color(0.72, 0.60, 0.67)
+	var green := Color(0.42, 0.51, 0.21)
+	var gold := Color(0.74, 0.61, 0.33)
+	var heath := Color(0.55, 0.44, 0.52)
 	return green.lerp(gold, smoothstep(0.35, 0.55, b)).lerp(heath, smoothstep(0.6, 0.78, b))
 
 

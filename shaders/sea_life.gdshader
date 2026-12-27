@@ -16,5 +16,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = pow(COLOR.rgb * (0.72 + 0.28 * max(dot(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.0)), vec3(1.3));
+	ALBEDO = pow(COLOR.rgb * (0.72 + 0.28 * max(dot(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.0)), vec3(2.0));
 }

@@ -3,7 +3,7 @@ render_mode cull_disabled;
 // Fahrbahn einer Strecke. UV = Meter rechts der Mitte und Meter ab Start, UV2.x = halbe Breite,
 // UV2.y = 1 an Wänden und Kanten. COLOR.r = Nähe zur Absprungkante, COLOR.g = Schräglage und Halfpipe,
 // COLOR.b = Schattenabschnitt.
-#include "res://shaders/toon.gdshaderinc"
+#include "res://shaders/look.gdshaderinc"
 
 float line(float x, float at, float width, float px) {
 	return smoothstep(width * 0.5 + px, width * 0.5, abs(x - at));
@@ -36,8 +36,9 @@ void fragment() {
 	c = mix(c, mix(vec3(1.0, 0.42, 0.14), vec3(0.98, 0.96, 0.92), stripe), smoothstep(w - 1.3 - px, w - 1.3, a));
 	c = mix(c, vec3(0.45, 0.40, 0.38), UV2.y);
 	big_shade = mix(shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz), shade_on, COLOR.b);
-	ALBEDO = shaded(c, big_shade);
-	ROUGHNESS = 1.0;
-	SPECULAR = 0.0;
+	ALBEDO = shaded(lin(c), big_shade);
 	if (!FRONT_FACING) NORMAL = -NORMAL;
+	ROUGHNESS = 0.6;
+	SPECULAR = 0.4;
+	SKY_LIGHT
 }

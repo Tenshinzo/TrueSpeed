@@ -37,12 +37,14 @@ func setup(p: Planet, c: Country, k: Courses, places: Places) -> void:
 				far = maxf(far, d.distance_to(town) * Planet.RADIUS)
 			var spot := _anchor_spot(course)
 			spots[course.id] = spot
-			c.claim(spot, 9.0, 2.6)
+			c.claim(spot, 9.0, 0.0)
+			for side: float in [-5.33, 5.33]:
+				c.claim(_offset(spot, course.heading(course.finish), side, 0.0), 3.0, 1.5)
 			places._add(spot, planet.height(spot * Planet.RADIUS), _make_anchor.bind(course))
 		reach.append(far + MARGIN)
 		var tower := _tower_spot(town)
 		towers.append(tower)
-		c.claim(tower, 16.0, 7.4)
+		c.claim(tower, 18.0, 10.0)
 		places._add(tower, planet.height(tower * Planet.RADIUS), _make_tower.bind(i))
 	# Die Basis liegt am Pol, der Startplatz ein Stück davor mit Blick zur ersten Stadt.
 	var to := (towers[0] - Vector3.UP * towers[0].y).normalized()
@@ -173,13 +175,13 @@ func _tower_spot(town: Vector3) -> Vector3:
 
 func _make_anchor(_center: PackedFloat64Array, c: Course) -> Node3D:
 	var b := Beacon.new()
-	b.build_anchor(country.mason_mat, spots[c.id], c.heading(c.finish))
+	b.build_anchor(spots[c.id], c.heading(c.finish))
 	return _keep("anchor/" + c.id, b)
 
 
 func _make_tower(_center: PackedFloat64Array, i: int) -> Node3D:
 	var b := Beacon.new()
-	b.build_tower(country.mason_mat, towers[i], country.towns[ALL[i].town].dir - towers[i])
+	b.build_tower(towers[i], country.towns[ALL[i].town].dir - towers[i])
 	return _keep("city/" + ALL[i].id, b)
 
 

@@ -1,39 +1,38 @@
 class_name RunnerModel
 extends Node3D
-## Der Kurier: Vollhelm mit Visier, offene Lederjacke, helle Hose. Alle Teile entstehen
-## aus wenigen Ringen im Code und werden auch per Code animiert.
+## Der Läufer: ein Roboter mit gemaltem Gesicht und einem Sonnenkern in der Brust.
+## Die Teile kommen aus assets/models und hängen an Gelenken, bewegt wird per Code.
 
 signal footstep
 
-const LEATHER := Color(0.135, 0.105, 0.18)
-const LEATHER_DARK := Color(0.07, 0.05, 0.11)
-const CLOTH := Color(0.56, 0.52, 0.58)
-const SHIRT := Color(0.96, 0.95, 0.99)
-const SHELL := Color(0.96, 0.95, 0.99)
-const SKIN := Color(0.95, 0.72, 0.56)
-const GLASS := Color(0.05, 0.08, 0.20)
-const SHINE := Color(0.42, 0.90, 0.96)
-const ACCENT := Color(1.0, 0.42, 0.16)
-const SHELL_RINGS: Array = [[-0.045, 0.085, 0.09, 0.0], [-0.02, 0.135, 0.15, -0.01], [0.05, 0.178, 0.198, -0.012],
-	[0.14, 0.2, 0.22, -0.004], [0.24, 0.198, 0.218, 0.004], [0.32, 0.165, 0.182, 0.01], [0.375, 0.1, 0.11, 0.012], [0.396, 0.02, 0.02, 0.012]]
-## Blitz auf dem Rücken, von hinten gesehen
-const BOLT: Array[Vector2] = [Vector2(-0.085, 0.10), Vector2(0.075, 0.10), Vector2(0.035, 0.025), Vector2(0.09, 0.025),
-	Vector2(-0.055, -0.13), Vector2(-0.012, -0.015), Vector2(-0.10, -0.015)]
+const ACCENT := Color(1.0, 0.384, 0.212)
+const CASE := Color(0.925, 0.894, 0.863)
 
-## Farbe von Helmstreifen, Antenne, Jackenfutter, Blitz und Schuhen
+## Farbe von Streifen, Ohren, Knien und Fahrzeugkanten
 var accent := ACCENT:
 	set(c):
 		accent = c
-		for m in _accented:
-			m.set_shader_parameter("color", c)
+		_paint()
+## Farbe des Gehäuses
+var case_color := CASE:
+	set(c):
+		case_color = c
+		_paint()
+## Welches Gesicht aufgemalt ist, 0 bis 5
+var face := 0:
+	set(i):
+		face = i
+		_face_mat.set_shader_parameter("who", i)
+## Ladung des Sonnenkerns, 0 bis 1
+var energy := 1.0
 
-var _accented: Array[ShaderMaterial] = []
-
+var _mat := Models.own("solid")
+var _core_mat := Models.own("solid")
+var _face_mat := Models.own("face")
 var _phase := 0.0
 var _hips: Node3D
 var _chest: Node3D
 var _head: Node3D
-var _antenna: Node3D
 var _cargo: Node3D
 var _legs: Array[Node3D] = []
 var _knees: Array[Node3D] = []
@@ -51,85 +50,35 @@ func _ready() -> void:
 	add_child(craft)
 	_hips = _joint(self, Vector3(0, 0.95, 0))
 	_chest = _joint(_hips, Vector3(0, 0.12, 0))
-	_head = _joint(_chest, Vector3(0, 0.58, 0))
-	_build_body()
-	_build_helmet()
-	_head.scale = Vector3.ONE * 1.1
-	for side: float in [-1.0, 1.0]:
-		_build_leg(side)
-		_build_arm(side)
+	_head = _joint(_chest, Vector3(0, 0.46, 0))
+	_face_mat.set_shader_parameter("who", face)
+	Models.put(_hips, "r_hips", Transform3D.IDENTITY, _mat)
+	Models.put(_chest, "r_chest", Transform3D.IDENTITY, _core_mat)
+	var h := Models.put(_head, "r_head", Transform3D.IDENTITY, _mat)
+	for i in h.mesh.get_surface_count():
+		if h.mesh.surface_get_name(i) == "face":
+			h.set_surface_override_material(i, _face_mat)
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var leg := _joint(_hips, Vector3(side * 0.115, -0.03, 0))
+		var knee := _joint(leg, Vector3(0, -0.42, 0))
+		var arm := _joint(_chest, Vector3(side * 0.265, 0.38, 0.0))
+		var elbow := _joint(arm, Vector3(0, -0.27, 0))
+		Models.put(leg, "r_thigh", Transform3D.IDENTITY, _mat)
+		Models.put(knee, "r_shin", Transform3D.IDENTITY, _mat)
+		Models.put(arm, "r_arm_l" if i == 0 else "r_arm_r", Transform3D.IDENTITY, _mat)
+		Models.put(elbow, "r_fore_l" if i == 0 else "r_fore_r", Transform3D.IDENTITY, _mat)
+		_legs.append(leg)
+		_knees.append(knee)
+		_arms.append(arm)
+		_elbows.append(elbow)
+	_paint()
 
 
-func _build_body() -> void:
-	# Ringe: Höhe, Breite, Tiefe, Versatz nach hinten
-	_loft(_hips, [[-0.13, 0.09, 0.09, 0.0], [-0.08, 0.17, 0.125, 0.0], [0.06, 0.168, 0.12, 0.0], [0.14, 0.155, 0.11, 0.0]], CLOTH)
-	_loft(_chest, [[-0.08, 0.166, 0.118, 0.0], [0.1, 0.15, 0.108, 0.0], [0.3, 0.17, 0.115, 0.0], [0.44, 0.13, 0.09, 0.0], [0.5, 0.06, 0.06, 0.0]], SHIRT)
-	_loft(_chest, [[0.44, 0.058, 0.058, 0.0], [0.6, 0.055, 0.055, 0.0]], SKIN)
-	# Jacke: vorne offen, das Futter schaut an der Kante heraus
-	var cut: Array = [[-0.06, 0.205, 0.155, 0.01], [0.0, 0.212, 0.162, 0.01], [0.14, 0.205, 0.152, 0.01], [0.3, 0.215, 0.155, 0.012],
-		[0.4, 0.205, 0.14, 0.012], [0.47, 0.15, 0.112, 0.01], [0.51, 0.09, 0.09, 0.008]]
-	_loft(_chest, cut, LEATHER, 2.35)
-	var inside: Array = []
-	for r: Array in cut:
-		inside.append([r[0], r[1] - 0.012, r[2] - 0.012, r[3]])
-	_loft(_chest, inside, accent, 2.52)
-	_loft(_chest, [[-0.115, 0.196, 0.147, 0.01], [-0.055, 0.210, 0.160, 0.01]], LEATHER_DARK, 2.35)
-	# Hochgestellter Kragen
-	_loft(_chest, [[0.47, 0.105, 0.105, 0.008], [0.53, 0.115, 0.118, 0.014], [0.59, 0.128, 0.132, 0.022]], accent, 2.2)
-	_bolt()
-
-
-func _build_helmet() -> void:
-	_loft(_head, SHELL_RINGS, SHELL, PI, 22)
-	# Visier als eigenes Band vor der Schale
-	_loft(_head, [[0.055, 0.176, 0.2, -0.016], [0.075, 0.192, 0.216, -0.018], [0.14, 0.205, 0.232, -0.013], [0.21, 0.206, 0.232, -0.007], [0.245, 0.196, 0.22, -0.003]],
-		GLASS, 1.15, 18, PI)
-	_loft(_head, [[0.12, 0.2045, 0.232, -0.0165], [0.21, 0.2085, 0.236, -0.009]], SHINE, 0.13, 4, PI + 0.55, 0.0)
-	_loft(_head, [[0.12, 0.2045, 0.232, -0.0165], [0.21, 0.2085, 0.236, -0.009]], SHINE, 0.035, 2, PI + 0.33, 0.0)
-	# Streifen von der Stirn bis in den Nacken
-	_stripe(0.0, 0.036)
-	_stripe(0.062, 0.009)
-	for side: float in [-1.0, 1.0]:
-		var ear := _disc(_head, Vector3(side * 0.2, 0.14, 0.01), 0.062, 0.03, accent)
-		ear.rotation.z = PI * 0.5
-		var core := _disc(_head, Vector3(side * 0.214, 0.14, 0.01), 0.03, 0.02, LEATHER_DARK)
-		core.rotation.z = PI * 0.5
-	# Antenne nur links, nach hinten oben gelegt
-	_antenna = _joint(_head, Vector3(-0.205, 0.17, 0.03))
-	_antenna.rotation = Vector3(0.85, 0, 0.32)
-	_loft(_antenna, [[0.0, 0.014, 0.022, 0.0], [0.1, 0.017, 0.042, 0.0], [0.2, 0.013, 0.034, 0.0], [0.31, 0.002, 0.004, 0.0]], accent, PI, 8)
-
-
-func _build_leg(side: float) -> void:
-	var leg := _joint(_hips, Vector3(side * 0.095, -0.05, 0))
-	_loft(leg, [[-0.45, 0.07, 0.074, 0.0], [-0.36, 0.08, 0.083, 0.0], [-0.18, 0.09, 0.096, 0.0], [0.0, 0.094, 0.108, 0.0], [0.05, 0.075, 0.09, 0.0]], CLOTH)
-	var knee := _joint(leg, Vector3(0, -0.42, 0))
-	# Weites Hosenbein, das über dem Schuh Falten wirft
-	_loft(knee, [[-0.36, 0.062, 0.068, 0.0], [-0.33, 0.082, 0.09, 0.004], [-0.29, 0.073, 0.08, 0.004], [-0.15, 0.078, 0.084, 0.006], [0.0, 0.074, 0.078, 0.0], [0.05, 0.055, 0.06, 0.0]], CLOTH)
-	if side < 0.0:
-		_box(leg, Vector3(side * 0.088, -0.2, 0.0), Vector3(0.022, 0.13, 0.1), CLOTH.darkened(0.12))
-	# Turnschuh: Sohle, Kappe, Schaft, Zunge
-	_loft(knee, [[-0.47, 0.062, 0.145, -0.045], [-0.455, 0.07, 0.156, -0.045], [-0.42, 0.068, 0.152, -0.045]], SHELL, PI, 16)
-	_loft(knee, [[-0.425, 0.06, 0.14, -0.042], [-0.385, 0.058, 0.122, -0.03], [-0.35, 0.052, 0.082, -0.002], [-0.3, 0.05, 0.06, 0.01]], SHELL.darkened(0.08), PI, 16)
-	_loft(knee, [[-0.392, 0.05, 0.05, -0.085], [-0.362, 0.044, 0.05, -0.058], [-0.32, 0.036, 0.04, -0.035]], accent, PI, 10)
-	_loft(knee, [[-0.405, 0.064, 0.05, 0.062], [-0.345, 0.056, 0.036, 0.044]], accent, PI, 10)
-	_legs.append(leg)
-	_knees.append(knee)
-
-
-func _build_arm(side: float) -> void:
-	var arm := _joint(_chest, Vector3(side * 0.205, 0.41, 0.01))
-	_loft(arm, [[-0.31, 0.052, 0.056, 0.0], [-0.22, 0.061, 0.066, 0.0], [-0.08, 0.068, 0.075, 0.0], [0.0, 0.07, 0.078, 0.0], [0.045, 0.05, 0.056, 0.0], [0.06, 0.01, 0.01, 0.0]], LEATHER, PI, 12)
-	var elbow := _joint(arm, Vector3(0, -0.29, 0))
-	_loft(elbow, [[-0.225, 0.043, 0.046, 0.0], [-0.19, 0.057, 0.06, 0.0], [-0.1, 0.056, 0.06, 0.0], [0.0, 0.055, 0.06, 0.0], [0.045, 0.035, 0.04, 0.0]], LEATHER, PI, 12)
-	_loft(elbow, [[-0.25, 0.041, 0.044, 0.0], [-0.212, 0.044, 0.047, 0.0]], LEATHER_DARK, PI, 12)
-	# Hand: Fläche, Finger, Daumen
-	_loft(elbow, [[-0.385, 0.012, 0.02, -0.012], [-0.35, 0.02, 0.036, -0.008], [-0.29, 0.024, 0.042, 0.0], [-0.24, 0.024, 0.028, 0.0]], SKIN, PI, 10)
-	var thumb := _joint(elbow, Vector3(-side * 0.012, -0.275, -0.03))
-	thumb.rotation.x = 0.5
-	_loft(thumb, [[-0.07, 0.006, 0.006, 0.0], [-0.04, 0.012, 0.013, 0.0], [0.0, 0.014, 0.014, 0.0]], SKIN, PI, 8)
-	_arms.append(arm)
-	_elbows.append(elbow)
+func _paint() -> void:
+	for m: ShaderMaterial in [_mat, _core_mat, craft.mat]:
+		m.set_shader_parameter("accent", accent)
+		m.set_shader_parameter("body", case_color)
 
 
 ## Reihenfolge der Posenwerte: Hüfthöhe, Hüfte vor/zurück, Hüfte kippen, Hüfte drehen,
@@ -195,6 +144,9 @@ func animate(r: Runner, delta: float) -> void:
 	craft.thrust = lerpf(craft.thrust, push, 1.0 - exp(-6.0 * delta))
 	craft.retro = lerpf(craft.retro, _brake if r.gear == Runner.FLIGHT else 0.0, 1.0 - exp(-12.0 * delta))
 	craft.refresh(Time.get_ticks_msec() * 0.001)
+	# Der Kern glüht mit der Energie und flackert, wenn sie zur Neige geht.
+	var low := smoothstep(0.35, 0.1, energy)
+	_core_mat.set_shader_parameter("power", lerpf(0.12, 2.2, energy) * (1.0 - low * 0.45 * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012))))
 
 	if r.down():
 		_fall_pose(r, delta)
@@ -484,7 +436,7 @@ func show_cargo(colors: Array) -> void:
 		var size := Vector3(0.38, 0.24, 0.24) * (1.0 - i * 0.14)
 		var p := Vector3(0, i * 0.235, -i * 0.012)
 		_box(_cargo, p, size, colors[i])
-		_box(_cargo, p, size * Vector3(0.18, 1.03, 1.03), SHIRT)
+		_box(_cargo, p, size * Vector3(0.18, 1.03, 1.03), CASE)
 
 
 func shoulder(i: int) -> Vector3:
@@ -496,7 +448,7 @@ func trail_point(i: int) -> Vector3:
 	if craft.bike < 0.5:
 		return shoulder(i)
 	var side := -1.0 if i == 0 else 1.0
-	return craft.to_global(Vector3(side * lerpf(0.3, 1.75, craft.wings), lerpf(0.45, 0.66, craft.wings), 1.1))
+	return craft.to_global(Vector3(side * lerpf(0.24, 2.3, craft.wings), lerpf(0.86, 0.85, craft.wings), 1.25))
 
 
 func _joint(parent: Node3D, p: Vector3) -> Node3D:
@@ -506,126 +458,11 @@ func _joint(parent: Node3D, p: Vector3) -> Node3D:
 	return n
 
 
-## Hülle um Ringe [Höhe, Breite, Tiefe, Versatz nach hinten]. arc < PI lässt sie offen,
-## turn dreht ihre Mitte (0 = hinten, PI = vorn).
-func _loft(parent: Node3D, shape: Array, c: Color, arc := PI, sides := 14, turn := 0.0, line := 0.75) -> MeshInstance3D:
-	var rings := _smooth(shape)
-	var closed := arc >= PI
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := sides if closed else sides + 1
-	for r: Array in rings:
-		for i in n:
-			var a := turn - arc + 2.0 * arc * i / sides
-			st.add_vertex(Vector3(sin(a) * r[1], r[0], cos(a) * r[2] + r[3]))
-	for k in rings.size() - 1:
-		for i in sides:
-			var p := k * n + i
-			var q := k * n + (i + 1) % n
-			for v: int in [p, p + n, q, q, p + n, q + n]:
-				st.add_index(v)
-	if closed:
-		for k: int in [0, rings.size() - 1]:
-			var r: Array = rings[k]
-			var mid := rings.size() * n + (0 if k == 0 else 1)
-			st.add_vertex(Vector3(0, r[0], r[3]))
-			for i in n:
-				var p := k * n + i
-				var q := k * n + (i + 1) % n
-				for v: int in ([mid, p, q] if k == 0 else [mid, q, p]):
-					st.add_index(v)
-	st.generate_normals()
-	return _part(parent, Vector3.ZERO, st.commit(), c, line)
-
-
-## Rundet die Stufen zwischen den Ringen aus.
-static func _smooth(rings: Array) -> Array:
-	var out: Array = []
-	for i in rings.size() - 1:
-		var before: Array = rings[maxi(i - 1, 0)]
-		var after: Array = rings[mini(i + 2, rings.size() - 1)]
-		for t: float in [0.0, 0.5]:
-			var r: Array = []
-			for k in 4:
-				r.append(cubic_interpolate(rings[i][k], rings[i + 1][k], before[k], after[k], t))
-			out.append(r)
-	out.append(rings[-1])
-	return out
-
-
-static func _ring_at(rings: Array, y: float) -> Array:
-	for r: Array in rings:
-		if is_equal_approx(r[0], y):
-			return r
-	return rings[0]
-
-
-## Schmaler Streifen längs über den Helm, x = Abstand von der Mitte
-func _stripe(x: float, half: float) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Von der Stirn über den Scheitel in den Nacken, immer knapp über der Schale
-	var path: Array[Vector3] = []
-	var rings := _smooth(SHELL_RINGS)
-	for r: Array in rings:
-		if r[0] > 0.25:
-			path.append(Vector3(r[0], -1.0, 0.0))
-	rings.reverse()
-	for r: Array in rings:
-		if r[0] > -0.02:
-			path.append(Vector3(r[0], 1.0, 0.0))
-	for q in path:
-		var r := _ring_at(rings, q.x)
-		for e: float in [-half, half]:
-			var w := sqrt(maxf(0.0, 1.0 - pow(minf(absf(x + e) / r[1], 1.0), 2.0)))
-			var at := Vector3(x + e, q.x, r[3] + q.y * r[2] * w)
-			var out := (at - Vector3(0, 0.16, 0)).normalized()
-			st.set_normal(out)
-			st.add_vertex(at + out * 0.007)
-	for i in path.size() - 1:
-		for v: int in [0, 1, 2, 1, 3, 2]:
-			st.add_index(i * 2 + v)
-	_part(_head, Vector3.ZERO, st.commit(), accent, 0.0)
-
-
-func _bolt() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for p in BOLT:
-		st.set_normal(Vector3(p.x * 2.0, 0, 1).normalized())
-		st.add_vertex(Vector3(p.x, 0.22 + p.y, 0.022 + 0.156 * sqrt(1.0 - pow(p.x / 0.21, 2.0))))
-	var tris := Geometry2D.triangulate_polygon(PackedVector2Array(BOLT))
-	# Außenseite nach hinten drehen, sonst liegt der Blitz im Schatten
-	tris.reverse()
-	for i in tris:
-		st.add_index(i)
-	_part(_chest, Vector3.ZERO, st.commit(), accent, 0.0)
-
-
-func _disc(parent: Node3D, p: Vector3, radius: float, h: float, c: Color) -> MeshInstance3D:
-	var m := CylinderMesh.new()
-	m.top_radius = radius * 0.86
-	m.bottom_radius = radius
-	m.height = h
-	m.radial_segments = 16
-	return _part(parent, p, m, c)
-
-
-func _box(parent: Node3D, p: Vector3, size: Vector3, c: Color) -> MeshInstance3D:
+func _box(parent: Node3D, p: Vector3, size: Vector3, c: Color) -> void:
 	var m := BoxMesh.new()
 	m.size = size
-	return _part(parent, p, m, c)
-
-
-func _part(parent: Node3D, p: Vector3, m: Mesh, c: Color, line := 0.75) -> MeshInstance3D:
-	var mat := MeshKit.toon(c, line)
-	if line <= 0.0:
-		mat.next_pass = null
-	if c == accent:
-		_accented.append(mat)
 	var n := MeshInstance3D.new()
 	n.mesh = m
-	n.material_override = mat
+	n.material_override = MeshKit.toon(c)
 	n.position = p
 	parent.add_child(n)
-	return n

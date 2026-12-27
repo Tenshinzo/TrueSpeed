@@ -59,7 +59,6 @@ func setup(p: Planet, h: Array[Highway], r: Roads) -> void:
 	var board := StandardMaterial3D.new()
 	board.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	board.albedo_color = Color(0.10, 0.24, 0.52)
-	board.next_pass = MeshKit.outline(2.0)
 	_board_mat = board
 	_pole_mat = MeshKit.toon(Color(0.86, 0.86, 0.90), 1.5)
 	planet.shifted.connect(func(_o: Vector3) -> void:

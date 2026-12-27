@@ -305,13 +305,14 @@ func _stage() -> SubViewportContainer:
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color(0.62, 0.72, 0.95)
 	env.environment.ambient_light_energy = 0.6
-	if Graphics.modern():
-		env.environment.adjustment_enabled = true
-		env.environment.adjustment_color_correction = Daylight.tone()
+	env.environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.environment.tonemap_white = 6.0
+	env.environment.tonemap_exposure = 0.8
+	Daylight.convert(env.environment)
 	view.add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(-0.7, 0.6, 0.0)
-	sun.light_energy = 0.85
+	sun.light_energy = 2.8
 	view.add_child(sun)
 	view.add_child(_model)
 	_model.craft.visible = false

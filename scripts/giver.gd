@@ -18,7 +18,6 @@ const HAIR: Array[Color] = [Color(0.30, 0.18, 0.14), Color(0.86, 0.60, 0.28), Co
 const CLOTHES: Array[Color] = [Color(0.27, 0.50, 0.62), Color(0.76, 0.40, 0.26), Color(0.44, 0.56, 0.32), Color(0.62, 0.38, 0.56), Color(0.86, 0.66, 0.28)]
 const SEEN := 1400.0
 
-var _head: Node3D
 var _arm: Node3D
 var _body: Node3D
 var _mark: Label3D
@@ -36,37 +35,14 @@ func _init(town: int, mat: Material) -> void:
 	_body = Node3D.new()
 	_body.position = Vector3(0, 0, -1.0)
 	add_child(_body)
-	var cloth := CLOTHES[town % CLOTHES.size()]
-	var skin := SKINS[town * 7 % SKINS.size()]
-	var hair := HAIR[town * 3 % HAIR.size()]
-	_cone(_body, Vector3(0, 0.45, 0), 0.30, 0.20, 0.90, cloth.darkened(0.25))
-	_cone(_body, Vector3(0, 1.13, 0), 0.23, 0.17, 0.56, cloth)
-	_cone(_body, Vector3(0, 0.78, -0.02), 0.27, 0.25, 0.50, Color(0.93, 0.88, 0.78))
-	_cone(_body, Vector3(0, 1.43, 0), 0.07, 0.06, 0.14, skin)
-	for s: float in [-1.0, 1.0]:
-		var arm := Node3D.new()
-		arm.position = Vector3(s * 0.22, 1.36, 0)
-		arm.rotation.z = s * 0.28
-		_body.add_child(arm)
-		_cone(arm, Vector3(0, -0.24, 0), 0.055, 0.08, 0.50, cloth)
-		_ball(arm, Vector3(0, -0.53, 0), Vector3(0.062, 0.075, 0.062), skin)
-		if s > 0.0:
-			_arm = arm
-	_head = Node3D.new()
-	_head.position = Vector3(0, 1.50, 0)
-	_body.add_child(_head)
-	_ball(_head, Vector3(0, 0.15, 0), Vector3(0.175, 0.195, 0.175), skin)
-	for s: float in [-1.0, 1.0]:
-		_ball(_head, Vector3(s * 0.062, 0.15, 0.160), Vector3(0.024, 0.036, 0.016), Color(0.10, 0.08, 0.14), 0.0)
-	_ball(_head, Vector3(0, 0.20, -0.04), Vector3(0.198, 0.19, 0.185), hair)
-	if town % 3 == 0:
-		_cone(_head, Vector3(0, 0.27, 0), 0.34, 0.31, 0.03, Color(0.86, 0.72, 0.42))
-		_cone(_head, Vector3(0, 0.35, 0), 0.19, 0.15, 0.15, Color(0.86, 0.72, 0.42))
-	elif town % 3 == 1:
-		_ball(_head, Vector3(0, 0.38, -0.08), Vector3(0.09, 0.09, 0.09), hair)
-	else:
-		_cone(_head, Vector3(0, 0.32, 0), 0.20, 0.17, 0.12, cloth.darkened(0.2))
-		_cone(_head, Vector3(0, 0.275, 0.13), 0.13, 0.13, 0.02, cloth.darkened(0.2))
+	var kind := town % 6
+	# Höhe und Breite der Schulter je Bauart, siehe tools/models/build.py
+	var round_build: bool = kind in [0, 3, 5]
+	Models.put(_body, "vill%d" % kind).visibility_range_end = 400.0
+	_arm = Node3D.new()
+	_arm.position = Vector3(0.31, 1.13, 0) if round_build else Vector3(0.297, 1.32, 0)
+	_body.add_child(_arm)
+	Models.put(_arm, "vill%d_arm" % kind).visibility_range_end = 400.0
 	_mark = Label3D.new()
 	_mark.text = "!"
 	_mark.font_size = 160
@@ -119,41 +95,9 @@ func _stall(rng: RandomNumberGenerator, mat: Material) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	_head.rotation = Vector3(sin(_t * 0.7) * 0.05, sin(_t * 0.43) * 0.35, 0)
+	_body.rotation.y = sin(_t * 0.43) * 0.16
 	_body.scale.y = 1.0 + sin(_t * 1.8) * 0.006
 	# Winkt alle paar Sekunden
 	var wave := smoothstep(0.55, 0.75, sin(_t * 0.6))
 	_arm.rotation.z = lerpf(0.28, 2.55 + sin(_t * 9.0) * 0.28, wave)
 	_mark.position = Vector3(0, 3.9 + sin(_t * 2.2) * 0.14, 0)
-
-
-func _cone(parent: Node3D, p: Vector3, low: float, high: float, h: float, c: Color) -> void:
-	var m := CylinderMesh.new()
-	m.bottom_radius = low
-	m.top_radius = high
-	m.height = h
-	m.radial_segments = 14
-	m.rings = 1
-	_part(parent, p, m, c, 0.75)
-
-
-func _ball(parent: Node3D, p: Vector3, size: Vector3, c: Color, line := 0.75) -> void:
-	var m := SphereMesh.new()
-	m.radius = 1.0
-	m.height = 2.0
-	m.radial_segments = 16
-	m.rings = 9
-	_part(parent, p, m, c, line).scale = size
-
-
-func _part(parent: Node3D, p: Vector3, m: Mesh, c: Color, line: float) -> MeshInstance3D:
-	var mat := MeshKit.toon(c, line)
-	if line <= 0.0:
-		mat.next_pass = null
-	var n := MeshInstance3D.new()
-	n.mesh = m
-	n.material_override = mat
-	n.position = p
-	n.visibility_range_end = 400.0
-	parent.add_child(n)
-	return n
