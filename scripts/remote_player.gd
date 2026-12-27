@@ -157,6 +157,7 @@ func receive(b: PackedByteArray) -> void:
 	p.braking = bits & 8
 	p.dive_held = bits & 16
 	p.drift_held = bits & 32
+	p.hard_brake = p.braking and p.drift_held
 	var fall := bits >> 6 & 3
 	if fall != p.crash_state:
 		p.crash_state = fall

@@ -152,7 +152,7 @@ func update(delta: float) -> void:
 	if runner.swimming and not _swam:
 		_hurt_all(Orders.DRY, SWIM_HURT, "Ins Wasser gefallen")
 	_swam = runner.swimming
-	if runner.braking and runner.speed > 25.0:
+	if runner.hard_brake and runner.speed > 20.0 and not runner.airborne:
 		_hurt_all(Orders.SPILLS, SPILL_BRAKE * delta, "Zu hart gebremst")
 	elif runner.drifting() and absf(runner.slip) > 0.25:
 		_hurt_all(Orders.SPILLS, SPILL_DRIFT * delta, "Beim Driften verschüttet")

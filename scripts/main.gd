@@ -96,6 +96,9 @@ func _ready() -> void:
 	runner.ceiling_reached.connect(_on_ceiling)
 	runner.crashed.connect(_on_crash)
 	runner.bounced.connect(_on_bounce)
+	runner.bumped.connect(func(impact: float) -> void:
+		sounds.thud(impact)
+		cam.bump(clampf(impact * 0.01, 0.02, 0.25)))
 	runner.tunnel_denied.connect(func() -> void: hud.toast("Aus dem Tunnel geht es nur über eine Abfahrt"))
 	restart()
 	if not bot.is_valid():
@@ -566,7 +569,7 @@ func _update_effects(delta: float) -> void:
 	_dust.gravity = -up * 9.0
 	_dust.emitting = s > 25.0 and runner.height_above() < 3.0 + s * 0.012 and not runner.on_track() and not runner.swimming
 	# Beim Querstellen fliegt richtig Dreck.
-	var skid := runner.braking and s > 8.0 and runner.gear in [Runner.BOARD, Runner.BIKE] and not runner.airborne and not runner.on_track()
+	var skid := runner.hard_brake and s > 8.0 and runner.gear in [Runner.BOARD, Runner.BIKE] and not runner.airborne and not runner.on_track()
 	skid = skid or runner.drifting() and absf(runner.slip) > 0.15
 	sounds.skid(skid)
 	_dust.emitting = _dust.emitting or skid

@@ -199,6 +199,8 @@ func _watch(delta: float) -> void:
 		_did.laufen = true
 	if cam and cam.looked > 0.35:
 		_did.umsehen = true
+	if r.hard_brake and r.speed > 5.0:
+		_did.bremsen = true
 	if r.drifting():
 		_did.drift = true
 	if r.gear == Runner.FLIGHT:
@@ -277,6 +279,8 @@ func _teach() -> void:
 		_first("luft", "Airtime! An spitzen Kuppen hebst du von selbst ab. Mit Strg drückst du dich früher zurück auf den Boden.", has.call("tauchen"))
 	if _known.has("board") and r.speed > 25.0:
 		_first("drift", "Halt die linke Maustaste oder Umschalt und lenk dazu: So driftest du durch enge Kurven.", has.call("drift"))
+	if _known.has("drift") and r.speed > 25.0:
+		_first("bremsen", "S bremst sanft. Mit S und der Drifttaste zusammen legst du eine Vollbremsung hin.", has.call("bremsen"))
 	if _known.has("drift") and _near_entry():
 		_first("auffahrt", "Eine Auffahrt! Auf der Karte ist sie gelb. Fahr mit Schwung durch den gelben Bogen, dann führt sie dich von selbst auf die Autobahn.",
 			func() -> bool: return r.on_rail, func() -> bool: return r.on_rail or _near_entry())

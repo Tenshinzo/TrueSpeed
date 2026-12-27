@@ -13,7 +13,7 @@ const DRY := &"wasserscheu"
 const TRAITS := {
 	HEAVY: {name = "Schwer", hint = "Fährt träger, bergab schneller. Kein Flug", lohn = 0.35, color = Color(0.62, 0.66, 0.78)},
 	FRAGILE: {name = "Zerbrechlich", hint = "Keine harten Landungen, kein Sturz", lohn = 0.30, color = Color(1.0, 0.55, 0.66)},
-	SPILLS: {name = "Schwappt", hint = "Weich bremsen, wenig driften", lohn = 0.30, color = Color(0.45, 0.85, 1.0)},
+	SPILLS: {name = "Schwappt", hint = "Nur sanft bremsen (S), wenig driften", lohn = 0.30, color = Color(0.45, 0.85, 1.0)},
 	GROUND: {name = "Bodenpflicht", hint = "Kein Flug", lohn = 0.30, color = Color(0.72, 0.86, 0.45)},
 	EXPRESS: {name = "Express", hint = "Mit Zeitlimit. Danach gibt es weniger Lohn", lohn = 0.50, color = Color(1.0, 0.72, 0.25)},
 	ASLEEP: {name = "Schläft", hint = "Kein Überschallknall", lohn = 0.25, color = Color(0.76, 0.66, 1.0)},

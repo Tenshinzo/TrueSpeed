@@ -183,7 +183,7 @@ func animate(r: Runner, delta: float) -> void:
 	var slow := r.braking and s > (0.5 if on_foot else 4.0) and not r.on_track()
 	if slow and _brake <= 0.0:
 		_side = -1.0 if r.turn < 0.0 else 1.0
-	_brake = move_toward(_brake, 1.0 if slow else 0.0, delta * (6.0 if slow else 3.5))
+	_brake = move_toward(_brake, (1.0 if r.hard_brake or on_foot else 0.3) if slow else 0.0, delta * (6.0 if slow else 3.5))
 
 	craft.visible = not r.swimming
 	craft.board = move_toward(craft.board, 0.0 if on_foot else 1.0, delta * 2.6)
@@ -397,10 +397,10 @@ static func _blend(into: Array[float], other: Array[float], k: float) -> void:
 
 
 func _run_pose(s: float, r: Runner, delta: float) -> Array[float]:
-	var fast := 0.0
+	var fast := 0.35 * smoothstep(3.0, 8.0, s)
 	var run := clampf(s / 3.0, 0.0, 1.0)
 	var before := floori(_phase / PI)
-	_phase += delta * TAU * lerpf(0.7, 1.5, clampf(s / 4.2, 0.0, 1.0)) * run
+	_phase += delta * TAU * lerpf(0.7, 1.75, clampf(s / 6.0, 0.0, 1.0)) * run
 	if r.gear == Runner.RUN and not r.airborne and not r.swimming and s > 1.0 and floori(_phase / PI) != before:
 		footstep.emit()
 	var ground := 1.0 - _air

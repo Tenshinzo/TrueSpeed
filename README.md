@@ -29,6 +29,7 @@ Aus dem Quellcode: `Spielen.bat` lädt beim ersten Mal Godot 4.8 (etwa 70 MB) na
 |---|---|
 | W A S D, Maus | Fahren, lenken, bremsen, umsehen |
 | Linke Maustaste oder Shift | Driften, für enge Kurven mit Board und Bike |
+| S, S und Drifttaste | Sanft bremsen, Vollbremsung |
 | E oder Mausrad hoch | Hochschalten |
 | Q oder Mausrad runter | Herunterschalten |
 | Leertaste | Springen. Im Flug: steigen. Im Wasser: raus aufs Board |
@@ -49,9 +50,9 @@ Gamepad: linker Stick lenken, RT Gas, LT driften, RB / LB schalten, A springen, 
 
 | Gang | Modus | ab | bis |
 |---|---|---|---|
-| 1 | Laufen | 0 | 15 km/h |
-| 2 | Board | 0 | 450 km/h |
-| 3 | Bike | 400 km/h | Mach 1 |
+| 1 | Laufen | 0 | 29 km/h |
+| 2 | Board | 0 | 250 km/h |
+| 3 | Bike | 210 km/h | Mach 1 |
 | 4 | Flug | 1.150 km/h | Mach 3 |
 
 Zwischen zwei Schaltvorgängen liegt eine halbe Sekunde. Wer kurz nach dem Signal schaltet, bekommt
@@ -69,7 +70,7 @@ Flug zu nah am Boden. Der Magnet hält in Gang 2 und 3 immer.
 
 ## Stürze
 
-Bäume, Felsen, Mauern, Pfeiler und zu steile Hänge werfen dich ab, wenn du schneller als etwa 45 km/h bist.
+Bäume, Felsen, Mauern, Pfeiler und zu steile Hänge werfen dich ab, wenn du mit mehr als etwa 110 km/h aufprallst. Darunter prallst du nur ab.
 Figur und Fahrzeug fliegen dann getrennt weiter. Nach dem Aufstehen geht es zu Fuß los, E bringt dich zurück aufs Board.
 
 ## Infotexte

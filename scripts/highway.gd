@@ -196,7 +196,12 @@ func pillars_near(up: Vector3, out: PackedVector4Array) -> void:
 		var i := (mid + k * 2 + SAMPLES) % SAMPLES
 		if _has_pillar(i):
 			var p := planet.from_dir(dir_at(TAU * i / SAMPLES), _ground[i])
-			out.append(Vector4(p.x, p.y, p.z, 1.04))
+			out.append(Vector4(p.x, p.y, p.z, post(_heights[i] - _ground[i], 1.8)))
+
+
+## Halbmesser und Höhe eines Pfeilers in einer Zahl, passend zu Runner._wide und Runner._top
+static func post(tall: float, radius: float) -> float:
+	return maxf(ceilf(tall), 1.0) * 100.0 + radius
 
 
 func _has_pillar(i: int) -> bool:

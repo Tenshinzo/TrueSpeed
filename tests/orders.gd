@@ -88,7 +88,11 @@ func _process(_delta: float) -> bool:
 				q.state = 100.0
 			r.braking = true
 			c.update(1.0)
+			_check(o.state == 100.0, "Sanftes Bremsen verschüttet nichts")
+			r.hard_brake = true
+			c.update(1.0)
 			r.braking = false
+			r.hard_brake = false
 			_check(o.state < 96.0 and c.parcels[2].state == 100.0, "Bremsen verschüttet nur, was schwappt")
 			c._on_crashed(200.0)
 			_check(o.state < 70.0 and c.parcels[2].state < 100.0, "Sturz trifft alles, Zerbrechliches stärker")

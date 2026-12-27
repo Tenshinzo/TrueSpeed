@@ -16,6 +16,7 @@ const HELP := [
 	["W A S D", "Fahren, lenken, bremsen. Autobahntunnel: A und D wechseln die Spur"],
 	["Maus", "Umsehen und lenken, im Flug auch hoch und runter"],
 	["Linke Maustaste oder Shift", "Driften, für enge Kurven mit Board und Bike"],
+	["S und Drifttaste", "Vollbremsung. S allein bremst sanft, das schadet keinem Paket"],
 	["E oder Mausrad", "Hochschalten"],
 	["Q", "Herunterschalten"],
 	["Leertaste", "Springen, im Flug steigen"],

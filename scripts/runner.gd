@@ -16,6 +16,7 @@ signal road_changed(text: String)          ## Abfahrt oder Autobahnkreuz
 signal ceiling_reached
 signal crashed(impact: float)               ## Sturz, Aufprall in m/s
 signal bounced(impact: float)               ## Aufschlag während des Sturzes
+signal bumped(impact: float)                ## abgeprallt, ohne zu stürzen
 signal recovered                            ## wieder auf den Beinen
 signal tunnel_denied                        ## im Tunnel weder fliegen noch springen
 
@@ -28,9 +29,9 @@ const FLIGHT := 3
 ## Pro Gang: ab = Mindesttempo zum Hochschalten, top = Höchsttempo,
 ## schub = Beschleunigung, lenken = Drehrate in rad/s, drift = Drehrate beim Driften
 const GEARS: Array[Dictionary] = [
-	{name = "Laufen", ab = 0.0, top = 4.2, schub = 14.0, lenken = 5.0, drift = 5.0},
-	{name = "Board", ab = 0.0, top = 125.0, schub = 34.0, lenken = 0.55, drift = 1.9},
-	{name = "Bike", ab = 111.0, top = 343.0, schub = 48.0, lenken = 0.24, drift = 0.95},
+	{name = "Laufen", ab = 0.0, top = 8.0, schub = 16.0, lenken = 5.0, drift = 5.0},
+	{name = "Board", ab = 0.0, top = 70.0, schub = 24.0, lenken = 0.55, drift = 1.9},
+	{name = "Bike", ab = 58.0, top = 343.0, schub = 48.0, lenken = 0.24, drift = 0.95},
 	{name = "Flug", ab = 319.0, top = 1029.0, schub = 85.0, lenken = 0.6, drift = 0.6},
 ]
 
@@ -38,8 +39,9 @@ const GEARS: Array[Dictionary] = [
 @export var perfect_window := 0.9    ## Sekunden für perfektes Schalten
 @export var gravity := 26.0
 @export var jump_speed := 9.0
-@export var brake_rate := 3.2        ## Bremsen: Anteil des Tempos pro Sekunde ...
-@export var brake_min := 95.0        ## ... aber mindestens so viele m/s²
+@export var brake_soft := Vector2(9.0, 0.42)    ## Sanft bremsen: m/s² im Stand und Zuwachs pro m/s Tempo
+@export var brake_hard := Vector2(40.0, 1.3)    ## Vollbremsung mit der Drifttaste
+@export var ease_time := 0.3         ## Sekunden, bis Gas und Bremse ganz greifen
 @export var smooth_time := 0.13      ## Bodenwellen glätten: so viele Sekunden vor und zurück ...
 @export var smooth_fast := 0.28      ## ... und so viele ab Mach 1
 @export var sink_speed := 28.0       ## Darunter trägt das Wasser nicht mehr
@@ -50,7 +52,7 @@ const GEARS: Array[Dictionary] = [
 @export var hold := 24.0             ## So viel m/s² hält der Magnet an Kuppen fest ...
 @export var hold_fast := 0.13        ## ... und so viel mehr pro m/s Tempo
 @export var wall_angle := 0.62       ## Knickt der Boden um mehr als das (rad) nach oben, ist es eine Wand
-@export var crash_speed := 13.0      ## Darunter bleibt man an Hindernissen nur stehen
+@export var crash_speed := 30.0      ## Aufprall in m/s, darunter prallt man nur ab
 @export var ceiling := 6000.0        ## Rand der Atmosphäre
 
 ## Ablauf eines Sturzes
@@ -90,6 +92,7 @@ var exit_ahead: Ramp                 ## nächste Ausfahrt, solange man auf der A
 var exit_distance := 0.0
 var slip := 0.0                      ## Driftwinkel des Fahrzeugs, positiv = nach links gedreht
 var braking := false
+var hard_brake := false              ## Vollbremsung
 var air_time := 0.0
 var turn := 0.0
 var surface_up := Vector3.UP         ## oben aus Sicht des Fahrzeugs
@@ -122,6 +125,9 @@ var _held := false                   ## fährt auf der Bahn über dem Boden
 var _float := 0.0                    ## Abstand zu dieser Bahn, klingt aus
 var _float_speed := 0.0
 var _yaw := 0.0
+var _gas := 0.0                      ## 0 bis 1, baut sich weich auf
+var _brake := 0.0
+var _push := Vector3.ZERO            ## Rückstoß vom letzten Abprallen
 var _flight_time := 0.0
 var _swim_gear := BOARD
 
@@ -234,7 +240,7 @@ func _set_gear(g: int, perfect: bool) -> void:
 # --- Ablauf -----------------------------------------------------------------
 
 func advance(delta: float) -> void:
-	obstacles = _find_obstacles() if not on_rail and (height_above() < 30.0 or down()) else PackedVector4Array()
+	obstacles = _find_obstacles() if not on_rail and (height_above() < 120.0 or down()) else PackedVector4Array()
 	var old := fwd
 	var old_speed := speed
 	shift_cooldown = maxf(0.0, shift_cooldown - delta)
@@ -288,6 +294,7 @@ func _step(dt: float) -> void:
 	_jump_buffer = maxf(0.0, _jump_buffer - dt)
 	_track_block = maxf(0.0, _track_block - dt)
 	braking = move_input.y < -0.3 and not swimming
+	hard_brake = braking and drift_held
 	if swimming:
 		_swim_step(dt)
 		return
@@ -302,7 +309,9 @@ func _step(dt: float) -> void:
 	var flat := speed * cos(flight_pitch) if gear == FLIGHT else speed
 	if _hit_obstacle(flat * dt):
 		return
-	_travel(fwd * flat * dt + _swerve(flat) * dt)
+	_travel((fwd * flat + _swerve(flat) + _push) * dt)
+	_push *= exp(-4.0 * dt)
+	_push_out()
 	if _hit_tunnel():
 		return
 	var h := planet.ground(position)
@@ -336,18 +345,25 @@ func _travel(d: Vector3) -> void:
 
 func _drive(dt: float) -> void:
 	var g := GEARS[gear]
+	# Nur Vorwärts gibt Gas, Lenken allein lässt das Tempo ausrollen.
+	var gas := clampf(move_input.y, 0.0, 1.0)
+	_gas = move_toward(_gas, gas, dt / ease_time) if gas > 0.1 else 0.0
+	_brake = move_toward(_brake, clampf(-move_input.y, 0.0, 1.0), dt / ease_time) if braking else 0.0
 	if braking:
-		speed = maxf(0.0, speed - maxf(brake_min if gear != RUN else 14.0, speed * brake_rate) * (1.0 - 0.35 * burden) * dt)
+		speed = maxf(0.0, speed - _brake_force() * dt)
 		if climb > 0.0 and gear == FLIGHT:
-			climb *= exp(-brake_rate * dt)
+			climb *= exp(-(2.5 if hard_brake else 0.8) * dt)
 		return
-	if move_input.length() < 0.15:
+	if gas < 0.1:
 		if not airborne:
-			speed = maxf(0.0, speed - ((5.0 if gear != RUN else 16.0) + speed * 0.06) * dt)
+			speed = maxf(0.0, speed - ((3.0 if gear != RUN else 16.0) + speed * 0.06) * dt)
 	elif drifting():
 		speed *= exp(-drift_drag * dt)
 	elif speed < g.top:
-		var push: float = g.schub * maxf(0.35, 1.0 - pow(speed / g.top, 3.0)) * (1.0 - 0.4 * burden)
+		var push: float = g.schub * maxf(0.35, 1.0 - pow(speed / g.top, 3.0)) * (1.0 - 0.4 * burden) * _gas
+		if gear != RUN:
+			# Aus dem Stand sanft anfahren, damit man auch langsam durch einen Ort kommt
+			push *= lerpf(0.35, 1.0, smoothstep(0.0, 32.0, speed))
 		if not airborne and climb < 0.0:
 			# Schweres schiebt bergab.
 			push += -climb / maxf(speed, 10.0) * gravity * 4.0 * burden
@@ -357,12 +373,18 @@ func _drive(dt: float) -> void:
 		speed = maxf(g.top, speed - (speed - g.top) * (3.0 if gear == RUN else 0.5) * dt)
 
 
+## Verzögerung in m/s²
+func _brake_force() -> float:
+	var b := brake_hard if hard_brake else brake_soft
+	return (b.x + b.y * speed) * _brake * (1.0 - 0.35 * burden)
+
+
 func _steer(dt: float) -> void:
 	if speed < 0.1 and move_input.length() < 0.15:
 		return
 	var offset := 0.0
-	if not braking and move_input.length() > 0.15:
-		offset = atan2(-move_input.x, maxf(move_input.y, 0.0) if speed > 12.0 else move_input.y)
+	if move_input.length() > 0.15:
+		offset = atan2(-move_input.x, absf(move_input.y))
 		if speed > 12.0:
 			offset = clampf(offset, -1.1, 1.1)
 	var want := aim.rotated(up, offset)
@@ -372,7 +394,7 @@ func _steer(dt: float) -> void:
 		rate *= lerpf(1.35, 0.85, clampf(speed / MACH, 0.0, 1.0))
 	rate *= 1.0 - 0.3 * burden
 	# Nur im Schritttempo wendig genug zum Rangieren
-	rate = lerpf(7.0, rate, smoothstep(0.0, 30.0 if gear != RUN else 200.0, speed))
+	rate = lerpf(3.4, rate, smoothstep(0.0, 45.0, speed)) if gear != RUN else 7.0
 	var diff := fwd.signed_angle_to(want, up)
 	var goal := clampf(diff * (5.0 if speed < 12.0 or drift else 2.5), -rate, rate)
 	# Die Lenkung baut sich weich auf und ab.
@@ -710,7 +732,8 @@ func _rail_step(dt: float) -> void:
 		if lane == 1 and exit_ahead:
 			most = minf(most, sqrt(exit_ahead.speed * exit_ahead.speed + 2.0 * rail_brake * maxf(exit_distance - 60.0, 0.0)))
 	if braking:
-		speed = maxf(0.0, speed - maxf(brake_min, speed * 0.8) * dt)
+		_brake = move_toward(_brake, clampf(-move_input.y, 0.0, 1.0), dt / ease_time)
+		speed = maxf(0.0, speed - (_brake_force() + 25.0 * _brake) * dt)
 	elif speed > most:
 		speed = maxf(most, speed - rail_brake * 1.3 * dt)
 	else:
@@ -797,7 +820,9 @@ func _leave_track() -> void:
 # --- Hindernisse ------------------------------------------------------------
 
 func _find_obstacles() -> PackedVector4Array:
-	var out := planet.obstacles_near(position, maxf(60.0, velocity().length() * 0.12 + 20.0))
+	var out := PackedVector4Array()
+	if height_above() < 30.0 or down():
+		out = planet.obstacles_near(position, maxf(60.0, velocity().length() * 0.12 + 20.0))
 	if roads:
 		for way in highways:
 			way.pillars_near(up, out)
@@ -806,7 +831,14 @@ func _find_obstacles() -> PackedVector4Array:
 
 ## Bäume, Mauern und Pfeiler ragen hoch auf, über Felsen kann man springen.
 static func _top(w: float) -> float:
+	if w >= 100.0:
+		return floorf(w / 100.0)
 	return 8.0 if w < 1.05 or w > 3.0 else w * 1.25
+
+
+## Halbmesser. Pfeiler tragen in w zusätzlich ihre Höhe, siehe Highway.post.
+static func _wide(w: float) -> float:
+	return fmod(w, 100.0) + 0.35
 
 
 ## Prüft den Weg der nächsten Schritte gegen Stämme, Felsen, Häuser und Pfeiler.
@@ -818,23 +850,54 @@ func _hit_obstacle(way: float) -> bool:
 		var d := Vector3(t.x, t.y, t.z) - position
 		var ahead := d.dot(fwd)
 		var side := d.dot(r)
-		var wide := t.w + 0.35
+		var wide := _wide(t.w)
 		if ahead < -wide or absf(side) >= wide or ahead - sqrt(wide * wide - side * side) > way:
 			continue
 		# Vom Fuß des Hindernisses aus gemessen
 		var h := -d.dot(up)
 		if h > _top(t.w) or h < -4.0:
 			continue
-		if absf(side) > wide * 0.86:
+		# Nur was wirklich in das Hindernis hineinzeigt, zählt als Aufprall.
+		if absf(side) > wide * 0.86 or speed * sqrt(1.0 - side * side / (wide * wide)) < crash_speed:
 			continue
 		crash((-d + up * d.dot(up)).normalized())
 		return true
 	return false
 
 
+## Hält die Figur aus Hindernissen heraus. Was für einen Sturz zu langsam ist, prallt ab.
+func _push_out() -> void:
+	for t in obstacles:
+		var d := position - Vector3(t.x, t.y, t.z)
+		var high := d.dot(up)
+		d -= up * high
+		var gap := _wide(t.w) - d.length()
+		if gap <= 0.0 or high > _top(t.w) or high < -4.0 or d.length() < 0.01:
+			continue
+		var n := d.normalized()
+		position += n * gap
+		_bump(n)
+
+
+func _bump(n: Vector3) -> void:
+	var into := -(fwd * speed + _push).dot(n)
+	if into <= 0.0:
+		return
+	# Seitlich geht es am Hindernis entlang weiter, frontal bleibt vom Tempo nichts übrig.
+	var along := fwd - n * fwd.dot(n)
+	speed *= clampf(along.length(), 0.0, 1.0)
+	if along.length() > 0.5:
+		fwd = along.normalized()
+	_push -= n * minf(_push.dot(n), 0.0)
+	if into > 2.5:
+		_push += n * (1.5 + into * 0.45)
+		_gas = 0.0
+		bumped.emit(into)
+
+
 ## Im Schritttempo gleitet die Figur sanft an Hindernissen vorbei.
 func _swerve(s: float) -> Vector3:
-	if s < 1.0 or s > crash_speed or obstacles.is_empty():
+	if s < 1.0 or s > 13.0 or obstacles.is_empty():
 		return Vector3.ZERO
 	var r := fwd.cross(up)
 	var push := 0.0
@@ -844,7 +907,7 @@ func _swerve(s: float) -> Vector3:
 		if ahead < -1.0 or ahead > 4.0 or d.dot(up) < -_top(t.w):
 			continue
 		var side := d.dot(r)
-		var gap := t.w + 0.9 - absf(side)
+		var gap := _wide(t.w) + 0.55 - absf(side)
 		if gap > 0.0:
 			push += (-1.0 if side > 0.0 else 1.0) * gap / maxf(ahead / s, 0.06)
 	return r * clampf(push, -28.0, 28.0) * clampf(s / 10.0, 0.2, 1.0)
@@ -864,6 +927,9 @@ func _hit_tunnel() -> bool:
 		return true
 	position += n * hit.w
 	alt = planet.altitude(position)
+	if into > 2.5:
+		_push += n * (1.5 + into * 0.4)
+		bumped.emit(into)
 	if into > 0.0:
 		var v := velocity() + n * into
 		climb = v.dot(up)
@@ -899,6 +965,8 @@ func crash(n: Vector3) -> void:
 	var out := (v + n * into * 1.3) * 0.6
 	out += up * (6.0 + minf(v.length() * 0.1, 18.0))
 	tumble = out.limit_length(85.0)
+	_push = Vector3.ZERO
+	_gas = 0.0
 	crash_state = TUMBLE
 	crash_time = 0.0
 	gear = RUN
@@ -948,8 +1016,8 @@ func _tumble_step(dt: float) -> void:
 		var d := position - Vector3(t.x, t.y, t.z)
 		var high := d.dot(up)
 		d -= up * high
-		if d.length() < t.w + 0.4 and high < _top(t.w) and high > -4.0 and d.length() > 0.01:
-			position += d.normalized() * (t.w + 0.4 - d.length())
+		if d.length() < _wide(t.w) and high < _top(t.w) and high > -4.0 and d.length() > 0.01:
+			position += d.normalized() * (_wide(t.w) - d.length())
 			_bounce(d.normalized(), 0.4)
 	var hit := _tunnel_at(alt)
 	if hit.w > 0.0:
