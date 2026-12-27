@@ -1,6 +1,6 @@
 class_name Menu
 extends ColorRect
-## Menü mit sechs Seiten: Mitspieler, Strecken, Ton und Mikrofon, Spiel, Steuerung, Fehler melden.
+## Menü mit sieben Seiten: Mitspieler, Figur, Strecken, Ton und Mikrofon, Spiel, Steuerung, Fehler melden.
 
 signal grass_toggled(on: bool)
 signal calm_toggled(on: bool)
@@ -44,7 +44,15 @@ var describe := Callable()               ## liefert die Lage im Spiel als Zeilen
 
 var _config := ConfigFile.new()
 var _resume: Button
-var _me: HBoxContainer                  ## Name und Farbe, gelten beim Betreten
+var _tabs := TabContainer.new()
+var _me: HBoxContainer                  ## Zeile auf der Spielerseite: als wer man auftritt
+var _who := Label.new()
+var _figure: VBoxContainer
+var _named := false                     ## hat sich schon einen Namen gegeben
+var _then := Callable()                 ## wartet auf den Namen: Welt öffnen oder beitreten
+var _note := Label.new()
+var _go: Button
+var _model := RunnerModel.new()
 var _lobby := VBoxContainer.new()       ## solange man allein ist
 var _room := VBoxContainer.new()        ## in einer Sitzung
 var _list := VBoxContainer.new()
@@ -101,13 +109,16 @@ func _ready() -> void:
 	box.add_child(_update)
 	updater.changed.connect(_show_update)
 
-	var tabs := TabContainer.new()
+	var tabs := _tabs
 	tabs.custom_minimum_size.y = 560
 	tabs.add_theme_font_size_override("font_size", SIZE)
 	box.add_child(tabs)
-	_build_players(_page(tabs, "Players"))
+	var players := _page(tabs, "Players")
+	_figure = _page(tabs, "Character")
+	_build_character(_figure)
+	_build_players(players)
 	_build_tracks(_page(tabs, "Tracks"))
-	_build_sound(_page(tabs, "Sound and Microphone"))
+	_build_sound(_page(tabs, "Sound"))
 	var game := _page(tabs, "Game")
 	_check(game, "gras", "Show grass", true, func(on: bool) -> void: grass_toggled.emit(on))
 	_check(game, "effekte", "Speed effects at the screen edges", true, func(on: bool) -> void: effects_toggled.emit(on))
@@ -148,6 +159,7 @@ func _ready() -> void:
 func open(on: bool) -> void:
 	visible = on
 	if on:
+		_model._relax()
 		_resume.grab_focus()
 		_fill_devices()
 		_show_details()
@@ -167,6 +179,7 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	_meter.value = mic.level * 100.0
+	_model.rotation.y += delta * 0.5
 	_wait -= delta
 	if _wait <= 0.0:
 		_wait = 1.0
@@ -181,23 +194,12 @@ func _process(delta: float) -> void:
 func _build_players(page: VBoxContainer) -> void:
 	var me := _row(page)
 	_me = me
-	_text(me, "Name", SIZE)
-	_field(me, _name, "Your name", Net.NAME_LENGTH)
-	_name.text = Net.clean(_config.get_value("spieler", "name", "Runner %d" % randi_range(10, 99)), Net.NAME_LENGTH)
-	net.my_color = clampi(_config.get_value("spieler", "akzent", 0), 0, Net.COLORS.size() - 1)
-	for i in Net.COLORS.size():
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(38, 38)
-		b.tooltip_text = "Color"
-		b.pressed.connect(func() -> void:
-			net.my_color = i
-			_paint()
-			color_picked.emit(Net.COLORS[i]))
-		_swatches.append(b)
-		me.add_child(b)
-	_paint()
+	_text(me, "You play as", SIZE, 0.75)
+	_who.add_theme_font_size_override("font_size", 26)
+	_who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	me.add_child(_who)
+	_button(me, "Change name and color", func() -> void: _ask_name(Callable()), 280)
 	_store_profile()
-	color_picked.emit.call_deferred(Net.COLORS[net.my_color])
 
 	page.add_child(_lobby)
 	_lobby.add_theme_constant_override("separation", 10)
@@ -220,7 +222,7 @@ func _build_players(page: VBoxContainer) -> void:
 	_lobby.add_child(scroll)
 	var direct := _row(_lobby)
 	_field(direct, _address, "Address on the local network, for example 192.168.0.20", 60)
-	_button(direct, "Connect", func() -> void: _join_address(_address.text), 200)
+	_button(direct, "Connect", _connect, 200)
 
 	_room_title.add_theme_font_size_override("font_size", 26)
 	_room.add_child(_room_title)
@@ -232,9 +234,121 @@ func _build_players(page: VBoxContainer) -> void:
 	page.add_child(_status)
 
 
+## Figur: Name und Farbe, später auch Hüte, Gesichter und Skins
+func _build_character(page: VBoxContainer) -> void:
+	var both := _row(page)
+	both.add_theme_constant_override("separation", 30)
+	both.add_child(_stage())
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 14)
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	both.add_child(side)
+	_text(side, "Your name", 26)
+	_field(side, _name, "What should others call you?", Net.NAME_LENGTH)
+	var saved: String = Net.clean(str(_config.get_value("spieler", "name", "")), Net.NAME_LENGTH)
+	_named = _config.get_value("spieler", "benannt", false)
+	_name.text = saved if saved else "Runner %d" % randi_range(10, 99)
+	_name.text_changed.connect(func(_t: String) -> void: _name_changed())
+	_name.text_submitted.connect(func(_t: String) -> void: _name_done())
+	_text(side, "Your color", 26)
+	var colors := _row(side)
+	net.my_color = clampi(int(_config.get_value("spieler", "akzent", 0)), 0, Net.COLORS.size() - 1)
+	for i in Net.COLORS.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(46, 46)
+		b.tooltip_text = "Color"
+		b.pressed.connect(func() -> void:
+			net.my_color = i
+			_paint()
+			color_picked.emit(Net.COLORS[i]))
+		_swatches.append(b)
+		colors.add_child(b)
+	_paint()
+	color_picked.emit.call_deferred(Net.COLORS[net.my_color])
+	_note.add_theme_font_size_override("font_size", 19)
+	_note.add_theme_color_override("font_color", Hud.CYAN)
+	_wrapped(_note)
+	side.add_child(_note)
+	_go = _button(side, "", _name_done, 260)
+	_go.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_name_changed()
+
+
+## Kleine Bühne, auf der sich die eigene Figur dreht
+func _stage() -> SubViewportContainer:
+	var box := SubViewportContainer.new()
+	box.custom_minimum_size = Vector2(300, 470)
+	box.stretch = true
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	view.transparent_bg = true
+	view.msaa_3d = Viewport.MSAA_4X
+	view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	box.add_child(view)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.13, 0.15, 0.30)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.62, 0.72, 0.95)
+	env.environment.ambient_light_energy = 0.6
+	view.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-0.7, 0.6, 0.0)
+	sun.light_energy = 0.85
+	view.add_child(sun)
+	view.add_child(_model)
+	_model.craft.visible = false
+	_model.rotation.y = PI - 0.5
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 1.02, 3.3)
+	cam.fov = 40.0
+	view.add_child(cam)
+	color_picked.connect(func(c: Color) -> void: _model.accent = c)
+	return box
+
+
+## Öffnet die Figurenseite. then = danach weiter, zum Beispiel Welt öffnen
+func _ask_name(then: Callable) -> void:
+	_then = then
+	_name_changed()
+	_tabs.current_tab = _tabs.get_tab_idx_from_control(_figure.get_parent())
+	_name.grab_focus()
+	_name.select_all()
+
+
+func _name_changed() -> void:
+	var ok := Net.clean(_name.text, Net.NAME_LENGTH) != ""
+	_name.editable = net.state == Net.SOLO
+	for b in _swatches:
+		b.disabled = net.state != Net.SOLO
+	_go.disabled = not ok
+	_go.visible = net.state == Net.SOLO
+	_go.text = "Continue" if _then.is_valid() else "Save"
+	if net.state != Net.SOLO:
+		_note.text = "Leave the world to change your name or color."
+	elif _then.is_valid():
+		_note.text = "Choose a name first, the others will see it above your character and in chat."
+	else:
+		_note.text = ""
+
+
+func _name_done() -> void:
+	if Net.clean(_name.text, Net.NAME_LENGTH).is_empty() or net.state != Net.SOLO:
+		return
+	_named = true
+	_save("benannt", true, "spieler")
+	_store_profile()
+	_tabs.current_tab = 0
+	var then := _then
+	_then = Callable()
+	if then.is_valid():
+		then.call()
+
+
 func _paint() -> void:
 	for i in _swatches.size():
-		for state: String in ["normal", "hover", "pressed", "focus"]:
+		for state: String in ["normal", "hover", "pressed", "focus", "disabled"]:
 			var s := StyleBoxFlat.new()
 			s.bg_color = Net.COLORS[i]
 			s.set_corner_radius_all(6)
@@ -249,6 +363,8 @@ func _store_profile() -> void:
 	_save("name", net.my_name, "spieler")
 	_save("akzent", net.my_color, "spieler")
 	_save("welt", _world.text, "spieler")
+	_who.text = net.my_name
+	_who.add_theme_color_override("font_color", Net.COLORS[net.my_color])
 
 
 func _search() -> void:
@@ -269,6 +385,9 @@ func _title() -> String:
 
 
 func _host() -> void:
+	if not _named:
+		_ask_name(_host)
+		return
 	_store_profile()
 	if _public.button_pressed and Online.available():
 		_status.text = "Registering world ..."
@@ -305,6 +424,13 @@ func _on_online(peer: MultiplayerPeer) -> void:
 		net.join(peer, _password.text)
 
 
+func _connect() -> void:
+	if _named:
+		_join_address(_address.text)
+	else:
+		_ask_name(_connect)
+
+
 func _join_address(text: String) -> void:
 	var parts := text.strip_edges().split(":")
 	var port := int(parts[1]) if parts.size() == 2 else Net.PORT
@@ -318,6 +444,9 @@ func _join_address(text: String) -> void:
 
 
 func _join(s: Dictionary) -> void:
+	if not _named and s.protocol == Net.PROTOCOL:
+		_ask_name(_join.bind(s))
+		return
 	if s.protocol != Net.PROTOCOL:
 		_status.text = "This world runs a different game version"
 	elif s.locked and _password.text.is_empty():
@@ -333,7 +462,7 @@ func _join(s: Dictionary) -> void:
 
 func _refresh() -> void:
 	_lobby.visible = net.state == Net.SOLO
-	_me.visible = _lobby.visible
+	_name_changed()
 	_room.visible = net.state != Net.SOLO
 	match net.state:
 		Net.SOLO:

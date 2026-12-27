@@ -150,7 +150,8 @@ All text shown in the game is in English. Comments in the code are in German.
 
 ## Release a new version
 
-Raise `config/version` in `project.godot`, commit, and create a release on GitHub with the same value as its tag, for
-example `v0.4.1`, ideally as a pre-release.
+Raise `config/version` in `project.godot`, write what is new into `releases/<version>.md`, commit and push to `main` or a
+`claude/` branch. If that version has no tag yet, GitHub creates the tag and the release by itself. Without the file
+nothing is published, and test builds with their own name never are.
 GitHub then builds the Windows version, attaches it and publishes the release. If anything about the data sent between
 players changes, also raise `PROTOCOL` in `net.gd`.
