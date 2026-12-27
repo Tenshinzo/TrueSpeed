@@ -63,6 +63,7 @@ var highways: Array[Highway] = []       ## dort wächst nichts
 var roads: Roads
 
 var country: Country
+var courses: Courses
 var _tiles := {}
 var _fields: Array[Dictionary] = [{}, {}]
 var _pending := {}
@@ -136,6 +137,12 @@ func _exit_tree() -> void:
 ## Höhe über dem Meeresspiegel. q = Punkt auf der Kugel mit Radius RADIUS.
 ## Eine sehr grobe Karte (_region) entscheidet, ob es hier gebirgig, hügelig oder flach ist.
 func height(q: Vector3) -> float:
+	var h := _shape(q, true)
+	return courses.bend(q, h) if courses else h
+
+
+## Gelände ohne die Strecken, die darin gebaut sind
+func natural(q: Vector3) -> float:
 	return _shape(q, true)
 
 
@@ -249,7 +256,12 @@ func from_dir(d: Vector3, alt: float) -> Vector3:
 
 
 func ground(p: Vector3) -> float:
-	return height(up_at(p) * RADIUS)
+	var q := up_at(p) * RADIUS
+	if courses:
+		var deck := courses.deck(q)
+		if not is_nan(deck):
+			return deck
+	return height(q)
 
 
 ## Lauffläche: Land oder Wasseroberfläche.
@@ -659,7 +671,7 @@ func _build_trees(key: int, face: int, i: int, j: int) -> void:
 		var yaw := rng.randf() * TAU
 		if roll > 0.05 + density:
 			continue
-		if _on_road(q, clear, 26.0, 18.0):
+		if _on_road(q, clear, 26.0, 18.0) or courses and courses.covers(q, 14.0):
 			continue
 		var h := height(q)
 		var kind := 2
@@ -695,7 +707,7 @@ func _build_grass(key: int, face: int, i: int, j: int) -> void:
 	for t in 420:
 		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
 		var h := height(q)
-		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 8.0) or _in_tunnel(q, h, clear):
+		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 8.0) or _in_tunnel(q, h, clear) or courses and courses.covers(q, 0.5):
 			continue
 		# Gleiche Farbflächen wie der Boden darunter
 		var patch := smoothstep(0.34, 0.64, _patches(q))

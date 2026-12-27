@@ -26,13 +26,13 @@ const BOARD := 1
 const BIKE := 2
 const FLIGHT := 3
 
-## Pro Gang: ab = Mindesttempo zum Hochschalten, top = Höchsttempo,
+## Pro Gang: ab = Mindesttempo zum Hochschalten, motor = Reisetempo ohne Energie, top = Höchsttempo mit Energie,
 ## schub = Beschleunigung, lenken = Drehrate in rad/s, drift = Drehrate beim Driften
 const GEARS: Array[Dictionary] = [
-	{name = "Run", ab = 0.0, top = 8.0, schub = 16.0, lenken = 5.0, drift = 5.0},
-	{name = "Board", ab = 0.0, top = 70.0, schub = 24.0, lenken = 0.55, drift = 1.9},
-	{name = "Bike", ab = 58.0, top = 343.0, schub = 48.0, lenken = 0.24, drift = 0.95},
-	{name = "Flight", ab = 319.0, top = 1029.0, schub = 85.0, lenken = 0.6, drift = 0.6},
+	{name = "Run", ab = 0.0, motor = 8.0, top = 8.0, schub = 16.0, lenken = 5.0, drift = 5.0},
+	{name = "Board", ab = 0.0, motor = 70.0, top = 125.0, schub = 24.0, lenken = 0.55, drift = 1.9},
+	{name = "Bike", ab = 58.0, motor = 208.0, top = 343.0, schub = 48.0, lenken = 0.24, drift = 0.95},
+	{name = "Flight", ab = 319.0, motor = 514.0, top = 1029.0, schub = 85.0, lenken = 0.6, drift = 0.6},
 ]
 
 @export var shift_pause := 0.5       ## Sekunden zwischen zwei Schaltvorgängen
@@ -45,7 +45,7 @@ const GEARS: Array[Dictionary] = [
 @export var smooth_time := 0.13      ## Bodenwellen glätten: so viele Sekunden vor und zurück ...
 @export var smooth_fast := 0.28      ## ... und so viele ab Mach 1
 @export var sink_speed := 28.0       ## Darunter trägt das Wasser nicht mehr
-@export var drift_drag := 0.10       ## Tempoverlust pro Sekunde beim Driften
+@export var drift_drag := 0.035      ## Tempoverlust pro Sekunde beim Driften
 @export var rail_speed := 1372.0     ## Autobahn: Mach 4
 @export var rail_accel := 190.0
 @export var rail_brake := 300.0      ## so bremst der Rechner vor einer Abfahrt
@@ -53,6 +53,7 @@ const GEARS: Array[Dictionary] = [
 @export var hold_fast := 0.13        ## ... und so viel mehr pro m/s Tempo
 @export var wall_angle := 0.62       ## Knickt der Boden um mehr als das (rad) nach oben, ist es eine Wand
 @export var crash_speed := 30.0      ## Aufprall in m/s, darunter prallt man nur ab
+@export var surf_pull := 62.0        ## Hang surfen: Schub in m/s² bei senkrechtem Gefälle
 @export var ceiling := 6000.0        ## Rand der Atmosphäre
 
 ## Ablauf eines Sturzes
@@ -65,6 +66,8 @@ const MAX_STEP := 1.0 / 120.0
 const MAX_PITCH := 1.25
 
 var planet: Planet
+var courses: Courses
+var skill := Skill.new()
 var highways: Array[Highway] = []
 var roads: Roads
 
@@ -74,6 +77,8 @@ var dive_held := false
 var drift_held := false
 var burden := 0.0                    ## Fracht: 0 = leicht, 1 = so träge wie möglich
 var no_flight := false               ## Fracht darf nicht fliegen
+var on_trial := false                ## im Zeitlauf bleibt man am Boden
+var rough := false                   ## neben der Strecke: im Zeitlauf bremst der Boden
 
 var gear := 0
 var speed := 0.0
@@ -163,6 +168,26 @@ func drifting() -> bool:
 	return drift_held and (gear == BOARD or gear == BIKE) and speed > 14.0 and not (airborne or swimming or on_rail or braking)
 
 
+## C am Boden: Das Fahrzeug schmiegt sich an den Hang.
+func surfing() -> bool:
+	return dive_held and gear in [BOARD, BIKE] and speed > 12.0 and not (airborne or swimming or on_rail or down())
+
+
+## Kurzer Schub, auch über das Höchsttempo hinaus. Der Überschuss rollt danach aus.
+func boost(amount: float) -> void:
+	if gear != RUN and not down():
+		speed = minf(speed + amount, GEARS[gear].top * 1.25)
+
+
+## Absprung aus der Senke heraus: Je steiler es gerade bergauf geht, desto weiter.
+func pop() -> void:
+	if airborne or on_rail or climb < speed * 0.05:
+		return
+	airborne = true
+	air_time = 0.0
+	climb = climb * 1.05 + 5.0 + speed * 0.035
+
+
 func press_jump() -> void:
 	_jump_buffer = 0.15
 
@@ -190,6 +215,15 @@ func place(d: Vector3, heading: Vector3) -> void:
 	_set_gear(RUN, false)
 
 
+## Direkt nach place(): schon in Fahrt losrollen
+func launch(g: int, v: float) -> void:
+	gear = g
+	speed = v
+	shift_cooldown = 0.0
+	shift_ready = -1.0
+	model.transform_to(g)
+
+
 # --- Schalten ---------------------------------------------------------------
 
 func shift_up() -> void:
@@ -199,7 +233,7 @@ func shift_up() -> void:
 	if speed < next.ab:
 		shift_denied.emit(next.ab)
 		return
-	if gear + 1 == FLIGHT and no_flight:
+	if gear + 1 == FLIGHT and (no_flight or on_trial):
 		flight_denied.emit()
 		return
 	if gear + 1 == FLIGHT and on_track():
@@ -208,6 +242,7 @@ func shift_up() -> void:
 	var perfect := shift_ready >= 0.0 and shift_ready < perfect_window
 	_set_gear(gear + 1, perfect)
 	if perfect:
+		skill.score(Skill.SHIFT)
 		# Extraschub, aber nie über das Höchsttempo des neuen Gangs hinaus
 		speed = maxf(speed, minf(speed * 1.08 + 8.0, GEARS[gear].top))
 	if gear == FLIGHT:
@@ -254,6 +289,7 @@ func advance(delta: float) -> void:
 	speed = clampf(speed, 0.0, SPEED_LIMIT)
 	turn = lerpf(turn, old.signed_angle_to(fwd, up) / maxf(delta, 0.001), 1.0 - exp(-8.0 * delta))
 	_update_shift_window(delta)
+	skill.update(self, delta)
 	if speed > MACH * 1.02 and old_speed <= speed and _boom_armed:
 		_boom_armed = false
 		boomed.emit()
@@ -265,7 +301,7 @@ func advance(delta: float) -> void:
 
 ## Der Extraschub zählt nur, wenn man die Schwelle gerade erst durch Beschleunigen erreicht hat.
 func _update_shift_window(delta: float) -> void:
-	if gear >= FLIGHT or gear == RUN or (gear == BIKE and no_flight):
+	if gear >= FLIGHT or gear == RUN or (gear == BIKE and (no_flight or on_trial)):
 		shift_ready = -1.0
 		return
 	var ready: bool = speed >= GEARS[gear + 1].ab
@@ -345,6 +381,11 @@ func _travel(d: Vector3) -> void:
 
 func _drive(dt: float) -> void:
 	var g := GEARS[gear]
+	var top := skill.top(gear)
+	if rough:
+		top *= 0.6
+	if surfing():
+		speed = clampf(speed - climb / maxf(speed, 1.0) * surf_pull * (1.0 if climb < 0.0 else 0.55) * dt, 0.0, g.top * 1.25)
 	# Nur Vorwärts gibt Gas, Lenken allein lässt das Tempo ausrollen.
 	var gas := clampf(move_input.y, 0.0, 1.0)
 	_gas = move_toward(_gas, gas, dt / ease_time) if gas > 0.1 else 0.0
@@ -359,18 +400,18 @@ func _drive(dt: float) -> void:
 			speed = maxf(0.0, speed - ((3.0 if gear != RUN else 16.0) + speed * 0.06) * dt)
 	elif drifting():
 		speed *= exp(-drift_drag * dt)
-	elif speed < g.top:
-		var push: float = g.schub * maxf(0.35, 1.0 - pow(speed / g.top, 3.0)) * (1.0 - 0.4 * burden) * _gas
+	elif speed < top:
+		var push: float = g.schub * maxf(0.35, 1.0 - pow(speed / top, 3.0)) * (1.0 - 0.4 * burden) * _gas
 		if gear != RUN:
 			# Aus dem Stand sanft anfahren, damit man auch langsam durch einen Ort kommt
 			push *= lerpf(0.35, 1.0, smoothstep(0.0, 32.0, speed))
 		if not airborne and climb < 0.0:
 			# Schweres schiebt bergab.
 			push += -climb / maxf(speed, 10.0) * gravity * 4.0 * burden
-		speed = minf(g.top, speed + push * dt)
-	if speed > g.top:
+		speed = minf(top, speed + push * dt)
+	if speed > top:
 		# Zu Fuß wird Überschuss schnell abgebaut, sonst rollt er sanft aus.
-		speed = maxf(g.top, speed - (speed - g.top) * (3.0 if gear == RUN else 0.5) * dt)
+		speed = maxf(top, speed - (speed - top) * (3.0 if gear == RUN else (0.12 if surfing() else 0.3)) * dt)
 
 
 ## Verzögerung in m/s²
@@ -398,6 +439,10 @@ func _steer(dt: float) -> void:
 	var diff := fwd.signed_angle_to(want, up)
 	var goal := clampf(diff * (5.0 if speed < 12.0 or drift else 2.5), -rate, rate)
 	# Die Lenkung baut sich weich auf und ab.
+	if courses and speed > 15.0 and gear != RUN and not airborne:
+		# Steilkurve und Halfpipe: Die Schräge schiebt das Fahrzeug von selbst herum.
+		var lean := courses.lean(up, fwd)
+		goal += lean / sqrt(1.0 + lean * lean) * (22.0 + speed * 0.28) / speed
 	_yaw = lerpf(_yaw, goal, 1.0 - exp(-(16.0 if speed < 12.0 else (7.0 if drift else 5.0)) * dt))
 	fwd = fwd.rotated(up, _yaw * dt).normalized()
 	slip = lerpf(slip, clampf(_yaw / rate, -1.0, 1.0) * 0.75 if drift else 0.0, 1.0 - exp(-(6.0 if drift else 4.0) * dt))
@@ -488,19 +533,21 @@ func _ride_step(dt: float) -> void:
 		_hop(14.0 + speed * 0.06)
 		_air_step(dt)
 		return
+	var lip := courses.lip(up, fwd, speed * 0.55) if courses and speed > 30.0 else -1.0
+	if lip >= 0.0:
+		_climb_lip(lip, dt)
+		return
 	if speed > 30.0 and _edge_ahead():
 		# Der Boden bricht weg: Die Kante wird zur Absprungrampe.
-		airborne = true
-		air_time = 0.0
+		_take_off()
 		_air_step(dt)
 		return
 	var track := _track_height()
 	if speed > crash_speed and _wall_ahead():
 		return
 	# An einer Kuppe fällt der Boden schneller weg, als der Magnet ziehen kann: abheben.
-	if speed > 20.0 and _curve < -(hold + speed * hold_fast) and climb > -speed * 0.25:
-		airborne = true
-		air_time = 0.0
+	if speed > 20.0 and not dive_held and _curve < -(hold + speed * hold_fast) and climb > -speed * 0.25:
+		_take_off()
 		_air_step(dt)
 		return
 	if not _held:
@@ -513,6 +560,29 @@ func _ride_step(dt: float) -> void:
 	_float += _float_speed * dt
 	alt = maxf(track.x + _float, floor_height)
 	climb = track.y + _float_speed
+
+
+## Sprungrampe: bis zur Kante genau der Fahrbahn folgen, damit die volle Steigung im Absprung steckt
+func _climb_lip(lip: float, dt: float) -> void:
+	_float = 0.0
+	_float_speed = 0.0
+	if lip <= speed * dt * 1.5 + 0.5:
+		_take_off()
+		_air_step(dt)
+		return
+	var rise := (floor_height - planet.floor_alt(position - fwd * 8.0)) / 8.0
+	climb = lerpf(climb, rise * speed, 1.0 - exp(-14.0 * dt))
+	alt = maxf(lerpf(alt + climb * dt, floor_height + _clearance(), 1.0 - exp(-10.0 * dt)), floor_height)
+
+
+## Hebt ab. An einer Kante zählt die Steigung der Rampe davor, nicht das geglättete Gelände.
+func _take_off() -> void:
+	airborne = true
+	air_time = 0.0
+	var lip := planet.floor_alt(position - fwd * 4.0)
+	var rise := (lip - planet.floor_alt(position - fwd * 14.0)) / 10.0
+	if rise > 0.0 and lip - planet.floor_alt(position + fwd * 14.0) > 3.0:
+		climb = maxf(climb, minf(rise, 0.5) * speed)
 
 
 ## Knickt der Boden direkt voraus hart nach oben, wird es ein Aufprall.
@@ -572,7 +642,9 @@ func _air_step(dt: float) -> void:
 				crash(planet.normal(position, maxf(2.0, speed * 0.02)))
 			return
 		landing_impact = fall
+		var air := air_time
 		_land()
+		skill.landed(self, atan2(fall, speed), air)
 	_stay_above(dt)
 
 
@@ -823,6 +895,8 @@ func _find_obstacles() -> PackedVector4Array:
 	var out := PackedVector4Array()
 	if height_above() < 30.0 or down():
 		out = planet.obstacles_near(position, maxf(60.0, velocity().length() * 0.12 + 20.0))
+	if courses:
+		courses.solids_near(planet, position, maxf(60.0, velocity().length() * 0.12 + 20.0), out)
 	if roads:
 		for way in highways:
 			way.pillars_near(up, out)
@@ -977,6 +1051,7 @@ func crash(n: Vector3) -> void:
 	_was_below = false
 	shift_ready = -1.0
 	on_water = false
+	skill.crash()
 	crashed.emit(maxf(into, 1.0))
 
 

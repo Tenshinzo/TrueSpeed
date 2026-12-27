@@ -1,0 +1,106 @@
+extends SceneTree
+## Ein Bot fährt jede Strecke ab: mit Technik und einmal nur mit Gas.
+## godot --headless --path . -s tests/course.gd -- [Strecke] [Bilderordner]
+
+const DT := 1.0 / 60.0
+
+var _main: Node
+var _skilled := true
+var _shots := ""
+var _only := ""
+var _fails := 0
+var _log := {}
+
+
+func _initialize() -> void:
+	var a := OS.get_cmdline_user_args()
+	if a.size() > 0: _only = a[0]
+	if a.size() > 1: _shots = a[1]
+	_main = load("res://scenes/main.tscn").instantiate()
+	_main.bot = func(_m: Node, _d: float) -> void: pass
+	root.add_child(_main)
+	_main.set_process(false)
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_main.runner.skill.scored.connect(func(k: StringName, _c: int, _g: float) -> void: _log[k] = _log.get(k, 0) + 1)
+	for c: Course in _main.courses.list:
+		if _only and _only != "alle" and c.id != _only:
+			continue
+		var fast := _ride(c, true)
+		var slow := _ride(c, false)
+		if fast >= slow:
+			_fail("%s: Technik bringt nichts (%.1f gegen %.1f s)" % [c.id, fast, slow])
+	print("Strecken fertig, Fehler: %d" % _fails)
+	quit(mini(_fails, 1))
+
+
+func _fail(text: String) -> void:
+	_fails += 1
+	print("FEHLER ", text)
+
+
+## Fährt die Mittellinie entlang und gibt die Zeit zurück.
+func _ride(c: Course, skilled: bool) -> float:
+	var r: Runner = _main.runner
+	var t: Trial = _main.trial
+	_log.clear()
+	_main.start_trial(c)
+	var crashes := [0]
+	var count := func(i: float) -> void:
+		crashes[0] += 1
+		print("    Sturz bei %.0f m, Aufprall %.0f" % [c.locate(r.up).s, i])
+	r.crashed.connect(count)
+	var air := 0.0
+	var low := 0.0
+	var clock := 0.0
+	var top := 0.0
+	var next := 0.0
+	while t.state != Trial.DONE and clock < 240.0:
+		if t.state == Trial.IDLE or t.state == Trial.LOST:
+			_fail("%s: Lauf abgebrochen bei %.0f m" % [c.id, clock])
+			break
+		var at := c.locate(r.up)
+		var ahead := at.s + clampf(r.speed * 0.55, 14.0, 60.0)
+		var u := 0.0
+		for p in c.posts:
+			# Stangen knapp außen umfahren
+			if p.x > at.s - 4.0 and p.x < at.s + r.speed * 1.1 + 20.0:
+				ahead = maxf(p.x, at.s + 14.0)
+				u = p.y - signf(p.y) * 3.2
+				break
+		var goal := c.dir_at(minf(ahead, c.length), u)
+		r.aim = (goal - r.up * goal.dot(r.up)).normalized()
+		r.move_input = Vector2(0, 1)
+		var bend := absf(wrapf(c.yaw_at(minf(at.s + 60.0, c.length)) - c.yaw_at(at.s), -PI, PI))
+		var slope := (c.alt_at(minf(at.s + 12.0, c.length)) - c.alt_at(at.s)) / 12.0
+		r.drift_held = skilled and bend > 0.15 and not r.airborne and r.skill.charge < 0.98
+		# Über Sprunglücken nicht nach unten ziehen
+		var gap := c.hole[clampi(int(at.s / Course.STEP) + 2, 0, c.hole.size() - 1)] == 1 or c.hole[clampi(int((at.s + r.speed * 0.5) / Course.STEP), 0, c.hole.size() - 1)] == 1
+		r.dive_held = skilled and slope < -0.04 and not gap
+		var was := r.airborne
+		r.advance(DT)
+		if r.position.length() > 2000.0:
+			_main.planet.recenter(r.position)
+		t.update(DT)
+		if r.airborne: air += DT
+		if _only and _only != "alle" and was != r.airborne:
+			print("    %s bei %.0f m, %.0f km/h, Steigen %.0f m/s, Flugzeit %.2f s, Loch %s" % ["Absprung" if r.airborne else "Landung", at.s, r.speed * 3.6, r.climb, r.air_time, gap])
+		top = maxf(top, r.speed)
+		low = maxf(low, r.floor_height - r.alt)
+		clock += DT
+		if clock > next and _only and _only != "alle":
+			next += 2.0
+			print("  %5.1f s | s %5.0f u %5.1f | %3.0f km/h | Energie %.2f Flow %.2f | Höhe %5.1f über Boden %4.1f | %s%s%s" % [clock, at.s, at.u, r.speed * 3.6, r.skill.energy, r.skill.flow, r.alt, r.height_above(),
+				"Luft " if r.airborne else "", "Drift " if r.drifting() else "", "Surf" if r.surfing() else ""])
+	r.crashed.disconnect(count)
+	print("%s %s: %s, Spitze %.0f km/h, Luft %.1f s, Stürze %d, Techniken %s, Medaille %s" % [c.id, "mit Technik" if skilled else "nur Gas",
+		Trial.clock(t.time), top * 3.6, air, crashes[0], _log, Trial.MEDALS[t.medal]])
+	if t.state != Trial.DONE:
+		_fail("%s: kein Ziel" % c.id)
+	if low > 0.05:
+		_fail("%s: %.2f m im Boden" % [c.id, low])
+	if crashes[0] > 0 and skilled:
+		_fail("%s: Sturz" % c.id)
+	return t.time

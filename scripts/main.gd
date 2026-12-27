@@ -17,6 +17,8 @@ var net := Net.new()
 var mic := Mic.new()
 var updater := Updater.new()
 var courier := Courier.new()
+var courses := Courses.new()
+var trial := Trial.new()
 var _beam: MeshInstance3D        ## Lichtsäule über dem Ziel der Lieferung
 var auto_run := false
 var _held := Vector2.ZERO       ## Eingabe, die beim Öffnen von Menü oder Karte anlag
@@ -42,6 +44,8 @@ func _ready() -> void:
 	Controls.setup()
 	add_child(daylight)
 	add_child(planet)
+	courses.setup(planet)
+	planet.courses = courses
 	for way in highways:
 		add_child(way)
 	highways[1].across(highways[0])
@@ -60,6 +64,7 @@ func _ready() -> void:
 	runner.planet = planet
 	runner.highways = highways
 	runner.roads = roads
+	runner.courses = courses
 	add_child(runner)
 	add_child(cam)
 	cam.near = 0.25
@@ -77,6 +82,10 @@ func _ready() -> void:
 	hud.menu.calm_toggled.connect(func(on: bool) -> void: cam.calm = on)
 	_build_net()
 	_build_courier()
+	if bot.is_valid():
+		trial.save_path = ""
+	add_child(trial)
+	trial.setup(runner, courses)
 	hud.guide.cam = cam
 	add_child(hud)
 
@@ -106,14 +115,30 @@ func _ready() -> void:
 
 
 func restart() -> void:
+	trial.leave()
 	runner.place(_home, _home_heading)
+	runner.skill.reset()
+	_settle()
+	if not net.active():
+		daylight.start_at(runner.up, 0.42)
+
+
+## Springt auf die Startgerade einer Strecke, bereits in Fahrt.
+func start_trial(c: Course) -> void:
+	var near := runner.up.distance_to(c.dir) * Planet.RADIUS < 12000.0
+	trial.place(c)
+	_settle()
+	if not net.active() and not near:
+		daylight.start_at(runner.up, 0.42)
+
+
+## Nach einem Ortswechsel: Kamera, Spuren und Gelände nachziehen
+func _settle() -> void:
 	auto_run = false
 	cam.snap(runner)
 	for t in _trails:
 		t.reset()
 	hud.clear_trail()
-	if not net.active():
-		daylight.start_at(runner.up, 0.42)
 	planet.load_all(runner.position)
 	places.fill(runner.up)
 
@@ -156,7 +181,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		auto_run = not auto_run
 		hud.toast("Auto ride: " + ("on" if auto_run else "off"))
 	elif event.is_action_pressed("restart"):
-		restart()
+		if trial.active():
+			start_trial(trial.course)
+		else:
+			restart()
 
 
 func _notification(what: int) -> void:
@@ -188,6 +216,7 @@ func _process(delta: float) -> void:
 	sounds.update(runner, delta)
 	net.update(delta, cam.position)
 	courier.update(delta)
+	trial.update(delta)
 	hud.update(delta)
 	_update_effects(delta)
 
@@ -236,7 +265,8 @@ func _build_courier() -> void:
 		hud.toast("%s: %s, %d%% left" % [why, o.name, roundi(o.state)], Hud.PINK))
 	courier.jumped.connect(func() -> void: hud.toast("Jumped with cargo: half pay"))
 	_teach_courier()
-	runner.flight_denied.connect(func() -> void: hud.toast("Your cargo is not allowed to fly"))
+	runner.flight_denied.connect(func() -> void:
+		hud.toast("No flying on a trial track" if runner.on_trial else "Your cargo is not allowed to fly"))
 
 	var m := CylinderMesh.new()
 	m.top_radius = 5.0
@@ -327,14 +357,9 @@ func _arrive(d: Vector3, heading: Vector3) -> void:
 	if not f.is_normalized():
 		f = d.cross(Vector3(0.3, 0.8, 0.5)).normalized()
 	var side := f.cross(d) * randf_range(5.0, 9.0) * (1.0 if randf() < 0.5 else -1.0)
+	trial.leave()
 	runner.place((d + (side - f * 8.0) / Planet.RADIUS).normalized(), f)
-	auto_run = false
-	cam.snap(runner)
-	for t in _trails:
-		t.reset()
-	hud.clear_trail()
-	planet.load_all(runner.position)
-	places.fill(runner.up)
+	_settle()
 
 
 ## Zu einem Mitspieler springen und gleich sein Tempo mitnehmen

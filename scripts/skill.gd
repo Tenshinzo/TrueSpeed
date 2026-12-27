@@ -1,0 +1,148 @@
+class_name Skill
+extends RefCounted
+## Fahrkönnen: erkennt gelungene Techniken und verwaltet Energie und Flow.
+## Energie ist der Treibstoff für alles über dem Reisetempo. Flow misst, wie gut die letzten
+## Sekunden waren, und steuert nur Musik und Aussehen.
+
+signal scored(kind: StringName, chain: int, gain: float)
+
+const SURF := &"surf"
+const LANDING := &"landing"
+const DRIFT := &"drift"
+const NEAR := &"near"
+const SHIFT := &"shift"
+
+const NAMES := {SURF: "SLOPE SURF", LANDING: "PERFECT LANDING", DRIFT: "DRIFT BOOST", NEAR: "NEAR MISS", SHIFT: "PERFECT SHIFT"}
+## Energie für eine gelungene Technik
+const GAIN := {SURF: 0.16, LANDING: 0.11, DRIFT: 0.15, NEAR: 0.06, SHIFT: 0.05}
+## Dieselbe Technik direkt hintereinander bringt immer weniger.
+const REPEAT: Array[float] = [1.0, 0.6, 0.4]
+const FRESH := 9.0                ## Sekunden, bis eine Technik wieder voll zählt
+const CHAIN_TIME := 6.0
+
+var sun_fill := 1.0 / 60.0        ## leere Anzeige ist in der Sonne nach so vielen Sekunden voll
+var full_drain := 1.0 / 24.0      ## volles Tempo leert sie ohne Technik in 24 Sekunden
+var crash_cost := 0.35
+
+var energy := 0.5
+var flow := 0.0
+var chain := 0
+var charge := 0.0                 ## Drift, 1 = voller Schub
+var light := 1.0                  ## 1 = Sonne
+var surfing := false
+
+var _repeats := 0
+var _last := &""
+var _since := 100.0
+var _surf_drop := 0.0
+var _near_wait := 0.0
+
+
+## 0 = nur Motor, 1 = volles Tempo
+func power() -> float:
+	return smoothstep(0.0, 0.75, energy)
+
+
+func top(gear: int) -> float:
+	var g := Runner.GEARS[gear]
+	return lerpf(g.motor, g.top, power())
+
+
+func update(r: Runner, delta: float) -> void:
+	_since += delta
+	_near_wait -= delta
+	if _since > CHAIN_TIME:
+		chain = 0
+	if _since > 2.5:
+		flow = maxf(0.0, flow - delta / 16.0)
+	var g := Runner.GEARS[r.gear]
+	var extra := clampf((r.speed - g.motor) / maxf(g.top - g.motor, 1.0), 0.0, 1.0)
+	if r.gear == Runner.RUN or r.on_rail or r.gear == Runner.FLIGHT and light > 0.5:
+		extra = 0.0
+	energy = clampf(energy + (sun_fill * light - full_drain * extra) * delta, 0.0, 1.0)
+	_watch_surf(r, delta)
+	_watch_drift(r, delta)
+	_watch_near(r, delta)
+
+
+## Technik gelungen. worth = wie gut, 0 bis 1.5
+func score(kind: StringName, worth := 1.0) -> void:
+	_repeats = _repeats + 1 if kind == _last and _since < FRESH else 0
+	_last = kind
+	_since = 0.0
+	chain += 1
+	var gain: float = GAIN[kind] * worth * REPEAT[mini(_repeats, REPEAT.size() - 1)]
+	energy = minf(1.0, energy + gain)
+	flow = minf(1.0, flow + gain * 1.15)
+	scored.emit(kind, chain, gain)
+
+
+func crash() -> void:
+	energy = maxf(0.0, energy - crash_cost)
+	flow = 0.0
+	chain = 0
+	charge = 0.0
+	_surf_drop = 0.0
+	surfing = false
+
+
+func reset(to := 0.35) -> void:
+	energy = to
+	flow = 0.0
+	chain = 0
+	charge = 0.0
+	_last = &""
+	_since = 100.0
+	_surf_drop = 0.0
+	surfing = false
+
+
+# --- Techniken erkennen ------------------------------------------------------------------
+
+## Hang surfen: bergab C halten, dann loslassen. Es zählt, wie tief es hinunterging.
+func _watch_surf(r: Runner, delta: float) -> void:
+	surfing = r.surfing() and r.climb < -r.speed * 0.03
+	if r.surfing():
+		_surf_drop = maxf(0.0, _surf_drop - r.climb * delta) if r.climb < 0.0 else _surf_drop
+		return
+	if _surf_drop > 9.0 and not r.down():
+		score(SURF, clampf(_surf_drop / 24.0, 0.5, 1.4))
+		r.pop()
+	_surf_drop = 0.0
+
+
+func _watch_drift(r: Runner, delta: float) -> void:
+	if r.drifting():
+		charge = minf(1.0, charge + absf(r.slip) / 0.75 * delta / 1.0)
+		return
+	if charge > 0.35 and not r.down() and not r.airborne:
+		r.boost(lerpf(8.0, 24.0, charge))
+		score(DRIFT, charge * 1.2)
+	charge = 0.0
+
+
+func _watch_near(r: Runner, delta: float) -> void:
+	if _near_wait > 0.0 or r.speed < 40.0 or r.down():
+		return
+	var right := r.fwd.cross(r.up)
+	for t in r.obstacles:
+		var d := Vector3(t.x, t.y, t.z) - r.position
+		var past := -d.dot(r.fwd)
+		if past < 0.0 or past > r.speed * delta:
+			continue
+		var gap := absf(d.dot(right)) - Runner._wide(t.w)
+		if gap > 0.0 and gap < 2.8 and -d.dot(r.up) < Runner._top(t.w):
+			_near_wait = 0.5
+			score(NEAR, lerpf(1.4, 0.8, gap / 2.8))
+			return
+
+
+## Wie sauber lag das Fahrzeug beim Aufsetzen? angle = Winkel zwischen Flugbahn und Boden
+func landed(r: Runner, angle: float, air: float) -> void:
+	if air < 0.55 or r.gear == Runner.RUN:
+		return
+	if angle < 0.17:
+		r.boost(4.0 + r.speed * 0.04)
+		score(LANDING, clampf(0.7 + air * 0.25, 0.7, 1.4))
+	elif angle > 0.42:
+		r.speed *= 0.93
