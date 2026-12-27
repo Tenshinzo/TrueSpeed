@@ -28,6 +28,8 @@ var deliveries := CourierUi.new()
 var guide := Guide.new()
 var skill := SkillUi.new()
 var trial: Trial
+var cities: Cities
+var city := CityUi.new()
 
 var _speed := Label.new()
 var _mach := Label.new()
@@ -51,7 +53,6 @@ var _reach := 0.08
 var _shock := 1.0
 var _trail := PackedVector3Array()
 var _trail_wait := 0.0
-var _area := -1
 var _area_label := Label.new()
 var _area_tween: Tween
 
@@ -107,6 +108,8 @@ func _ready() -> void:
 
 	add_child(skill)
 	skill.setup(runner, trial, self)
+	add_child(city)
+	city.setup(cities, self)
 	add_child(guide)
 	add_child(deliveries)
 	deliveries.toggled.connect(func(on: bool) -> void:
@@ -184,6 +187,7 @@ func update(delta: float) -> void:
 	deliveries.update(delta)
 	guide.update(delta)
 	skill.update(delta)
+	city.update(delta)
 	_hint.visible = guide.showing().is_empty()
 	_mini_mark.queue_redraw()
 	_mic_mark.queue_redraw()
@@ -210,10 +214,16 @@ func busy() -> bool:
 
 func _check_area() -> void:
 	var a := places.area_at(runner.up)
-	if a == _area:
+	var title: String = places.areas[a].name
+	# In der Nähe einer Stadt zählt ihr Name.
+	for i in cities.towers.size():
+		if cities.towers[i].distance_to(runner.up) * Planet.RADIUS < 900.0:
+			title = cities.title(i)
+	if runner.up.distance_to(cities.base) * Planet.RADIUS < 200.0:
+		title = "Base"
+	if title == _area_label.text:
 		return
-	_area = a
-	_area_label.text = places.areas[a].name
+	_area_label.text = title
 	_area_label.modulate.a = 0.0
 	if _area_tween:
 		_area_tween.kill()
@@ -362,6 +372,15 @@ func _draw_mini() -> void:
 		var p := _inside_mini(d)
 		if p.is_finite():
 			_house(_mini_mark, p, 7.0)
+	for i in cities.towers.size():
+		if cities.next_city() == i or cities.lit(i):
+			for c in cities.anchors(i):
+				var p := _inside_mini(cities.spots[c.id])
+				if p.is_finite():
+					CityUi.gem(_mini_mark, p, 7.0, cities.anchor_lit(c))
+		var t := _inside_mini(cities.towers[i])
+		if t.is_finite():
+			CityUi.tower(_mini_mark, t, 9.0, cities.lit(i))
 	if fade.drop:
 		var m := Vector2(MINI, MINI)
 		_lost_mark(_mini_mark, (_to_mini(fade.drop.dir) - m).limit_length(MINI - 10.0) + m, 7.0)
@@ -426,7 +445,7 @@ func _build_globe() -> void:
 	_globe_mark.draw.connect(_draw_globe_mark)
 	_globe_back.add_child(_globe_mark)
 	var info := Label.new()
-	info.text = "World map    Drag: rotate    Mouse wheel: zoom    M or Esc: close    yellow houses: towns with jobs\nRight click: set a waypoint, click it again to remove it\nblue: highways    yellow: on-ramps    pink: exits    orange: trial tracks\nwhite: your last 40 seconds    dark: night, it moves west"
+	info.text = "World map    Drag: rotate    Mouse wheel: zoom    M or Esc: close    yellow houses: towns with jobs\nRight click: set a waypoint, click it again to remove it\nblue: highways    yellow: on-ramps    pink: exits    orange: trial tracks    towers: Lighthouses\nwhite: your last 40 seconds    dark: night, it moves west"
 	info.position = Vector2(40, 30)
 	info.add_theme_font_size_override("font_size", 22)
 	info.add_theme_color_override("font_outline_color", INK)
@@ -600,6 +619,25 @@ func _draw_globe_mark() -> void:
 			var title: String = deliveries.courier.town_name(i)
 			_globe_mark.draw_string_outline(font, p + Vector2(13, 6), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 7, INK)
 			_globe_mark.draw_string(font, p + Vector2(13, 6), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, ONTO.lightened(0.5))
+	for h in cities.havens():
+		var mid := Vector3(h.x, h.y, h.z)
+		var ring := PackedVector3Array()
+		var side := mid.cross(Vector3.RIGHT).normalized()
+		for k in 33:
+			ring.append((mid + side.rotated(mid, TAU * k / 32.0) * (h.w / Planet.RADIUS)).normalized())
+		_globe_line(ring, 1, Beacon.FIRE, 2.5)
+	for i in cities.towers.size():
+		if _zoom > 2.5:
+			for c in cities.anchors(i):
+				var q := _to_globe(cities.spots[c.id])
+				if q.is_finite():
+					CityUi.gem(_globe_mark, q, 7.0, cities.anchor_lit(c))
+		var p := _to_globe(cities.towers[i])
+		if p.is_finite():
+			CityUi.tower(_globe_mark, p + Vector2(0, -12), 11.0, cities.lit(i))
+			if _zoom <= 1.4:
+				_globe_mark.draw_string_outline(font, p + Vector2(15, 2), cities.title(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 7, INK)
+				_globe_mark.draw_string(font, p + Vector2(15, 2), cities.title(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Beacon.FIRE if cities.lit(i) else CityUi.DARK)
 	for r: RemotePlayer in net.remotes.values():
 		var p := _to_globe(r.dir) if r.visible else Vector2.INF
 		if p.is_finite():

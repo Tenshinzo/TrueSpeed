@@ -16,7 +16,7 @@ From source: `Spielen.bat` downloads Godot 4.8 (about 70 MB) to `_godot` the fir
 
 ## Trial tracks
 
-Esc, page **Tracks**, then **Ride**. The clock starts at the first arch, R starts over at any time. Tracks are board only.
+Esc, page **World**, then **Ride**. The clock starts at the first arch, R starts over at any time. Tracks are board only.
 
 - The sun bar is your energy. Sunlight and techniques fill it, and the fuller it is, the faster you can go.
 - **Slope surf:** hold Ctrl downhill, let go as the slope climbs again.
@@ -24,6 +24,15 @@ Esc, page **Tracks**, then **Ride**. The clock starts at the first arch, R start
 - **Perfect landing:** touch down along the slope instead of slamming into it.
 - **Near miss:** pass trees, rocks and poles closely at speed.
 - Repeating the same technique brings less and less. A crash costs energy.
+
+## Light up the cities
+
+- You start at the base on the north pole, where it never gets dark. The marker leads to the first city, Stonebridge.
+- Two tracks end at Light Anchors there. Finish both, at any speed: the Lighthouse goes on and the city stays bright at night.
+- What burns, burns for everyone in the world. The city's Seal is personal: you only get it for tracks you finished yourself.
+- The world is saved on the host's PC (`user://world.cfg`). Guests see it while they visit and return to their own world.
+- Playing alone, the menu and the map stop time. With other players the world keeps going.
+- Page **World** also starts a new world: cosy, normal or hard sun.
 
 ## Shadow and night
 
@@ -37,7 +46,7 @@ Esc, page **Tracks**, then **Ride**. The clock starts at the first arch, R start
 
 - Esc, page **Players**: open your own world or join an open one, up to 8 players. Whoever opened the world is the
   host. If the host leaves, everyone keeps playing on their own.
-- **Jump there** takes you to another player, matching their speed.
+- **Jump there** takes you to another player, if you are both in a safe place and you carry no cargo.
 - Enter opens the chat. V switches the microphone on and off, the symbol next to the minimap shows its state.
   It is always off after starting the game. Others can hear you up to 600 m away, louder the closer they are.
 - The connection goes directly to the host. The host and guests can see each other's IP address.
@@ -147,6 +156,9 @@ All text shown in the game is in English. Comments in the code are in German.
 `godot --headless --path . -s tests/orders.gd` checks the deliveries.
 `godot --headless --path . -s tests/shade.gd` checks shadow, night and fading.
 `godot --headless --path . -s tests/course.gd` rides the trial tracks.
+`godot --headless --path . -s tests/city.gd` checks Light Anchors, Lighthouse, Seal and saving.
+`godot --headless --fixed-fps 60 --path . -s tests/start.gd` starts a new world and travels to the first city.
+`tests/net.gd` needs two processes at once, one with `-- host` and one with `-- gast`.
 
 ## Release a new version
 

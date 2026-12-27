@@ -717,7 +717,8 @@ func _build_grass(key: int, face: int, i: int, j: int) -> void:
 	for t in 420:
 		var q := face_dir(face, a0 + rng.randf() * 2.0 / n, b0 + rng.randf() * 2.0 / n) * RADIUS
 		var h := height(q)
-		if h < 2.5 or h > 400.0 or _on_road(q, clear, 0.0, 8.0) or _in_tunnel(q, h, clear) or courses and (courses.covers(q, 0.5) or courses.roofed(q)):
+		# Im Schnee wächst nichts, gleiche Grenze wie in ground.gdshaderinc
+		if h < 2.5 or h + smoothstep(0.82, 0.97, absf(q.y) / RADIUS) * 420.0 > 400.0 or _on_road(q, clear, 0.0, 8.0) or _in_tunnel(q, h, clear) or courses and (courses.covers(q, 0.5) or courses.roofed(q)):
 			continue
 		# Gleiche Farbflächen wie der Boden darunter
 		var patch := smoothstep(0.34, 0.64, _patches(q))

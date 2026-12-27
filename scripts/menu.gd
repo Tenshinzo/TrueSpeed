@@ -1,6 +1,6 @@
 class_name Menu
 extends ColorRect
-## Menü mit sieben Seiten: Mitspieler, Figur, Strecken, Ton und Mikrofon, Spiel, Steuerung, Fehler melden.
+## Menü mit sieben Seiten: Mitspieler, Figur, Welt, Ton und Mikrofon, Spiel, Steuerung, Fehler melden.
 
 signal grass_toggled(on: bool)
 signal calm_toggled(on: bool)
@@ -11,6 +11,8 @@ signal closed
 signal visit(id: int)
 signal color_picked(c: Color)
 signal trial_picked(c: Course)
+signal way_picked(c: Course)              ## Weg zum Start einer Strecke zeigen
+signal new_world(pace: int)
 
 const SETTINGS := "user://settings.cfg"
 const HELP := [
@@ -26,7 +28,7 @@ const HELP := [
 	["M", "World map, right click there sets a waypoint"],
 	["G", "Talk to a client, deliver packages"],
 	["I", "Inventory with money and packages"],
-	["R", "Back to the start, on a track: try again"],
+	["R", "On a track: try again. Elsewhere: back to your last safe place, only from the light"],
 	["Enter or T", "Write in chat"],
 	["V", "Microphone on and off"],
 	["Gamepad", "RT throttle, LT drift, RB / LB shift, A jump, B dive"],
@@ -37,6 +39,9 @@ var net: Net
 var mic: Mic
 var updater: Updater
 var trial: Trial
+var world: World
+var cities: Cities
+var ride_block := Callable()             ## Strecke -> Grund, warum man nicht hinspringen darf, sonst leer
 var lan := Lan.new()
 var online := Online.new()
 var reporter := Reporter.new()
@@ -79,6 +84,9 @@ var _answer := Label.new()
 var _ticket: Button
 var _wait := 0.0
 var _tracks := VBoxContainer.new()
+var _pace := OptionButton.new()
+var _reset: Button
+var _sure := false
 
 
 func _ready() -> void:
@@ -117,7 +125,7 @@ func _ready() -> void:
 	_figure = _page(tabs, "Character")
 	_build_character(_figure)
 	_build_players(players)
-	_build_tracks(_page(tabs, "Tracks"))
+	_build_tracks(_page(tabs, "World"))
 	_build_sound(_page(tabs, "Sound"))
 	var game := _page(tabs, "Game")
 	_check(game, "gras", "Show grass", true, func(on: bool) -> void: grass_toggled.emit(on))
@@ -531,22 +539,75 @@ func _show_people() -> void:
 # --- Strecken ---------------------------------------------------------------------
 
 func _build_tracks(page: VBoxContainer) -> void:
-	_wrapped(_text(page, "Ride a track against the clock. Techniques fill your sun energy, and energy unlocks your top speed. Press R at any time to try again.", 20, 0.8))
+	_wrapped(_text(page, "Finish every track of a city to light its Light Anchors. When all of them burn, the Lighthouse goes on and the city is safe forever. Your own Seal is only for tracks you finished yourself.", 20, 0.8))
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
 	_tracks.add_theme_constant_override("separation", 10)
-	page.add_child(_tracks)
+	_tracks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_tracks)
+	_text(page, "Start a new world", 26)
+	var row := _row(page)
+	_text(row, "Sun", SIZE)
+	for i in World.PACES.size():
+		_pace.add_item("%s: a day takes %d minutes" % [World.PACES[i][0], roundi(World.PACES[i][1] / 60.0)])
+	_pace.select(1)
+	_pace.add_theme_font_size_override("font_size", 20)
+	_pace.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_pace)
+	_reset = _button(row, "New world", _on_reset, 330)
+
+
+## Erst nachfragen, dann löschen
+func _on_reset() -> void:
+	if _sure:
+		_ask_reset(false)
+		new_world.emit(_pace.selected)
+	else:
+		_ask_reset(true)
+
+
+func _ask_reset(on: bool) -> void:
+	_sure = on
+	_reset.text = "Really? All lights go out" if on else "New world"
 
 
 func _show_tracks() -> void:
 	for c in _tracks.get_children():
 		c.queue_free()
+	_ask_reset(false)
+	_reset.disabled = net.state != Net.SOLO
+	for i in cities.towers.size():
+		var head := _row(_tracks)
+		var l := _text(head, cities.title(i), 26)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.add_theme_color_override("font_color", Beacon.FIRE if cities.lit(i) else Color.WHITE)
+		_text(head, "Lighthouse lit by %s" % world.data["city/" + Cities.ALL[i].id] if cities.lit(i) else "In the dark", 19, 0.75)
+		_text(head, "Your Seal: %s" % ("earned" if trial.has_seal(Cities.ALL[i].id) else "missing"), 19, 0.75)
+		for c in cities.anchors(i):
+			_track_row(c, "Anchor lit" if cities.anchor_lit(c) else "Anchor dark")
+	_text(_tracks, "Practice", 26)
 	for c in trial.courses.list:
-		var row := _row(_tracks)
-		_text(row, c.title, 26).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var best := trial.best(c)
-		var medal := Trial.medal_for(c, best) if best > 0.0 else Trial.NO_MEDAL
-		_text(row, "%s  %s" % [Trial.clock(best), Trial.MEDALS[medal].capitalize()] if best > 0.0 else "Gold %s" % Trial.clock(c.par), SIZE) \
-			.add_theme_color_override("font_color", SkillUi.MEDAL_TINTS[medal])
-		_button(row, "Ride", func() -> void: trial_picked.emit(c), 150)
+		if Cities.city_of(c) < 0:
+			_track_row(c, "")
+
+
+func _track_row(c: Course, note: String) -> void:
+	var row := _row(_tracks)
+	_text(row, "    " + c.title, SIZE).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if note:
+		_text(row, note, 19, 0.75)
+	var best := trial.best(c)
+	var medal := Trial.medal_for(c, best) if best > 0.0 else Trial.NO_MEDAL
+	_text(row, "%s  %s" % [Trial.clock(best), Trial.MEDALS[medal].capitalize()] if best > 0.0 else "Gold %s" % Trial.clock(c.par), 20) \
+		.add_theme_color_override("font_color", SkillUi.MEDAL_TINTS[medal])
+	var why: String = ride_block.call(c) if ride_block.is_valid() else ""
+	if why:
+		_text(row, why, 17, 0.6)
+		_button(row, "Show the way", func() -> void: way_picked.emit(c), 160)
+	else:
+		_button(row, "Ride", func() -> void: trial_picked.emit(c), 160)
 
 
 # --- Ton und Mikrofon ---------------------------------------------------------------

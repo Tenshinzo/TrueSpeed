@@ -22,6 +22,11 @@ var trial := Trial.new()
 var music := Music.new()
 var shade := Shade.new()
 var fade := Fade.new()
+var cities := Cities.new()
+var world := World.new()
+var _city_beam: MeshInstance3D   ## Lichtsäule über dem nächsten Ziel in der Stadt
+var _city_goal := Vector3.ZERO   ## Punkt, den das Spiel selbst gesetzt hat
+var _goal_wait := 0.0
 var _light_wait := 0.0
 var _light := 1.0               ## Licht am Ort des Runners, alle paar Bilder neu
 var _dark := 0.0                ## weich: für Musik und Bild
@@ -66,10 +71,20 @@ func _ready() -> void:
 		way.build()
 	planet.highways = highways
 	planet.roads = roads
-	_find_home()
 	places.setup(planet, highways, roads)
 	country.setup(planet, places)
 	planet.country = country
+	cities.world = world
+	cities.setup(planet, country, courses, places)
+	shade.cities = cities
+	if bot.is_valid():
+		_find_ramp()
+		world.save_path = ""
+	else:
+		_home = cities.start
+		_home_heading = _toward_city(_home)
+	add_child(world)
+	world.setup(daylight, cities)
 	for c in courses.list:
 		CourseModel.put(c, places)
 	add_child(places)
@@ -98,9 +113,13 @@ func _ready() -> void:
 	if bot.is_valid():
 		hud.guide.save_path = ""
 	hud.menu.calm_toggled.connect(func(on: bool) -> void: cam.calm = on)
+	hud.cities = cities
+	hud.menu.world = world
+	hud.menu.cities = cities
 	_build_net()
 	_build_courier()
 	_build_trial()
+	_build_world()
 	_build_fade()
 	hud.guide.cam = cam
 	add_child(hud)
@@ -125,11 +144,69 @@ func _ready() -> void:
 		sounds.thud(impact)
 		cam.bump(clampf(impact * 0.01, 0.02, 0.25)))
 	runner.tunnel_denied.connect(func() -> void: hud.toast("The only way out of the tunnel is an exit"))
-	restart()
-	if not bot.is_valid():
+	if bot.is_valid():
+		restart()
+	else:
+		world.load_own()
+		if world.fresh:
+			_new_world(1)
+		else:
+			_spawn(world.where)
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## Taste R abseits der Strecken. Kein Fluchtweg aus der Nacht: Es geht nur aus dem Licht und ohne Ladung.
+func go_back() -> void:
+	if _light < 0.9 or fade.state != Fade.AWAKE:
+		hud.toast("You can only go back from a bright place", Hud.PINK)
+	elif courier.parcels:
+		hud.toast("Not while you're carrying cargo", Hud.PINK)
+	else:
+		_spawn(world.where if not world.guest else "base")
+
+
+## An einen sicheren Ort: "base" oder eine helle Stadt
+func _spawn(place: String) -> void:
+	trial.leave()
+	var d := cities.arrival(place)
+	runner.place(d, _toward_city(d))
+	runner.skill.reset(1.0)
+	runner.skill.light = 1.0
+	fade.state = Fade.AWAKE
+	fade.forget_places()
+	_settle()
+
+
+## Neue Welt: In der ersten Stadt ist es früher Morgen.
+func _new_world(pace: int) -> void:
+	daylight.start_at(country.towns[Cities.ALL[0].town].dir, 0.12)
+	world.begin(pace)
+	_spawn("base")
+
+
+func _toward_city(d: Vector3) -> Vector3:
+	var i := maxi(cities.next_city(), 0)
+	var to: Vector3 = country.towns[Cities.ALL[i].town].dir
+	return (to - d * to.dot(d)).normalized()
+
+
+## Darf man von hier auf diese Strecke springen? Leer = ja, sonst der Grund.
+func ride_block(c: Course) -> String:
+	if runner.up.distance_to(c.dir) * Planet.RADIUS < 5000.0 and fade.state == Fade.AWAKE:
+		return ""
+	if Cities.city_of(c) >= 0 and not trial.done(c):
+		return "Travel there first"
+	if courier.parcels:
+		return "Not with cargo"
+	if _light < 0.9:
+		return "Only from a bright place"
+	var night := Shade.until_day(c.dir, daylight.sun_lon)
+	if night > 0.0 and not shade.haven(c.dir):
+		return "Night there for %d:%02d" % [int(night / 60.0), int(night) % 60]
+	return ""
+
+
+## Tests: zurück zur Auffahrt bei gutem Licht
 func restart() -> void:
 	trial.leave()
 	runner.place(_home, _home_heading)
@@ -141,11 +218,10 @@ func restart() -> void:
 
 ## Springt auf die Startgerade einer Strecke, bereits in Fahrt.
 func start_trial(c: Course) -> void:
-	var near := runner.up.distance_to(c.dir) * Planet.RADIUS < 12000.0
 	# Mitspieler starten nebeneinander statt ineinander.
 	trial.place(c, randf_range(-7.0, 7.0) if net.active() else 0.0)
 	_settle()
-	if not net.active() and not near:
+	if bot.is_valid() and not net.active():
 		daylight.start_at(runner.up, 0.3)
 
 
@@ -162,8 +238,8 @@ func _settle() -> void:
 	shade.update_now(runner.up, daylight.sun_lon)
 
 
-## Startplatz: grüne Wiese vor einer Auffahrt, Blick möglichst nach Westen in die tiefe Sonne
-func _find_home() -> void:
+## Startplatz der Testfahrer: grüne Wiese vor einer Auffahrt
+func _find_ramp() -> void:
 	const RUN_UP := 330.0
 	var score := -INF
 	for r in roads.ramps:
@@ -203,7 +279,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if trial.active():
 			start_trial(trial.course)
 		else:
-			restart()
+			go_back()
 
 
 func _notification(what: int) -> void:
@@ -212,6 +288,12 @@ func _notification(what: int) -> void:
 
 
 func _process(delta: float) -> void:
+	# Allein hält das offene Menü die Welt an, mit Mitspielern läuft sie weiter.
+	var halted := not bot.is_valid() and net.state == Net.SOLO and (hud.menu.visible or hud.map_open)
+	sounds.hush(halted)
+	if halted:
+		hud.update(delta)
+		return
 	if bot.is_valid():
 		bot.call(self, delta)
 	else:
@@ -239,6 +321,8 @@ func _process(delta: float) -> void:
 	music.panic = smoothstep(0.3, 0.05, runner.skill.energy) * (1.0 - _light)
 	music.update(runner.speed, runner.skill.flow, _dark, delta)
 	fade.update(delta)
+	world.update(delta)
+	_guide_goal(delta)
 	net.update(delta, cam.position)
 	courier.update(delta)
 	trial.update(delta)
@@ -275,7 +359,13 @@ func _read_input(delta: float) -> void:
 # --- Zeitlauf und Techniken -----------------------------------------------------
 
 func _build_trial() -> void:
+	hud.menu.ride_block = ride_block
+	hud.menu.way_picked.connect(func(c: Course) -> void:
+		hud.goal = c.dir
+		hud.open_menu(false))
 	hud.menu.trial_picked.connect(func(c: Course) -> void:
+		if ride_block(c):
+			return
 		hud.open_menu(false)
 		start_trial(c))
 	runner.skill.scored.connect(func(kind: StringName, chain: int, _gain: float) -> void:
@@ -290,6 +380,87 @@ func _build_trial() -> void:
 	trial.failed.connect(func(why: String) -> void: hud.toast(why, Hud.PINK))
 
 
+# --- Städte und Weltstand ---------------------------------------------------------
+
+func _build_world() -> void:
+	world.wish = net.wish
+	world.spread = net.spread
+	world.changed.connect(_on_world)
+	world.replaced.connect(func() -> void:
+		cities.refresh("", false)
+		if hud.goal == _city_goal:
+			hud.goal = Vector3.ZERO
+		_city_goal = Vector3.ZERO)
+	net.went_home.connect(func() -> void: _spawn(world.where))
+	hud.menu.new_world.connect(func(pace: int) -> void:
+		hud.open_menu(false)
+		_new_world(pace))
+	trial.finished.connect(_on_finished)
+	_city_beam = _pillar(Color(Hud.GOAL, 0.3))
+
+
+## Im Ziel: Der Anker brennt für alle, das Siegel gibt es nur für die eigene Leistung.
+func _on_finished(_time: float, _medal: int, _record: bool) -> void:
+	var c := trial.course
+	var city := Cities.city_of(c)
+	if city < 0:
+		return
+	if not cities.anchor_lit(c):
+		world.act(&"anchor", [c.id], net.my_name)
+	var id: String = Cities.ALL[city].id
+	if not trial.has_seal(id) and cities.anchors(city).all(trial.done):
+		trial.earn_seal(id)
+		get_tree().create_timer(9.0 if not cities.anchor_lit(c) or world.guest else 2.5).timeout.connect(func() -> void:
+			hud.city.banner("SEAL OF %s" % cities.title(city).to_upper(), "You earned it yourself. It stays with you in every world.")
+			sounds.finish(4))
+
+
+func _on_world(key: String, value: Variant) -> void:
+	var who := Net.clean(str(value), Net.NAME_LENGTH)
+	var part := key.split("/")
+	match part[0]:
+		"anchor":
+			cities.refresh(key, true)
+			var c := cities.course(part[1])
+			if c:
+				sounds.ignite()
+				hud.toast("LIGHT ANCHOR LIT" if who == net.my_name else "%s lit the anchor of %s" % [who, c.title], Beacon.FIRE)
+		"city":
+			for i in Cities.ALL.size():
+				if Cities.ALL[i].id == part[1]:
+					get_tree().create_timer(1.8).timeout.connect(_celebrate.bind(i, key))
+
+
+func _celebrate(city: int, key: String) -> void:
+	cities.refresh(key, true)
+	sounds.triumph()
+	cam.kick(0.6)
+	runner.skill.flow = 1.0
+	hud.city.banner("%s IS SAFE" % cities.title(city).to_upper(), "The Lighthouse burns. Night will never reach this city again.")
+
+
+## Zeigt zur nächsten Stadt und dort zum Start der nächsten Strecke. Ein selbst gesetzter Punkt geht vor.
+func _guide_goal(delta: float) -> void:
+	_goal_wait -= delta
+	if _goal_wait > 0.0 or bot.is_valid():
+		return
+	_goal_wait = 1.0
+	var to := Vector3.ZERO
+	var city := cities.next_city()
+	if city >= 0:
+		to = cities.towers[city]
+		if to.distance_to(runner.up) * Planet.RADIUS < 5000.0:
+			var best := INF
+			for c in cities.anchors(city):
+				var way := c.dir.distance_to(runner.up)
+				if not cities.anchor_lit(c) and way < best:
+					best = way
+					to = c.dir
+	if to != _city_goal and (hud.goal == _city_goal or hud.goal == Vector3.ZERO):
+		hud.goal = to
+	_city_goal = to
+
+
 # --- Licht und Verblassen --------------------------------------------------------
 
 func _watch_light(delta: float) -> void:
@@ -297,13 +468,16 @@ func _watch_light(delta: float) -> void:
 	if _light_wait <= 0.0:
 		_light_wait = 0.1
 		_light = shade.light(runner.up, runner.alt, daylight.sun_lon)
-		runner.skill.night = Shade.daylight(runner.up, daylight.sun_lon) < 0.5
+		var place := cities.haven_name(runner.up)
+		runner.skill.night = place == "" and Shade.daylight(runner.up, daylight.sun_lon) < 0.5
+		music.calm = place == "base"
+		if place and not world.guest:
+			world.where = place
 	runner.skill.light = move_toward(runner.skill.light, _light, delta * 4.0)
 	shade.update(runner.up, daylight.sun_lon, smoothstep(-0.02, 0.05, daylight.sun_dir.dot(runner.up)), delta)
 
 
 func _build_fade() -> void:
-	fade.home = _home
 	add_child(fade)
 	fade.setup(runner, courier, planet, daylight, shade)
 	fade.drop = courier.lost
@@ -406,11 +580,16 @@ func _aim_courier() -> void:
 	if courier.parcels:
 		hud.goal = courier.giver_dir(courier.parcels[courier.target].to)
 	elif hud.goal in country.givers:
-		hud.goal = Vector3.ZERO
+		hud.goal = _city_goal
 
 
 func _show_beam() -> void:
 	_beam.visible = false
+	_city_beam.visible = false
+	if _city_goal != Vector3.ZERO and hud.goal == _city_goal and not trial.active():
+		var off := runner.up.distance_to(_city_goal) * Planet.RADIUS
+		if off > 40.0 and off < 12000.0:
+			_stand_beam(_city_beam, _city_goal, off)
 	_lost_beam.visible = false
 	_lost_box.visible = not fade.drop.is_empty()
 	if fade.drop:
@@ -464,6 +643,7 @@ func _build_net() -> void:
 	net.planet = planet
 	net.daylight = daylight
 	net.runner = runner
+	net.world = world
 	net.voice_bus = Sounds.voice_bus()
 	add_child(net)
 	add_child(mic)
@@ -500,6 +680,13 @@ func _visit(id: int) -> void:
 	var r: RemotePlayer = net.remotes.get(id)
 	if r == null or not r.visible:
 		hud.toast("Can't be reached right now")
+		return
+	# Sonst könnte man der Nacht einfach entkommen.
+	if courier.parcels:
+		hud.toast("You can't jump with cargo", Hud.PINK)
+		return
+	if not shade.haven(runner.up) or not shade.haven(r.dir):
+		hud.toast("Jumping only works between safe places: the base and lit cities", Hud.PINK)
 		return
 	var gear := r.gear()
 	var speed := r.speed()

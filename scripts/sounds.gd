@@ -30,6 +30,8 @@ var _charge := 0.0
 var _bells := {}                ## je Technik eine eigene Klangfarbe, die Tonhöhe folgt der Kette
 var _chime := AudioStreamPlayer.new()
 var _radio := AudioStreamPlayer.new()
+var _triumph := AudioStreamPlayer.new()
+var _quiet := false             ## Spiel angehalten
 
 ## d-Moll-Pentatonik, passt zu jedem Akkord der Tagesmusik
 const LADDER: Array[int] = [74, 77, 79, 81, 84, 86, 89, 91]
@@ -69,6 +71,8 @@ func _ready() -> void:
 	_chime.bus = bus(&"Effekte")
 	_setup(_radio, _wav(_level(_shape(_tones(0.16, [[1174.0, 1.0], [2349.0, 0.25]], 1.0), 14.0), 0.09)), -20.0)
 	_radio.bus = bus(&"Effekte")
+	_setup(_triumph, _wav(_level(_ascent(), 0.10)), -1.0)
+	_triumph.bus = bus(&"Effekte")
 	randomize()
 	for p: AudioStreamPlayer in _loops + [_rail]:
 		p.bus = bus(&"Antrieb")
@@ -202,6 +206,28 @@ func finish(medal: int) -> void:
 	_chime.play()
 
 
+## Ein Lichtanker geht an: drei Töne aufwärts, der letzte bleibt stehen
+func ignite() -> void:
+	for k in 3:
+		get_tree().create_timer(k * 0.17).timeout.connect(technique.bind(&"landing", 1 + k * 2))
+	_chime.pitch_scale = 1.0
+	get_tree().create_timer(0.5).timeout.connect(_chime.play)
+
+
+## Der Leuchtturm brennt
+func triumph() -> void:
+	_triumph.play()
+
+
+## Angehaltenes Spiel: Motoren und Wind schweigen, die Musik läuft weiter.
+func hush(on: bool) -> void:
+	if on == _quiet:
+		return
+	_quiet = on
+	for p: AudioStreamPlayer in _loops + [_wind, _rail, _skid]:
+		p.stream_paused = on
+
+
 ## Die Energie ist weg, das Verblassen beginnt.
 func dim() -> void:
 	_chime.pitch_scale = 0.42
@@ -288,6 +314,30 @@ static func _fanfare() -> PackedFloat32Array:
 		for i in range(from, out.size()):
 			var t := float(i - from) / RATE
 			out[i] += (sin(TAU * f * t) + 0.4 * sin(TAU * f * 2.0 * t) * exp(-t * 4.0)) * exp(-t * 1.9) * minf(1.0, t * 250.0)
+	return out
+
+
+## Aufsteigende Fanfare von fünf Sekunden: d-Moll öffnet sich über F nach D-Dur
+static func _ascent() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(int(5.6 * RATE))
+	# [Beginn, Länge des Ausklangs, Töne]
+	var steps: Array = [[0.0, 2.2, [50, 62, 65, 69]], [0.6, 2.2, [53, 65, 69, 72]], [1.2, 2.2, [55, 67, 71, 74]],
+		[1.8, 0.9, [81]], [2.0, 0.9, [83]], [2.2, 0.9, [86]], [2.4, 0.42, [50, 62, 66, 69, 74, 78, 86]]]
+	for s: Array in steps:
+		var from := int(s[0] * RATE)
+		for note: int in s[2]:
+			var f := 440.0 * pow(2.0, (note - 69) / 12.0)
+			var loud := 1.0 if note > 60 else 1.4
+			for i in range(from, out.size()):
+				var t := float(i - from) / RATE
+				var a := exp(-t * s[1]) * minf(1.0, t * 40.0) * loud
+				if a < 0.002 and t > 0.1:
+					break
+				out[i] += (sin(TAU * f * t) + 0.45 * sin(TAU * f * 2.0 * t) + 0.22 * sin(TAU * f * 3.0 * t) * exp(-t * 2.0)) * a
+	var tail := int(0.3 * RATE)
+	for i in tail:
+		out[out.size() - 1 - i] *= float(i) / tail
 	return out
 
 

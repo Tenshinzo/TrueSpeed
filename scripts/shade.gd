@@ -20,6 +20,7 @@ const REACH := 4200.0            ## halbe Kantenlänge in Metern
 const FRESH := 2.5               ## Sekunden zwischen zwei Karten
 
 var planet: Planet
+var cities: Cities                ## Lichtinseln, in denen es nie dunkel wird
 var _task := -1
 var _wait := 0.0
 var _job := {}
@@ -76,14 +77,14 @@ static func until_night(up: Vector3, sun_lon: float) -> float:
 	if night < 0.004:
 		return INF
 	var day := PI * (1.0 - night)
-	return maxf(0.0, day - hour(up, sun_lon)) / TAU * Daylight.DAY if absf(hour(up, sun_lon)) < day else 0.0
+	return maxf(0.0, day - hour(up, sun_lon)) / TAU * Daylight.day if absf(hour(up, sun_lon)) < day else 0.0
 
 
 ## Sekunden, bis es hier wieder hell wird. 0 = es ist hell
 static func until_day(up: Vector3, sun_lon: float) -> float:
 	var day := PI * (1.0 - night_share(up.y))
 	var h := hour(up, sun_lon)
-	return 0.0 if absf(h) < day else wrapf(-day - h, 0.0, TAU) / TAU * Daylight.DAY
+	return 0.0 if absf(h) < day else wrapf(-day - h, 0.0, TAU) / TAU * Daylight.day
 
 
 ## 1 = volles Tageslicht, 0 = Nacht
@@ -108,16 +109,23 @@ func open_sky(up: Vector3, alt: float, sun_lon: float) -> float:
 	return 1.0 - smoothstep(DEPTH * 0.4, DEPTH * 1.6, most)
 
 
+## true im Licht der Basis oder eines brennenden Leuchtturms
+func haven(up: Vector3) -> bool:
+	return cities != null and cities.haven_name(up) != ""
+
+
 ## Licht am Ort des Runners: Nacht, Berge und dunkle Abschnitte von Strecken
 func light(up: Vector3, alt: float, sun_lon: float) -> float:
-	var day := daylight(up, sun_lon)
-	if day <= 0.0:
-		return 0.0
 	if planet.courses:
 		for c: Course in planet.courses.near(up * Planet.RADIUS):
 			var at := c.locate(up)
 			if at and at.over < 6.0 and c.dark_at(at) and alt < c.surface(at) + Course.ROOF:
 				return 0.0
+	if haven(up):
+		return 1.0
+	var day := daylight(up, sun_lon)
+	if day <= 0.0:
+		return 0.0
 	return day * open_sky(up, alt + 1.0, sun_lon)
 
 
@@ -134,8 +142,25 @@ func _exit_tree() -> void:
 		_task = -1
 
 
+## Die nächste Lichtinsel für die Shader, sie leuchtet bei Nacht
+func _show_haven(up: Vector3, night: float) -> void:
+	var best := INF
+	var show := Vector4.ZERO
+	if cities:
+		for h in cities.havens():
+			var d := Vector3(h.x, h.y, h.z)
+			var way := d.distance_to(up) * Planet.RADIUS - h.w
+			if way < best and way < 9000.0:
+				best = way
+				var p := planet.from_dir(d, 0.0)
+				show = Vector4(p.x, p.y, p.z, h.w)
+	RenderingServer.global_shader_parameter_set("haven", show)
+	RenderingServer.global_shader_parameter_set("haven_on", night if show.w > 0.0 else 0.0)
+
+
 ## strength = wie stark die Sonne hier gerade scheint
 func update(up: Vector3, sun_lon: float, strength: float, delta: float) -> void:
+	_show_haven(up, smoothstep(0.16, -0.08, height_of_sun(up, sun_lon)))
 	RenderingServer.global_shader_parameter_set("shade_on", strength if _tex else 0.0)
 	_wait -= delta
 	if _task >= 0:

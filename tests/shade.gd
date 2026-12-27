@@ -57,10 +57,10 @@ func _run() -> void:
 	_ok(absf(Shade.hour(up, d.sun_lon)) < 0.01, "Mitte des Tages")
 	d.start_at(up, 0.9)
 	var left := Shade.until_night(up, d.sun_lon)
-	d.sun_lon -= TAU / Daylight.DAY * (left + 2.0)
+	d.sun_lon -= TAU / Daylight.day * (left + 2.0)
 	_ok(Shade.height_of_sun(up, d.sun_lon) < 0.0 and left > 60.0, "Vorhersage der Nacht stimmt (%d s)" % left)
 	var back := Shade.until_day(up, d.sun_lon)
-	d.sun_lon -= TAU / Daylight.DAY * (back + 2.0)
+	d.sun_lon -= TAU / Daylight.day * (back + 2.0)
 	_ok(Shade.height_of_sun(up, d.sun_lon) > 0.0, "Vorhersage des Morgens stimmt (%d s)" % back)
 	var jump := 0.0
 	var old := Shade.sun_at(up, 0.0)
@@ -86,7 +86,7 @@ func _run() -> void:
 	r.place((r.up + r.fwd * 0.12).normalized(), r.fwd)
 	_fade_out()
 	_ok(f.state == Fade.AWAKE and c.parcels.is_empty() and f.drop.parcels.size() == 1 and c.money == money, "Ladung bleibt liegen, Geld nicht")
-	_ok(_main.shade.light(r.up, r.alt, d.sun_lon) > 0.9 and r.up.distance_to(bright) * Planet.RADIUS < 60000.0, "aufgewacht im Licht")
+	_ok(_main.shade.light(r.up, r.alt, d.sun_lon) > 0.9 and r.up.distance_to(bright) * Planet.RADIUS < 70000.0, "aufgewacht im Licht")
 	var spot: Vector3 = f.drop.dir
 	r.place(spot, r.fwd)
 	r.skill.reset(0.5)

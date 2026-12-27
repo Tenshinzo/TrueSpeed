@@ -125,6 +125,10 @@ func _draw_light(box: Rect2) -> void:
 		var rate := s.shadow_drain if not s.night else (s.night_flight if runner.gear == Runner.FLIGHT else s.night_drain)
 		text = "%s  %d s left" % ["NIGHT" if s.night else "SHADOW", ceili(s.energy / rate)]
 		c = DARK.lightened(0.25) if s.energy > 0.3 else Hud.PINK
+	elif hud.cities.haven_name(runner.up):
+		if Shade.until_night(runner.up, hud.sun_lon) < 300.0:
+			text = "SAFE LIGHT"
+			c = Beacon.FIRE
 	else:
 		var left := Shade.until_night(runner.up, hud.sun_lon)
 		if left < 300.0:

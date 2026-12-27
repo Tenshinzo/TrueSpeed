@@ -22,12 +22,15 @@ func _initialize() -> void:
 	_main.bot = _drive
 	root.add_child(_main)
 	_main.net.said.connect(func(_who: String, _text: String, _c: Color) -> void: _said = true)
+	_main.trial.save_path = ""
 	_main.trial.finished.connect(func(_z: float, _m: int, _r: bool) -> void: _done = true)
 	_open.call_deferred()
 
 
 func _open() -> void:
 	if _host:
+		# Diesen Anker bringt der Gast nicht mit, er muss ihn beim Betreten bekommen.
+		_main.world.decide(&"anchor", ["stonebridge_2"], "Host")
 		_main.hud.menu.host_local()
 	else:
 		_main.hud.menu._join_address("127.0.0.1")
@@ -52,7 +55,7 @@ func _process(delta: float) -> bool:
 	var net: Net = _main.net
 	if not _started and net.remotes.size() > 0 and _t > 3.0:
 		_started = true
-		_main.start_trial(_main.courses.list[0])
+		_main.start_trial(_main.cities.anchors(0)[0])
 		net.say("ready")
 	for p: RemotePlayer in net.remotes.values():
 		if not p.visible or not _started:
@@ -64,10 +67,10 @@ func _process(delta: float) -> bool:
 		if away < 400.0 and _main.planet.altitude(p.place()) < _main.planet.floor_alt(p.place()) - 0.1:
 			_under += 1
 	_since += delta * float(_started)
-	if _since < 64.0 and _t < 90.0:
+	if _since < 58.0 and _t < 90.0:
 		return false
-	var ok := _done and _met > 40.0 and _closest < 100.0 and _top > 80.0 and _under == 0 and _said
-	print("%s: %s | Ziel %s, sichtbar %.0f s, nächster Abstand %.0f m, Tempo des anderen %.0f km/h, im Boden %d, Chat %s" % [
-		"Host" if _host else "Gast", "ok" if ok else "FEHLER", _done, _met, _closest, _top * 3.6, _under, _said])
+	var ok: bool = _done and _met > 40.0 and _closest < 100.0 and _top > 80.0 and _under == 0 and _said and _main.cities.lit(0) and _main.world.data.size() == 3 and _main.world.guest != _host
+	print("%s: %s | Ziel %s, sichtbar %.0f s, nächster Abstand %.0f m, Tempo des anderen %.0f km/h, im Boden %d, Chat %s, Welt %s" % [
+		"Host" if _host else "Gast", "ok" if ok else "FEHLER", _done, _met, _closest, _top * 3.6, _under, _said, _main.world.data])
 	quit(0 if ok else 1)
 	return true

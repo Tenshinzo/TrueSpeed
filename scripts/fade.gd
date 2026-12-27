@@ -28,7 +28,6 @@ var courier: Courier
 var planet: Planet
 var daylight: Daylight
 var shade: Shade
-var home := Vector3.UP
 
 var _safe: Array[Vector3] = []    ## helle Orte, der neueste zuletzt
 var _safe_wait := 0.0
@@ -106,33 +105,23 @@ func forget_places() -> void:
 	_safe.clear()
 
 
-## Letzter heller Ort, an dem auch jetzt noch Sonne ist und bleibt. Sonst geht es nach Westen, der Sonne nach.
+## Letzter heller Ort, an dem auch jetzt noch Sonne ist und bleibt, sonst die nächste Stadt mit Licht oder die Basis
 func wake_place() -> Vector3:
 	for i in range(_safe.size() - 1, -1, -1):
 		if _good(_safe[i]):
 			return _safe[i]
-	if _good(home):
-		return home
-	# Westlich der Sonne ist Vormittag: dort den hellen Ort nehmen, der am nächsten liegt.
-	var from := _safe[-1] if _safe else home
-	var best := INF
-	var out := home
-	for k in 260:
-		var y := clampf(from.y + sin(k * 2.4) * 0.12, -0.6, 0.95)
-		var lon := daylight.sun_lon - lerpf(0.15, 0.75, fmod(k * 0.618, 1.0)) * PI * (1.0 - Shade.night_share(y))
-		var flat := sqrt(1.0 - y * y)
-		var d := Vector3(flat * cos(lon), y, -flat * sin(lon))
-		var way := d.distance_to(from)
-		if way >= best:
-			continue
-		var h := planet.height(d * Planet.RADIUS)
-		if h > 6.0 and h < 220.0 and planet.normal_at(d, 6.0).dot(d) > 0.96 and _good(d):
-			best = way
-			out = d
+	var from := _safe[-1] if _safe else runner.up
+	var out := shade.cities.arrival("base")
+	for city in Cities.ALL:
+		var there := shade.cities.arrival(city.id)
+		if there.distance_to(from) < out.distance_to(from):
+			out = there
 	return out
 
 
 func _good(d: Vector3) -> bool:
+	if shade.haven(d):
+		return true
 	return Shade.until_night(d, daylight.sun_lon) > 100.0 and Shade.height_of_sun(d, daylight.sun_lon) > 0.12 \
 		and shade.light(d, maxf(planet.height(d * Planet.RADIUS), 0.0), daylight.sun_lon) > 0.9
 

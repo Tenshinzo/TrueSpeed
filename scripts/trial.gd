@@ -50,6 +50,22 @@ func best(c: Course) -> float:
 	return _file.get_value(c.id, "best", 0.0)
 
 
+## Einmal ins Ziel gekommen, egal wie schnell
+func done(c: Course) -> bool:
+	return best(c) > 0.0
+
+
+## Eigenes Siegel einer Stadt: gibt es nur, wer alle ihre Strecken selbst geschafft hat.
+func has_seal(city: String) -> bool:
+	return _file.get_value("seals", city, false)
+
+
+func earn_seal(city: String) -> void:
+	_file.set_value("seals", city, true)
+	if save_path:
+		_file.save(save_path)
+
+
 static func medal_for(c: Course, t: float) -> int:
 	for m in [MASTER, GOLD, SILVER, BRONZE]:
 		if t <= c.par * LIMITS[m]:

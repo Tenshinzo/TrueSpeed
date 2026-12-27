@@ -71,6 +71,14 @@ func _site(d: Vector3, size: float) -> Site:
 	return s
 
 
+## Hält einen Platz für ein Bauwerk frei. solid = Radius als Hindernis, 0 = keins
+func claim(d: Vector3, size: float, solid: float) -> void:
+	var s := _site(d, size)
+	if solid > 0.0:
+		var p := d * planet.height(d * Planet.RADIUS)
+		s.solids = PackedVector4Array([Vector4(p.x, p.y, p.z, solid)])
+
+
 # --- Fragen aus anderen Teilen des Spiels --------------------------------------------
 
 ## Straßenpunkte rund um einen Ort, etwa alle 8 m. Darf aus Threads gerufen werden.

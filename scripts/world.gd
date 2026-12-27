@@ -12,6 +12,7 @@ signal replaced                                 ## andere Welt: alles neu anzeig
 
 const SAVE := "user://world.cfg"
 const EVERY := 30.0
+const GUEST_WISHES: Array[StringName] = [&"anchor"]
 const MOST_KEYS := 4000
 ## Sonnentempo: [Name, Sekunden pro Tag]
 const PACES: Array[Array] = [["Cosy", 2700.0], ["Normal", 1800.0], ["Hard", 1200.0]]

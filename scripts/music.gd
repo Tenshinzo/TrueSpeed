@@ -7,10 +7,12 @@ const LAYERS: Array[String] = ["flaeche", "zupfen", "bass", "takt", "schlagzeug"
 const BASE_DB := -1.0            ## bei Regler auf 50 %
 
 var on_course := false           ## auf Strecken sind Bass und Takt sofort da
+var calm := false                ## an der Basis bleibt es bei Fläche und einzelnen Tönen
 var panic := 0.0                 ## fast keine Energie im Dunkeln: Der Herzschlag kommt nach vorn
 var _streams := AudioStreamSynchronized.new()
 var _player := AudioStreamPlayer.new()
 var _level: Array[float] = []
+var _duck := 0.0                 ## Spricht jemand, wird die Musik leiser
 
 
 func _ready() -> void:
@@ -46,6 +48,13 @@ static func _ramp(x: float, a: float, b: float) -> float:
 func update(speed: float, flow: float, dark: float, delta: float) -> void:
 	var goal := mix(speed * 3.6, flow, dark, on_course)
 	goal[7] = maxf(goal[7], panic)
+	if calm:
+		for i in [1, 2, 3, 4, 5]:
+			goal[i] = minf(goal[i], 0.35 if i == 1 else 0.0)
+	var voices := AudioServer.get_bus_index(&"Stimmen")
+	var talk := voices >= 0 and AudioServer.get_bus_peak_volume_left_db(voices, 0) > -42.0
+	_duck = move_toward(_duck, 1.0 if talk else 0.0, delta * (5.0 if talk else 0.8))
+	_player.volume_db = BASE_DB - 9.0 * _duck
 	for i in goal.size():
 		# Schichten kommen zügig und gehen langsam, damit nichts flattert.
 		_level[i] = move_toward(_level[i], goal[i], delta * (1.2 if goal[i] > _level[i] else 0.45))

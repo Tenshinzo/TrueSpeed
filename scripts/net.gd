@@ -7,11 +7,12 @@ extends Node
 signal changed                          ## Status oder Spielerliste geändert
 signal notice(text: String)
 signal said(who: String, text: String, color: Color)
+signal went_home                        ## Besuch zu Ende, zurück in die eigene Welt
 signal welcomed(place: Dictionary)      ## Startplatz neben dem Host
 
 enum { SOLO, JOINING, GUEST, HOST }
 
-const PROTOCOL := 5                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
+const PROTOCOL := 6                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
 const MAX_PLAYERS := 8
 const PORT := 47800
 const NAME_LENGTH := 18
@@ -34,6 +35,7 @@ var remotes := {}                       ## id -> RemotePlayer
 var muted := {}
 var planet: Planet
 var daylight: Daylight
+var world: World
 var runner: Runner
 var voice_bus := &"Master"
 
@@ -86,6 +88,7 @@ func leave() -> void:
 func _end(why: String) -> void:
 	if state == SOLO:
 		return
+	var visiting := state == GUEST
 	state = SOLO
 	for id: int in remotes.keys():
 		_drop(id)
@@ -97,6 +100,9 @@ func _end(why: String) -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	if old:
 		old.close()
+	if visiting:
+		world.go_home()
+		went_home.emit()
 	if why:
 		notice.emit(why)
 	changed.emit()
@@ -151,7 +157,7 @@ func _knock(protocol: int, password: String, who: String, color: int) -> void:
 		var all := players.duplicate()
 		all[1] = {name = my_name, color = my_color}
 		var place := {up = runner.up, fwd = runner.fwd, sun = daylight.sun_lon}
-		_welcome.rpc_id(id, world_name, all, place)
+		_welcome.rpc_id(id, world_name, all, place, world.data, world.pace)
 		var profile := _profile(who, color)
 		for other: int in players:
 			_joined.rpc_id(other, id, profile.name, profile.color)
@@ -174,10 +180,11 @@ func _refused(why: String) -> void:
 
 
 @rpc("authority", "reliable")
-func _welcome(title: String, all: Dictionary, place: Dictionary) -> void:
+func _welcome(title: String, all: Dictionary, place: Dictionary, stand: Dictionary, pace: int) -> void:
 	if state != JOINING:
 		return
 	state = GUEST
+	world.enter(stand, pace)
 	world_name = clean(title, 30)
 	for id: Variant in all:
 		if id is int and all[id] is Dictionary:
@@ -302,6 +309,41 @@ func _pong(t: int) -> void:
 func _sun(lon: float) -> void:
 	if state == GUEST and is_finite(lon):
 		daylight.sun_lon = lon
+
+
+# --- Stand der Welt -----------------------------------------------------------------
+
+## Der Host verschickt eine einzelne Änderung. Den ganzen Stand gibt es nur beim Betreten.
+func spread(key: String, value: Variant) -> void:
+	if state == HOST:
+		for id: int in players:
+			_change.rpc_id(id, key, value)
+
+
+@rpc("authority", "reliable")
+func _change(key: String, value: Variant) -> void:
+	if state == GUEST:
+		world.receive(key, value)
+
+
+## Ein Gast möchte etwas tun
+func wish(kind: StringName, args: Array) -> void:
+	if state == GUEST:
+		_wish.rpc_id(1, kind, args)
+
+
+@rpc("any_peer", "reliable")
+func _wish(kind: StringName, args: Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if state != HOST or not players.has(id) or args.size() > 8:
+		return
+	if kind == &"anchor":
+		# Wer einen Anker anzünden will, muss am Ziel stehen.
+		var c := world.cities.course(args[0]) if args.size() == 1 and args[0] is String else null
+		if c == null or not remotes[id].known or remotes[id].dir.distance_to(c.dir_at(c.finish)) * Planet.RADIUS > 1500.0:
+			return
+	if kind in World.GUEST_WISHES:
+		world.decide(kind, args, players[id].name)
 
 
 # --- Chat und Stimme ----------------------------------------------------------------

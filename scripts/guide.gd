@@ -264,6 +264,16 @@ func _teach() -> void:
 		if _known.has("start"):
 			_first("board", "Press E to hop on your board. Q shifts back down.", riding)
 		return
+	var next := _hud.cities.next_city()
+	if next >= 0 and _known.has("board") and not r.on_trial:
+		var towers := _hud.cities.towers
+		var close := towers[next].distance_to(r.up) * Planet.RADIUS < 5000.0
+		var name := _hud.cities.title(next)
+		_first("stadt", "%s has lost its light. Follow the marker on the minimap to get there. Out here only the sun keeps you going, so watch the clock above your energy." % name,
+			func() -> bool: return towers[next].distance_to(r.up) * Planet.RADIUS < 24000.0)
+		if close:
+			_first("anker", "Every orange track around %s ends at a Light Anchor. Finish both, at any speed, and the Lighthouse burns again." % name,
+				func() -> bool: return r.on_trial)
 	if _hud.fade.drop and _hud.fade.state == Fade.AWAKE:
 		_first("verloren", "You faded and your cargo stayed behind. It's marked in blue on the map. You have one chance to get it back: fade again first and it's gone.",
 			func() -> bool: return _hud.fade.drop.is_empty() or _hud.map_open)

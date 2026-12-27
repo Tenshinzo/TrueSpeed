@@ -1,9 +1,9 @@
 class_name Daylight
 extends Node3D
-## Sonne, Himmel, Nebel und Umgebungslicht. Die Sonne umrundet den Planeten in 30 Minuten.
+## Sonne, Himmel, Nebel und Umgebungslicht. Die Sonne umrundet den Planeten normal in 30 Minuten.
 ## Wie lange es wo dunkel ist, bestimmt Shade.
 
-const DAY := 1800.0
+static var day := 1800.0         ## Sekunden pro Tag, je Welt wählbar (World.PACES)
 
 var sun_dir := Vector3.UP
 var sun_lon := 0.0
@@ -51,7 +51,7 @@ func start_at(up: Vector3, part: float) -> void:
 
 ## eye = Höhe der Kamera, unter null ist sie im Meer
 func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) -> void:
-	sun_lon -= TAU / DAY * delta
+	sun_lon -= TAU / Daylight.day * delta
 	sun_lon = wrapf(sun_lon, -PI, PI)
 	sun_dir = Shade.sun_at(up, sun_lon)
 	var e := sun_dir.dot(up)
