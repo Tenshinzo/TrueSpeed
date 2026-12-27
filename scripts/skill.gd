@@ -143,12 +143,14 @@ func _watch_near(r: Runner, delta: float) -> void:
 			return
 
 
-## Wie sauber lag das Fahrzeug beim Aufsetzen? angle = Winkel zwischen Flugbahn und Boden
-func landed(r: Runner, angle: float, air: float) -> void:
-	if air < 0.55 or r.gear == Runner.RUN:
+## Perfekt gelandet: Die Flugbahn lag am Hang. Hart gelandet kostet Energie und bricht die Kette.
+func landed(r: Runner, air: float) -> void:
+	if r.gear == Runner.RUN:
 		return
-	if angle < 0.14:
-		r.boost(4.0 + r.speed * 0.04)
-		score(LANDING, clampf(0.7 + air * 0.25, 0.7, 1.4))
-	elif angle > 0.42:
-		r.speed *= 0.93
+	if r.landing == Runner.PERFECT:
+		r.boost(6.0 + r.speed * 0.06)
+		score(LANDING, clampf(0.8 + air * 0.3, 0.8, 1.5))
+	elif r.landing == Runner.HARD:
+		energy = maxf(0.0, energy - 0.06)
+		flow *= 0.5
+		chain = 0
