@@ -52,6 +52,12 @@ func _ride(c: Course, skilled: bool) -> float:
 		crashes[0] += 1
 		print("    Sturz bei %.0f m, Aufprall %.0f" % [c.locate(r.up).s, i])
 	r.crashed.connect(count)
+	var kinds := [0, 0, 0]
+	var touch := func(time: float) -> void:
+		kinds[r.landing] += 1
+		if _only and _only != "alle":
+			print("    %s nach %.2f s, Winkel %.1f Grad, Boden %.1f Grad" % [["normal", "perfekt", "hart"][r.landing], time, rad_to_deg(atan2(r.landing_impact, r.speed)), rad_to_deg(atan2(r.climb + r.landing_impact, r.speed))])
+	r.landed.connect(touch)
 	var air := 0.0
 	var low := 0.0
 	var clock := 0.0
@@ -100,6 +106,8 @@ func _ride(c: Course, skilled: bool) -> float:
 			print("  %5.1f s | s %5.0f u %5.1f | %3.0f km/h | Energie %.2f Flow %.2f | Höhe %5.1f über Boden %4.1f | %s%s%s" % [clock, at.s, at.u, r.speed * 3.6, r.skill.energy, r.skill.flow, r.alt, r.height_above(),
 				"Luft " if r.airborne else "", "Drift " if r.drifting() else "", "Surf" if r.surfing() else ""])
 	r.crashed.disconnect(count)
+	r.landed.disconnect(touch)
+	print("    Landungen: %d perfekt, %d normal, %d hart" % [kinds[Runner.PERFECT], kinds[Runner.PLAIN], kinds[Runner.HARD]])
 	print("%s %s: %s, Spitze %.0f km/h, Luft %.1f s, Stürze %d, im Dunkeln %.1f s, Energie mindestens %.2f, Techniken %s, Medaille %s" % [c.id, "mit Technik" if skilled else "nur Gas",
 		Trial.clock(t.time), top * 3.6, air, crashes[0], gloom, least, _log, Trial.MEDALS[t.medal]])
 	if t.state != Trial.DONE:

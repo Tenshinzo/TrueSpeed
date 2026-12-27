@@ -237,7 +237,7 @@ func animate(r: Runner, delta: float) -> void:
 		yaw = 1.45 * e * _side
 	_spin = move_toward(_spin, 0.0, delta / 0.8)
 	var turn_over := smoothstep(0.0, 1.0, 1.0 - _spin) * TAU * _spin_dir if _spin > 0.0 else 0.0
-	basis = _frame * Basis(Vector3.RIGHT, lean) * Basis(Vector3.UP, yaw + r.slip) * Basis(Vector3.BACK, _roll + turn_over)
+	basis = _frame * Basis(Vector3.RIGHT, lean) * Basis(Vector3.UP, yaw + r.slip) * Basis(Vector3.BACK, _roll + turn_over + sin(Time.get_ticks_msec() * 0.034) * 0.13 * r.shaken * r.shaken)
 	# Rolle um den Schwerpunkt statt um die Füße, mit kleinem Hüpfer
 	var heart := Vector3(0, 0.8, 0)
 	position = _frame * (heart - Basis(Vector3.BACK, turn_over) * heart + Vector3(0, sin(_spin * PI) * 0.9, 0))
@@ -279,6 +279,19 @@ func animate(r: Runner, delta: float) -> void:
 		_pose[i] = lerpf(_pose[i], target[i], k)
 	_idle = move_toward(_idle, 1.0 if on_foot and s < 0.4 and not r.airborne and not r.swimming else 0.0, delta * (1.6 if s < 0.4 else 6.0))
 	_apply_pose()
+	_sag(r.squat * _ride, smoothstep(0.3, 0.9, craft.bike))
+
+
+## Federung: Knie geben nach, das Fahrzeug sackt ein Stück mit. Auf dem Bike federt vor allem das Fahrwerk.
+func _sag(way: float, bike: float) -> void:
+	craft.position.y = way * lerpf(0.35, 0.6, bike)
+	_hips.position.y += way * lerpf(1.0, 0.75, bike)
+	var bend := acos(clampf(1.0 + minf(way, 0.0) * 0.65 / 0.9, 0.0, 1.0)) * (1.0 - bike)
+	for i in 2:
+		_legs[i].rotation.x += bend
+		_knees[i].rotation.x -= bend * 2.0
+		_arms[i].rotation.z += bend * 0.35 * (1.0 if i == 1 else -1.0)
+	_chest.rotation.x -= bend * 0.4
 
 
 # --- Sturz ---------------------------------------------------------------------------

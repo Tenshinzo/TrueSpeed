@@ -69,7 +69,7 @@ func follow(r: Runner, planet: Planet, delta: float) -> void:
 	var reach := lerpf(2.0, 3.5, _fast)
 	_lag = clampf(_lag + _last_alt - r.alt, -reach, reach)
 	_last_alt = r.alt
-	_lag = lerpf(_lag, 0.0, 1.0 - exp(-11.0 * delta))
+	_lag = lerpf(_lag, 0.0, 1.0 - exp(-15.0 * delta))
 	_bump = lerpf(_bump, 0.0, 1.0 - exp(-7.0 * delta))
 	_kick = lerpf(_kick, 0.0, 1.0 - exp(-3.0 * delta))
 

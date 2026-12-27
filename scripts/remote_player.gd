@@ -142,6 +142,7 @@ func receive(b: PackedByteArray) -> void:
 	_want_up = u.normalized()
 	var p := _puppet
 	p.speed = clampf(speed, 0.0, Runner.SPEED_LIMIT)
+	var before_climb := p.climb
 	p.climb = rest[0]
 	p.turn = rest[1]
 	p.slip = clampf(rest[2], -1.5, 1.5)
@@ -151,6 +152,8 @@ func receive(b: PackedByteArray) -> void:
 		p.model.transform_to(b[66])
 	p.gear = b[66]
 	var bits := b.decode_u16(67)
+	if p.airborne and not bits & 1:
+		p.touch(before_climb)
 	p.airborne = bits & 1
 	p.swimming = bits & 2
 	p.on_rail = bits & 4
@@ -228,6 +231,7 @@ func update(delta: float, eye: Vector3, me: Runner) -> void:
 			r.tumble = _v
 			r.alt = planet.altitude(p)
 			r.floor_height = planet.floor_alt(p)
+		r.spring(delta)
 		r.model.animate(r, delta)
 	for i in 2:
 		_trails[i].strength = clampf((r.speed - 45.0) / 40.0, 0.0, 1.0) * 0.55 if close else 0.0

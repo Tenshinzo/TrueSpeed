@@ -176,10 +176,11 @@ func _jump(w: float, rise: float, gap: float, land: float) -> void:
 	_run(w, ramp, 0.0, func(x: float) -> float: return rise * pow(x, 1.7))
 	var from := pos.size()
 	# Wer zu kurz springt, rollt durch die Senke und die Rückseite wieder hoch.
-	_run(w, gap, 0.0, func(x: float) -> float: return lerpf(-5.0, rise * 0.7, smoothstep(0.3, 1.0, x)))
+	_run(w, gap, 0.0, func(x: float) -> float: return lerpf(minf(-1.0, rise * 0.45 - 6.0), rise * 0.45, smoothstep(0.0, 0.95, x)))
 	for i in range(from, pos.size() - 2):
 		hole[i] = 1
-	_run(w + 3.0, land, 0.0, func(x: float) -> float: return lerpf(rise * 0.7, -rise * 0.95, smoothstep(-0.12, 0.6, x)) if x < 0.6 else -rise * 0.95 * (1.0 - smoothstep(0.6, 1.0, x)))
+	# Das Gefälle entspricht der Flugbahn: Wer die Mitte trifft, setzt perfekt auf.
+	_run(w + 3.0, land, 0.0, func(x: float) -> float: return rise * (lerpf(0.45, -1.3, smoothstep(0.0, 0.45, x)) if x < 0.45 else -1.3 * (1.0 - smoothstep(0.48, 1.0, x))))
 
 
 func _push(p: Vector2, a: float, h: float, tilt: float, w: float, wall: float, open: int) -> void:

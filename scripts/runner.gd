@@ -50,9 +50,10 @@ const GEARS: Array[Dictionary] = [
 @export var rail_speed := 1372.0     ## Autobahn: Mach 4
 @export var rail_accel := 190.0
 @export var rail_brake := 300.0      ## so bremst der Rechner vor einer Abfahrt
-@export var grip := 1.35             ## An Kuppen hält der Magnet so viel mal stärker als die Schwerkraft
-@export var perfect_angle := 0.10    ## Landung: Winkel zwischen Flugbahn und Boden (rad), bis hier perfekt ...
-@export var hard_angle := 0.30       ## ... und ab hier hart
+@export var grip := 1.35             ## An Kuppen hält der Magnet so viel mal stärker als die Schwerkraft ...
+@export var grip_fast := 2.1         ## ... und so viel ab Mach 1
+@export var perfect_angle := 0.13    ## Landung: Winkel zwischen Flugbahn und Boden (rad), bis hier perfekt ...
+@export var hard_angle := 0.40       ## ... und ab hier hart
 @export var wall_angle := 0.62       ## Knickt der Boden um mehr als das (rad) nach oben, ist es eine Wand
 @export var crash_speed := 30.0      ## Aufprall in m/s, darunter prallt man nur ab
 @export var surf_pull := 62.0        ## Hang surfen: Schub in m/s² bei senkrechtem Gefälle
@@ -301,7 +302,7 @@ func advance(delta: float) -> void:
 	turn = lerpf(turn, old.signed_angle_to(fwd, up) / maxf(delta, 0.001), 1.0 - exp(-8.0 * delta))
 	_update_shift_window(delta)
 	skill.update(self, delta)
-	_spring(delta)
+	spring(delta)
 	if speed > MACH * 1.02 and old_speed <= speed and _boom_armed:
 		_boom_armed = false
 		boomed.emit()
@@ -312,7 +313,7 @@ func advance(delta: float) -> void:
 
 
 ## Federung: Das Fahrzeug klebt am Boden, der Fahrer federt darüber. Einmal nachwippen, dann Ruhe.
-func _spring(delta: float) -> void:
+func spring(delta: float) -> void:
 	shaken = maxf(0.0, shaken - delta / 0.9)
 	var riding := gear in [BOARD, BIKE] and not (airborne or swimming or on_rail or down())
 	var goal := clampf(-_load * 0.0016, -0.16, 0.08) if riding else (0.06 if airborne else 0.0)
@@ -569,7 +570,7 @@ func _ride_step(dt: float) -> void:
 	if speed > crash_speed and _wall_ahead():
 		return
 	# An einer Kuppe fällt der Boden schneller weg, als der Magnet ziehen kann: abheben.
-	if speed > 20.0 and not dive_held and _curve < -_weight() * grip and climb > -speed * 0.25:
+	if speed > 20.0 and not dive_held and _curve < -_weight() * lerpf(grip, grip_fast, clampf(speed / MACH, 0.0, 1.0)) and climb > -speed * 0.25:
 		_take_off()
 		_air_step(dt)
 		return
@@ -652,7 +653,7 @@ func _air_step(dt: float) -> void:
 		return
 	# Kein Abfangen: Es geht im freien Fall weiter, bis die Räder den Boden berühren.
 	var track := _track_height()
-	if alt > track.x:
+	if alt > maxf(track.x, floor_height):
 		return
 	if _too_steep(track.y):
 		alt = floor_height + 0.6
@@ -668,11 +669,11 @@ func _touch_down(fall: float) -> void:
 	landing_impact = fall
 	var angle := atan2(fall, speed)
 	landing = PLAIN
-	_squat_speed -= minf(fall, 34.0) * 0.32
+	touch(-fall)
 	if air_time > 0.3 and speed > 12.0:
 		if angle < perfect_angle and air_time > 0.5:
 			landing = PERFECT
-		elif angle > hard_angle or fall > 38.0:
+		elif angle > hard_angle or fall > 46.0:
 			landing = HARD
 			shaken = 1.0
 			speed *= 0.82
@@ -689,6 +690,11 @@ func _too_steep(slope: float) -> bool:
 	var hit := atan2(slope, speed) - atan2(climb, speed)
 	# In einen Hang hinein geht es schneller schief als auf flachem Boden.
 	return hit > (0.72 if slope > speed * 0.2 else 1.05) and (slope - climb) * cos(atan2(slope, speed)) > 26.0
+
+
+## Stoß in die Federung, rate = Sinkrate in m/s
+func touch(rate: float) -> void:
+	_squat_speed -= clampf(-rate, 0.0, 34.0) * 0.32
 
 
 func _land() -> void:

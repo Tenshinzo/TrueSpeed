@@ -289,7 +289,7 @@ func _teach() -> void:
 		_first("surfen", "Hold Ctrl while going downhill to surf the slope, then let go as it climbs again. You gain speed and energy.",
 			has.call("surfen"), on_trial)
 		_first("schub", "Drift through a corner until the ring is full, then let go for a boost.", has.call("schub"), on_trial)
-		_first("landung", "Land along the slope instead of slamming into it. A perfect landing gives you speed and energy.", has.call("landung"), on_trial)
+		_first("landung", "Match the slope when you touch down. A perfect landing gives you speed and energy, a hard one costs both. Ctrl brings you down sooner.", has.call("landung"), on_trial)
 		return
 	if r.shift_ready >= 0.0:
 		var from := r.gear

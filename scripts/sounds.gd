@@ -149,11 +149,21 @@ func step() -> void:
 	_step.play()
 
 
-func land(impact: float, perfect: bool) -> void:
-	_land.volume_db = lerpf(-14.0, -4.0, clampf(impact / 40.0, 0.0, 1.0))
+## kind wie Runner.landing: perfekt rastet hell ein, normal rumst nach Wucht, hart scheppert.
+func land(impact: float, kind: int) -> void:
+	if kind == Runner.PERFECT:
+		_click.pitch_scale = 1.5
+		_click.play()
+		whoosh(1.7)
+		return
+	_land.volume_db = lerpf(-15.0, -2.0, clampf(impact / 34.0, 0.0, 1.0))
+	_land.pitch_scale = randf_range(0.9, 1.1)
 	_land.play()
-	if perfect:
-		whoosh(1.25)
+	if kind == Runner.HARD:
+		thud(34.0)
+		_crash.volume_db = -11.0
+		_crash.pitch_scale = 0.62
+		_crash.play()
 
 
 func whoosh(pitch: float) -> void:

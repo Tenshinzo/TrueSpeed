@@ -19,8 +19,8 @@ const NEAR := 220.0
 const JUMP := 1000.0                       ## Weiter kommt man in einem Bild nur durch Springen
 
 ## Schäden in Prozent
-const SOFT_LANDING := 9.0                  ## m/s, die auch ein Teller aushält
-const LANDING_HURT := 1.1                  ## pro m/s darüber
+const SOFT_LANDING := 13.0                 ## m/s, die auch ein Teller aushält
+const LANDING_HURT := 0.9                  ## pro m/s darüber
 const SPILL_BRAKE := 5.0                   ## pro Sekunde
 const SPILL_DRIFT := 3.5
 const WATER_HURT := 2.5

@@ -45,6 +45,7 @@ var _shadow: MeshInstance3D
 var _trails: Array[Ribbon] = []
 var _dust: CPUParticles3D
 var _splash: CPUParticles3D
+var _thump: CPUParticles3D        ## Staub nach harter Landung
 var _cone: MeshInstance3D
 var _ring: MeshInstance3D
 var _boom_time := 10.0
@@ -713,14 +714,30 @@ func _on_shifted(offset: Vector3) -> void:
 		t.shift(offset)
 	_ring.position -= offset
 	_splash.position -= offset
+	_thump.position -= offset
 	_sparks.position -= offset
 	_dust.restart()
 
 
 func _on_landed(air: float) -> void:
-	sounds.land(air * 8.0, false)
-	cam.bump(clampf(air * 0.12, 0.0, 0.4))
-	if air > 1.2 and not trial.active():
+	var kind := runner.landing if runner.gear != Runner.RUN else Runner.PLAIN
+	sounds.land(runner.landing_impact if runner.gear != Runner.RUN else 10.0, kind)
+	match kind:
+		Runner.PERFECT:
+			cam.kick(0.7)
+			_flash_time = 0.0
+			_sparks.restart()
+		Runner.HARD:
+			cam.bump(0.75)
+			_thump.position = planet.at_altitude(runner.position, runner.floor_height + 0.2) + runner.fwd * minf(runner.speed * 0.05, 8.0)
+			_thump.direction = runner.up
+			_thump.gravity = -runner.up * 14.0
+			_thump.color = _dust.color
+			_thump.restart()
+			hud.toast("HARD LANDING", Hud.PINK)
+		_:
+			cam.bump(clampf(runner.landing_impact * 0.012, 0.03, 0.4))
+	if kind == Runner.PLAIN and air > 1.2 and not trial.active():
 		hud.toast(("%.1f seconds in the air" % air))
 
 
@@ -816,6 +833,14 @@ func _build_effects() -> void:
 	_splash.emitting = false
 	_splash.spread = 55.0
 	_splash.initial_velocity_min = 4.0
+
+	_thump = _puffs(40, 0.9, 1.2, 4.0)
+	_thump.one_shot = true
+	_thump.explosiveness = 1.0
+	_thump.emitting = false
+	_thump.spread = 80.0
+	_thump.initial_velocity_min = 5.0
+	_thump.initial_velocity_max = 18.0
 
 	_sparks = _puffs(46, 0.7, 0.4, 1.3)
 	_sparks.one_shot = true
