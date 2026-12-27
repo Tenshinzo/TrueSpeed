@@ -37,6 +37,13 @@ func update(eye: Vector3, night: float, delta: float) -> void:
 		l.visible = l.light_energy > 0.01
 
 
+func shifted(offset: Vector3) -> void:
+	for l in _lights:
+		l.position -= offset
+		if l.get_meta(&"goal") != Vector3.INF:
+			l.set_meta(&"goal", l.get_meta(&"goal") - offset)
+
+
 func _choose(eye: Vector3, night: float) -> void:
 	var found: Array[Vector3] = []
 	if night > 0.01:

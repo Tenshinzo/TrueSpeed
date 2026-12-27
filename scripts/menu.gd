@@ -308,7 +308,7 @@ func _stage() -> SubViewportContainer:
 	env.environment.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.environment.tonemap_white = 6.0
 	env.environment.tonemap_exposure = 0.8
-	Daylight.convert(env.environment)
+	Daylight.to_screen(env.environment)
 	view.add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(-0.7, 0.6, 0.0)

@@ -30,12 +30,15 @@ const vec2 B[22] = {vec2(0.0, 0.5), vec2(0.03, 2.0), vec2(0.1, 1.1), vec2(0.05, 
 
 void vertex() {
 	pos = VERTEX;
+	if (dot(NORMAL, NORMAL) < 0.1) {
+		NORMAL = vec3(0.0, 1.0, 0.0);
+	}
 	nrm = NORMAL;
 	int k = clamp(int(CUSTOM0.x * 255.0 + 0.5), 0, 21);
 	kind_a = A[k];
 	kind_b = vec3(B[k], CUSTOM0.z * 255.0 / 12.0 * (k == 20 ? 0.25 : 1.0));
 	int who = int(CUSTOM0.y * 255.0 + 0.5);
-	tone = who == 1 ? src(body) : (who == 2 ? src(accent) : lin(COLOR.rgb));
+	tone = who == 1 ? body : (who == 2 ? accent : lin(COLOR.rgb));
 }
 
 void fragment() {
@@ -77,6 +80,6 @@ void fragment() {
 	ALBEDO = shaded(c, big_shade);
 	METALLIC = metal;
 	ROUGHNESS = rough;
-	EMISSION = tone * kind_b.z * power + src(accent) * seam * 14.0;
+	EMISSION = tone * kind_b.z * power + accent * seam * 14.0;
 	SKY_LIGHT
 }

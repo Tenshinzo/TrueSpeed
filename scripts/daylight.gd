@@ -55,13 +55,12 @@ func _ready() -> void:
 	_moon = DirectionalLight3D.new()
 	_moon.light_color = Color(0.55, 0.68, 1.0)
 	add_child(_moon)
-	convert(env)
+	to_screen(env)
 
 
-## Das ältere Verfahren rechnet Farben nicht von selbst um: Was hier linear gerechnet ist, käme zu
-## dunkel an. Eine Farbkurve am Ende gleicht es aus, die Materialien fragen dazu look_raw.
-static func convert(e: Environment) -> void:
-	RenderingServer.global_shader_parameter_set("look_raw", 0.0 if Graphics.modern() else 1.0)
+## Das ältere Verfahren gibt das linear gerechnete Bild unverändert aus, es käme zu dunkel an.
+## Eine Farbkurve am Ende gleicht das aus.
+static func to_screen(e: Environment) -> void:
 	if Graphics.modern():
 		return
 	var g := Gradient.new()
@@ -82,9 +81,9 @@ static func convert(e: Environment) -> void:
 
 ## Farben des Moodboards: Tag, Dämmerung, Nacht
 static var _tones := {
-	zenith = _three("2a63b8", "2b3a78", "120e30"), mid = _three("6ea6dd", "7a6bb0", "2c2058"),
-	horizon = _three("f1dcc0", "ff9d6b", "5a3f78"), floor = _three("8a7a5c", "4a3340", "1c1628"),
-	lit = _three("fff3df", "ffb59a", "5b4a86"), dim = _three("8f9fc4", "4b4478", "1a1434"),
+	zenith = _three("2a63b8", "2b3a78", "1a1548"), mid = _three("6ea6dd", "7a6bb0", "46358a"),
+	horizon = _three("f1dcc0", "ff9d6b", "8a5fa6"), floor = _three("8a7a5c", "4a3340", "3a2d5c"),
+	lit = _three("fff3df", "ffb59a", "8a78b8"), dim = _three("8f9fc4", "4b4478", "2c2358"),
 	glow = _three("ffe2b0", "ff9a50", "3a2c60"), sun = _three("fff0d2", "ffb074", "ffb074"),
 }
 
@@ -120,7 +119,7 @@ func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) ->
 	sun.visible = sun.light_energy > 0.01
 	sun.light_color = _color(now.sun)
 	_aim(_moon, (up * 1.2 - sun_dir).normalized(), up)
-	_moon.light_energy = 0.34 * night
+	_moon.light_energy = 0.75 * night
 	_moon.visible = night > 0.01
 	env.tonemap_exposure = lerpf(lerpf(0.80, 0.78, day), 1.35, night)
 
@@ -156,8 +155,7 @@ func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) ->
 
 
 static func _color(v: Vector3) -> Color:
-	var c := Color(v.x, v.y, v.z)
-	return c.linear_to_srgb() if Graphics.modern() else c
+	return Color(v.x, v.y, v.z).linear_to_srgb()
 
 
 static func _aim(l: DirectionalLight3D, dir: Vector3, up: Vector3) -> void:

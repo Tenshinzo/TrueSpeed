@@ -74,7 +74,7 @@ void fragment() {
 	// Wüste: vom Wind geriffelt
 	vec3 dune = mix(vec3(0.80, 0.60, 0.38), vec3(0.68, 0.46, 0.28), smoothstep(0.3, 0.7, mid * 0.4 + patch * 0.6));
 	float ripple = sin((UV.x * 0.8 + UV.y) * 1400.0 + mid * 30.0 + fine * 9.0);
-	dune *= 1.0 + ripple * 0.06 * close + (fine - 0.5) * 0.25 * near + (grain - 0.5) * 0.2 * close;
+	dune *= 1.0 + ripple * 0.05 * close + (fine - 0.5) * 0.14 * near + (grain - 0.5) * 0.10 * close;
 	float dry = smoothstep(0.42, 0.58, COLOR.b + (broad - 0.5) * 0.35 + (mid - 0.5) * 0.1);
 	grass = mix(grass, dune, dry);
 	rock = mix(rock, vec3(0.62, 0.38, 0.27) * (0.75 + 0.35 * smoothstep(0.3, 0.7, fract(h / 9.0 + (mid - 0.5) * 0.4))) * (1.0 + (fine - 0.5) * 0.8 * near), dry);
@@ -96,7 +96,7 @@ void fragment() {
 		vec3 r2 = cross(NORMAL, px);
 		float det = dot(px, r1);
 		float bump = fine * 0.5 * near + grain * 0.10 * close;
-		float deep = mix(mix(0.5, 1.5, steep), 0.18, white);
+		float deep = mix(mix(mix(0.5, 0.16, dry), 1.5, steep), 0.18, white);
 		vec3 g = sign(det) * (dFdx(bump) * r1 + dFdy(bump) * r2) * deep;
 		NORMAL = normalize(abs(det) * NORMAL - clamp(g, -abs(det) * 0.9, abs(det) * 0.9));
 	}

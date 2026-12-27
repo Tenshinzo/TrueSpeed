@@ -17,12 +17,9 @@ global uniform vec3 sky_horizon;
 global uniform vec3 sky_floor;
 global uniform vec3 sky_glow;         // Farbe rund um die Sonne
 global uniform float sky_night;
-global uniform float look_raw;         // 1 = Farbregler kommen ungewandelt an (Daylight.convert)
 varying float big_shade;
 
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
-// Farbe aus einem Regler oder Bild mit source_color
-vec3 src(vec3 c) { return mix(c, lin(c), look_raw); }
 
 // 1 = im Schatten eines Berges, unter 0 = im Licht eines Leuchtturms
 float shade_at(vec3 world) {

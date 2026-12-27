@@ -14,6 +14,7 @@ var hud := Hud.new()
 var sounds := Sounds.new()
 var daylight := Daylight.new()
 var lamps := Lamps.new()
+var night_side := NightSide.new()
 var net := Net.new()
 var mic := Mic.new()
 var updater := Updater.new()
@@ -63,6 +64,7 @@ func _ready() -> void:
 	Controls.setup()
 	add_child(daylight)
 	add_child(lamps)
+	add_child(night_side)
 	add_child(planet)
 	courses.setup(planet)
 	planet.courses = courses
@@ -84,6 +86,7 @@ func _ready() -> void:
 	cities.world = world
 	cities.setup(planet, country, courses, places)
 	shade.cities = cities
+	night_side.setup(planet, shade)
 	if bot.is_valid():
 		_find_ramp()
 		world.save_path = ""
@@ -369,6 +372,7 @@ func _process(delta: float) -> void:
 	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, eye, delta)
 	lamps.update(cam.global_position, smoothstep(0.10, -0.10, daylight.sun_dir.dot(runner.up)), delta)
 	runner.model.energy = runner.skill.energy
+	night_side.update(runner.up, daylight.sun_lon, delta)
 	hud.sun_lon = daylight.sun_lon
 	sounds.update(runner, delta)
 	music.on_course = trial.state in [Trial.READY, Trial.RUNNING]
@@ -770,6 +774,8 @@ func _on_shifted(offset: Vector3) -> void:
 	_ring.position -= offset
 	_splash.position -= offset
 	_thump.position -= offset
+	night_side.shifted(offset)
+	lamps.shifted(offset)
 	_sparks.position -= offset
 	_dust.restart()
 
