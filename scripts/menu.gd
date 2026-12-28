@@ -12,6 +12,7 @@ signal calm_toggled(on: bool)
 signal test_picked                       ## Leistungstest starten
 signal guide_toggled(on: bool)
 signal guide_reset
+signal intro_picked
 signal closed
 signal visit(id: int)
 signal color_picked(c: Color)
@@ -151,6 +152,7 @@ func _ready() -> void:
 	_check(game, "updates", "Download and install new versions automatically", true, updater.set_automatic)
 	_check(game, "infotexte", "Tips in new situations", true, func(on: bool) -> void: guide_toggled.emit(on))
 	_button(game, "Show all tips again", func() -> void: guide_reset.emit(), 420).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_button(game, "Watch the intro", func() -> void: intro_picked.emit(), 420).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var help := GridContainer.new()
 	help.columns = 2
 	help.add_theme_constant_override("h_separation", 28)
@@ -662,6 +664,10 @@ func _build_graphics(page: VBoxContainer) -> void:
 	_pick(grid, "particles", "Particles", Graphics.NAMES.particles)
 	_pick(grid, "smoothing", "Anti-aliasing", Graphics.NAMES.smoothing if Graphics.modern() else ["Off", "MSAA 2x", "MSAA 4x", "MSAA 4x"])
 	_pick(grid, "blur", "Motion blur", Graphics.NAMES.blur)
+	_pick(grid, "water", "Water", Graphics.NAMES.water)
+	_pick(grid, "mist", "Light shafts", Graphics.NAMES.mist)
+	_pick(grid, "mirror", "Reflections", Graphics.NAMES.mirror)
+	_amount(grid, "glow", "Glow", 0, 100, "%d%%")
 	_amount(grid, "strength", "Blur strength", 0, 100, "%d%%")
 	_amount(grid, "scale", "Render resolution", 50, 100, "%d%%")
 	_pick(grid, "limit", "Frame limit", Graphics.LIMITS.map(func(n: int) -> String: return "%d fps" % n if n else "None"))

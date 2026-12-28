@@ -5,6 +5,7 @@ extends Node3D
 
 static var day := 1800.0         ## Sekunden pro Tag, je Welt wählbar (World.PACES)
 
+var waves := 400.0                ## So weit bewegt sich das Meer wirklich
 var sight := 10000.0              ## Sichtweite aus den Grafikeinstellungen
 var sun_dir := Vector3.UP
 var sun_lon := 0.0
@@ -38,6 +39,19 @@ func _ready() -> void:
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.ssao_radius = 1.4
 	env.ssao_intensity = 2.0
+	# Sichtbares Licht in der Luft, nur nah. In der Ferne übernimmt der gewöhnliche Dunst.
+	env.volumetric_fog_length = 260.0
+	env.volumetric_fog_detail_spread = 2.2
+	env.volumetric_fog_gi_inject = 0.0
+	env.volumetric_fog_ambient_inject = 0.0
+	env.volumetric_fog_sky_affect = 0.0
+	env.volumetric_fog_anisotropy = 0.55
+	env.volumetric_fog_temporal_reprojection_amount = 0.85
+	# Gespiegelt wird, was schon im Bild ist: Küste und Häuser im Wasser, Laternen in Pfützen
+	env.ssr_max_steps = 48
+	env.ssr_fade_in = 0.12
+	env.ssr_fade_out = 2.0
+	env.ssr_depth_tolerance = 0.6
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_depth_begin = 120.0
@@ -127,6 +141,9 @@ func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) ->
 	env.ambient_light_energy = 1.0
 	env.fog_light_color = _color((now.horizon as Vector3).lerp(now.mid, 0.45))
 	env.fog_sun_scatter = 0.25 * (1.0 - night)
+	# Tief stehende Sonne und Laternen bei Nacht zeichnen Strahlen, mittags ist die Luft klar.
+	env.volumetric_fog_density = lerpf(0.0034, 0.0009, day)
+	env.volumetric_fog_albedo = _color((now.horizon as Vector3).lerp(Vector3.ONE, 0.5))
 	env.fog_depth_begin = 120.0
 	env.fog_depth_end = sight * 1.05 + maxf(alt, 0.0) * 3.0
 	env.fog_depth_curve = 0.62
@@ -149,6 +166,7 @@ func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) ->
 	_sky.set_shader_parameter("cloud_lit", now.lit)
 	_sky.set_shader_parameter("cloud_dim", now.dim)
 	_sky.set_shader_parameter("air", 0.55 * day + 0.15 * (1.0 - night) * (1.0 - day))
+	RenderingServer.global_shader_parameter_set("sea_state", Vector3(fposmod(-sun_lon / TAU, 1.0) * Daylight.day, Daylight.day, waves))
 	for g: Array in [["sky_up", up], ["sky_sun", sun_dir], ["sky_zenith", now.zenith], ["sky_mid", now.mid], ["sky_horizon", now.horizon],
 			["sky_floor", now.floor], ["sky_glow", now.glow * (1.0 - night * 0.7)], ["sky_night", night]]:
 		RenderingServer.global_shader_parameter_set(g[0], g[1])

@@ -21,6 +21,9 @@ const NAMES := {
 	particles = ["Few", "Some", "All"],
 	smoothing = ["Off", "FXAA", "FSR 2", "TAA"],
 	blur = ["Screen edges only", "Medium", "High", "Ultra"],
+	water = ["Flat", "Waves nearby", "Waves far", "Waves very far"],
+	mist = ["Beams only", "Coarse", "Fine", "Very fine"],
+	mirror = ["Sky only", "Half resolution", "Full resolution"],
 }
 const DISTANCE: Array[float] = [3000.0, 6000.0, 10000.0, 16000.0]
 const TREES: Array[int] = [3, 4, 6, 8]       ## Felder zu 390 m
@@ -29,17 +32,19 @@ const GRASS: Array[Vector2] = [Vector2.ZERO, Vector2(35, 0.35), Vector2(65, 0.6)
 const SHADOW: Array[Vector2i] = [Vector2i(60, 1024), Vector2i(120, 2048), Vector2i(200, 4096), Vector2i(350, 4096)]
 const PARTICLES: Array[float] = [0.35, 0.65, 1.0]
 const SAMPLES: Array[int] = [0, 6, 10, 16]
+const WAVES: Array[float] = [0.0, 150.0, 400.0, 800.0]   ## so weit bewegt sich das Meer wirklich
+const MIST: Array[Vector2i] = [Vector2i.ZERO, Vector2i(64, 48), Vector2i(96, 64), Vector2i(144, 96)]   ## Raster des Nebels
 const LIMITS: Array[int] = [0, 30, 60, 90, 120, 144]
 
 ## Reihe wie PRESETS. scale = interne Auflösung in Prozent
 const LEVELS: Array[Dictionary] = [
-	{distance = 0, detail = 0, grass = 1, shadows = 0, corners = 0, particles = 0, smoothing = 1, blur = 0, scale = 67.0},
-	{distance = 1, detail = 1, grass = 2, shadows = 1, corners = 1, particles = 1, smoothing = 2, blur = 1, scale = 67.0},
-	{distance = 2, detail = 2, grass = 3, shadows = 2, corners = 1, particles = 2, smoothing = 2, blur = 2, scale = 77.0},
-	{distance = 3, detail = 3, grass = 4, shadows = 3, corners = 2, particles = 2, smoothing = 3, blur = 3, scale = 100.0},
+	{distance = 0, detail = 0, grass = 1, shadows = 0, corners = 0, particles = 0, smoothing = 1, blur = 0, water = 0, mist = 0, mirror = 0, scale = 67.0},
+	{distance = 1, detail = 1, grass = 2, shadows = 1, corners = 1, particles = 1, smoothing = 2, blur = 1, water = 1, mist = 1, mirror = 0, scale = 67.0},
+	{distance = 2, detail = 2, grass = 3, shadows = 2, corners = 1, particles = 2, smoothing = 2, blur = 2, water = 2, mist = 2, mirror = 1, scale = 77.0},
+	{distance = 3, detail = 3, grass = 4, shadows = 3, corners = 2, particles = 2, smoothing = 3, blur = 3, water = 3, mist = 3, mirror = 2, scale = 100.0},
 ]
 ## Gilt neben den Voreinstellungen
-const OTHER := {strength = 50.0, fullscreen = true, vsync = true, limit = 0, fov = 68.0, show_fps = false, auto_scale = false, tested = false}
+const OTHER := {strength = 50.0, glow = 50.0, fullscreen = true, vsync = true, limit = 0, fov = 68.0, show_fps = false, auto_scale = false, tested = false}
 
 static var share := 1.0          ## Anteil der normalen Sichtweite für Bauteile
 
@@ -111,7 +116,7 @@ func put(key: String, value: Variant) -> void:
 
 ## Eine Einstellung wirkt nur mit der stärkeren Technik
 static func needs_modern(key: String) -> bool:
-	return key in ["corners", "blur", "auto_scale"]
+	return key in ["corners", "blur", "auto_scale", "mist", "mirror"]
 
 
 ## Schreibt alles in Szene und Fenster
@@ -146,6 +151,11 @@ func apply_scene(v: Dictionary) -> void:
 	main.lamps.most = [3, 6, 10, 16][v.detail]
 	main.particle_share(PARTICLES[v.particles])
 	main.cam.base_fov = v.fov
+	main.daylight.waves = WAVES[v.water]
+	main.motes.share = PARTICLES[v.particles]
+	var env: Environment = main.daylight.env
+	env.glow_intensity = v.glow / 50.0 * 0.45
+	env.glow_enabled = v.glow > 0.5
 	_scale = v.scale / 100.0
 	view.scaling_3d_scale = _scale
 	view.use_taa = false
@@ -164,9 +174,14 @@ func apply_scene(v: Dictionary) -> void:
 				view.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
 			else:
 				view.use_taa = true
-	var env: Environment = main.daylight.env
 	env.ssao_enabled = v.corners > 0
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_HIGH if v.corners == 2 else RenderingServer.ENV_SSAO_QUALITY_MEDIUM, v.corners < 2, 0.5, 2, 50.0, 300.0)
+	env.volumetric_fog_enabled = v.mist > 0
+	if v.mist:
+		RenderingServer.environment_set_volumetric_fog_volume_size(MIST[v.mist].x, MIST[v.mist].y)
+		RenderingServer.environment_set_volumetric_fog_filter_active(true)
+	env.ssr_enabled = v.mirror > 0
+	RenderingServer.environment_set_ssr_half_size(v.mirror < 2)
 	if _blur == null:
 		_blur = MotionBlur.new()
 		var c := Compositor.new()

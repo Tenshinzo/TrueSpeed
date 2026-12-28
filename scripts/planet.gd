@@ -88,6 +88,8 @@ var _max_depth := 9
 var _max_tasks := 4
 var _submerged := false
 var ground_material: ShaderMaterial
+var _sea_face := -1
+var _sea_at := Vector3.ZERO
 var cut_material: ShaderMaterial     ## lässt den Boden dort weg, wo eine Autobahnröhre hindurchführt
 var grass_material: ShaderMaterial
 var _tree_meshes: Array = []        ## nahe und ferne Fassung aller Bäume
@@ -162,6 +164,18 @@ func set_submerged(on: bool) -> void:
 		_submerged = on
 		ground_material.set_shader_parameter("submerged", on)
 		cut_material.set_shader_parameter("submerged", on)
+
+
+## Richtungen der Wellen auf der Würfelseite unter der Kamera
+func _aim_sea(up: Vector3) -> void:
+	var face := _cell_of(up, 0).x
+	if face == _sea_face and up.distance_to(_sea_at) < 0.002:
+		return
+	_sea_face = face
+	_sea_at = up
+	for m: ShaderMaterial in [ground_material, cut_material]:
+		m.set_shader_parameter("sea_u", (AXIS_U[face] - up * AXIS_U[face].dot(up)).normalized())
+		m.set_shader_parameter("sea_v", (AXIS_V[face] - up * AXIS_V[face].dot(up)).normalized())
 
 
 ## Gleiche Landschaft, aber ohne die Berge über den Tunneln. Danach richtet sich die Autobahn.
@@ -344,6 +358,7 @@ func update_around(p: Vector3, velocity: Vector3, delta: float) -> void:
 	if _clock >= _next_scan:
 		_next_scan = _clock + 0.07
 		_scan(velocity.length())
+		_aim_sea(up_at(p))
 	_start_tasks()
 
 

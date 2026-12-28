@@ -74,6 +74,10 @@ sky_night={
 "type": "float",
 "value": 0.0
 }
+sea_state={
+"type": "vec3",
+"value": Vector3(0, 1800, 0)
+}
 haven={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

@@ -102,6 +102,18 @@ func forget() -> void:
 		_file.save(save_path)
 
 
+func knows(id: String) -> bool:
+	return _known.has(id)
+
+
+## Merkt sich etwas ohne eigenen Text.
+func learn(id: String) -> void:
+	_known[id] = true
+	_file.set_value("gesehen", id, true)
+	if save_path:
+		_file.save(save_path)
+
+
 func showing() -> String:
 	return _now.get("id", "")
 

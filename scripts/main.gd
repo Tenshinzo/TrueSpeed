@@ -37,7 +37,12 @@ var cities := Cities.new()
 var world := World.new()
 var graphics := Graphics.new()
 var benchmark := Benchmark.new()
+var motes := Motes.new()
+var intro := Intro.new()
+var clicks := Clicks.new()
+var _first_start := false
 var _moved := Vector3.ZERO       ## Verschiebung des Ursprungs seit dem letzten Bild
+var _eye := Vector3.ZERO         ## Kamera im letzten Bild
 var _amounts := {}               ## Teilchen bei voller Einstellung
 var _city_beam: MeshInstance3D   ## Lichtsäule über dem nächsten Ziel in der Stadt
 var _city_goal := Vector3.ZERO   ## Punkt, den das Spiel selbst gesetzt hat
@@ -163,10 +168,18 @@ func _ready() -> void:
 	add_child(graphics)
 	graphics.fps_label = hud.fps
 	graphics.apply()
+	motes.planet = planet
+	add_child(motes)
 	benchmark.main = self
 	benchmark.graphics = graphics
 	add_child(benchmark)
 	benchmark.finished.connect(_on_tested)
+	add_child(intro)
+	add_child(clicks)
+	hud.menu.visibility_changed.connect(func() -> void: clicks.swing(hud.menu.visible))
+	hud._globe_back.visibility_changed.connect(func() -> void: clicks.swing(hud.map_open))
+	intro.finished.connect(_on_intro_over)
+	hud.menu.intro_picked.connect(_play_intro)
 
 	planet.shifted.connect(_on_shifted)
 	runner.stepped.connect(sounds.step)
@@ -204,7 +217,29 @@ func _ready() -> void:
 			_spawn(world.where)
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		if not graphics.values.tested and DisplayServer.get_name() != "headless":
+			_first_start = true
 			_test_pc.call_deferred()
+		elif not hud.guide.knows("intro") and DisplayServer.get_name() != "headless":
+			_play_intro.call_deferred()
+
+
+# --- Vorgeschichte ----------------------------------------------------------------
+
+func _play_intro() -> void:
+	if net.active():
+		hud.toast("Leave the world first, the intro stops your game")
+		return
+	hud.open_menu(false)
+	hud.visible = false
+	music.hush(true)
+	intro.run()
+
+
+func _on_intro_over() -> void:
+	hud.guide.learn("intro")
+	hud.visible = true
+	music.hush(false)
+	hud.toast("STAY IN THE LIGHT", Beacon.FIRE)
 
 
 # --- Grafik ----------------------------------------------------------------------
@@ -220,6 +255,15 @@ func _test_pc() -> void:
 func _on_tested(found: Dictionary, report: String) -> void:
 	# Wer abbricht, wird nicht bei jedem Start wieder gefragt.
 	graphics.values.tested = true
+	if _first_start:
+		# Beim ersten Start zählt der gemessene Vorschlag sofort, danach beginnt die Geschichte.
+		_first_start = false
+		graphics.values.merge(found, true)
+		graphics.apply()
+		graphics.changed.emit()
+		graphics.store()
+		_play_intro()
+		return
 	graphics.store()
 	hud.open_menu(true)
 	hud.menu.propose(found, report)
@@ -398,7 +442,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not bot.is_valid() and not hud.busy() and not benchmark.running:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not bot.is_valid() and not hud.busy() and not benchmark.running and not intro.running:
 		hud.open_menu(true)
 	elif what == NOTIFICATION_PREDELETE and roads:
 		# Noch nicht gebaute Highways hängen nirgends im Baum.
@@ -410,8 +454,10 @@ func _notification(what: int) -> void:
 func _process(delta: float) -> void:
 	if benchmark.running:
 		return
+	if hud.menu.visible or intro.running:
+		music.calm_down(delta)
 	# Allein hält das offene Menü die Welt an, mit Mitspielern läuft sie weiter.
-	var halted := not bot.is_valid() and net.state == Net.SOLO and (hud.menu.visible or hud.map_open)
+	var halted := not bot.is_valid() and net.state == Net.SOLO and (hud.menu.visible or hud.map_open or intro.running)
 	sounds.hush(halted)
 	ambience.hush(halted)
 	if halted:
@@ -434,6 +480,8 @@ func _process(delta: float) -> void:
 	if cam.compositor:
 		for e: MotionBlur in cam.compositor.compositor_effects:
 			e.feed(cam, runner.position + runner.up * 0.9, _moved, delta)
+	motes.update(cam.position, runner, cam.position - _eye + _moved, _light, 1.0 - smoothstep(-0.05, 0.12, daylight.sun_dir.dot(runner.up)), delta)
+	_eye = cam.position
 	_moved = Vector3.ZERO
 	var eye := planet.altitude(cam.position)
 	planet.set_submerged(eye < -0.5)

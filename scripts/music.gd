@@ -37,6 +37,24 @@ func _ready() -> void:
 	_player.play()
 
 
+## Die Vorgeschichte hat ihre eigene Musik. Danach beginnt das Hauptthema von vorn, nur mit der Fläche.
+func hush(on: bool) -> void:
+	_player.stream_paused = on
+	if not on:
+		_player.play()
+		_still = 0.0
+		_rest = 1.0
+		for i in _level.size():
+			_level[i] = 0.0
+
+
+## Im Menü bleibt nur die ruhige Seite der Musik stehen.
+func calm_down(delta: float) -> void:
+	for i in [2, 3, 4, 5]:
+		_level[i] = move_toward(_level[i], 0.0, delta * 0.45)
+		_streams.set_sync_stream_volume(i, linear_to_db(maxf(_level[i], 0.001)))
+
+
 ## kmh = Tempo, flow und dark von 0 bis 1
 static func mix(kmh: float, flow: float, dark: float, course := false) -> Array[float]:
 	var day := cos(dark * PI * 0.5)

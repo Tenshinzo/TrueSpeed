@@ -11,14 +11,14 @@ const SETTLE := 0.35
 
 ## Zwischenstufen von schwach nach stark, jeweils nur die Änderungen zur Stufe davor
 const STEPS: Array[Dictionary] = [
-	{distance = 0, detail = 0, grass = 1, shadows = 0, corners = 0, particles = 0, smoothing = 1, blur = 0, scale = 50.0},
+	{distance = 0, detail = 0, grass = 1, shadows = 0, corners = 0, particles = 0, smoothing = 1, blur = 0, water = 0, mist = 0, mirror = 0, scale = 50.0},
 	{scale = 67.0, smoothing = 2},
-	{distance = 1, detail = 1, grass = 2, shadows = 1, particles = 1, blur = 1},
-	{corners = 1, detail = 2, distance = 2, particles = 2},
-	{shadows = 2, grass = 3, blur = 2},
-	{scale = 77.0},
-	{distance = 3, detail = 3, grass = 4, shadows = 3, blur = 3},
-	{corners = 2, scale = 100.0, smoothing = 3},
+	{distance = 1, detail = 1, grass = 2, shadows = 1, particles = 1, blur = 1, water = 1},
+	{corners = 1, detail = 2, distance = 2, particles = 2, mist = 1},
+	{shadows = 2, grass = 3, blur = 2, water = 2},
+	{scale = 77.0, mist = 2, mirror = 1},
+	{distance = 3, detail = 3, grass = 4, shadows = 3, blur = 3, water = 3, mist = 3},
+	{corners = 2, scale = 100.0, smoothing = 3, mirror = 2},
 ]
 
 var running := false

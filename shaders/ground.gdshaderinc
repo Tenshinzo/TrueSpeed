@@ -18,6 +18,34 @@ float turned(vec2 uv, vec2 k) {
 	return texture(noise_tex, vec2(uv.x * k.x - uv.y * k.y, uv.x * k.y + uv.y * k.x)).r;
 }
 
+// Seegang: Weltzeit in Sekunden, Länge des Tages, Reichweite der echten Wellen in Metern
+global uniform vec3 sea_state;
+const vec4 WAVE[4] = vec4[](vec4(0.83, 0.55, 88.0, 0.42), vec4(-0.38, 0.92, 53.0, 0.27), vec4(0.97, -0.26, 31.0, 0.15), vec4(-0.72, -0.69, 19.0, 0.07));
+
+// Richtungen, in die UV auf der Würfelseite der Kamera wächst
+uniform vec3 sea_u = vec3(1.0, 0.0, 0.0);
+uniform vec3 sea_v = vec3(0.0, 0.0, 1.0);
+
+// Große Wellen: Höhe und Steigung in beide Richtungen. Alle Spieler sehen dieselben, denn sie hängen nur an Ort und Weltzeit.
+vec3 swell(vec2 uv) {
+	vec2 p = uv * 195.3;
+	vec3 y = vec3(0.0);
+	for (int i = 0; i < 4; i++) {
+		float k = 6.28318 / WAVE[i].z;
+		// Ganze Zahl von Schwingungen pro Tag, damit am Tageswechsel nichts springt
+		float beat = floor(sqrt(9.8 * k) * sea_state.y / 6.28318 + 0.5) * 6.28318 / sea_state.y;
+		float a = dot(p, WAVE[i].xy) * k + sea_state.x * beat;
+		y += vec3(sin(a), cos(a) * k * WAVE[i].xy) * WAVE[i].w;
+	}
+	return y;
+}
+
+// Wie viel davon hier ankommt: nichts am Ufer, an den Rändern der Würfelseiten und in der Ferne
+float swell_share(vec2 uv, float h, float dist) {
+	vec2 rim = min(uv, 256.0 - uv);
+	return smoothstep(-1.0, -11.0, h) * smoothstep(0.05, 0.6, min(rim.x, rim.y)) * (1.0 - smoothstep(sea_state.z * 0.45, sea_state.z + 0.01, dist));
+}
+
 uniform bool submerged = false;   // Kamera unter Wasser: Meeresfläche und ihre Kachelränder ausblenden
 #ifdef CUT
 varying vec2 road;   // Meter neben und über der Autobahn
@@ -29,6 +57,11 @@ void vertex() {
 #endif
 	if (submerged && UV2.x < 0.0) {
 		VERTEX = vec3(0.0);
+	} else if (UV2.x < -1.0 && sea_state.z > 1.0) {
+		// Auch im Schattendurchgang zählt der Abstand zur Kamera, nicht zur Sonne.
+		float away = distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+		// Unter dem Board bleibt das Wasser flacher, denn gefahren wird auf der glatten Fläche.
+		VERTEX += NORMAL * swell(UV).x * swell_share(UV, UV2.x, away) * mix(0.12, 1.0, smoothstep(9.0, 34.0, away));
 	}
 }
 
@@ -106,12 +139,18 @@ void fragment() {
 		float w2 = turned(UV - TIME * 0.0016, vec2(-4.7, 12.1));
 		float w3 = turned(UV + vec2(-TIME, TIME) * 0.0034, vec2(31.0, 17.0));
 		// Tiefe: am Ufer türkis und durchsichtig, draußen dunkelblau
-		vec3 sea = mix(vec3(0.05, 0.13, 0.27), vec3(0.08, 0.27, 0.38), smoothstep(-60.0, -14.0, h));
-		sea = mix(sea, vec3(0.20, 0.50, 0.52), smoothstep(-16.0, -2.0, h));
+		vec3 sea = mix(vec3(0.03, 0.26, 0.46), vec3(0.10, 0.38, 0.52), smoothstep(-60.0, -14.0, h));
+		sea = mix(sea, vec3(0.20, 0.56, 0.57), smoothstep(-16.0, -2.0, h));
 		sea = mix(sea, sand * vec3(0.65, 0.85, 0.85), smoothstep(-2.6, -0.1, h) * 0.75);
 		float wave = (w1 + w2) * 0.5;
 		// Kleine Schaumkämme draußen, eine laufende Brandung am Ufer
+		float share = swell_share(UV, h, dist);
+		vec3 roll = swell(UV) * share;
+		float big = roll.x;
 		float caps = smoothstep(0.66, 0.74, wave * 0.75 + w3 * 0.25) * fade * 0.5;
+		// Auf den Kämmen der großen Wellen bricht das Wasser, und Licht scheint türkis hindurch.
+		caps = max(caps, smoothstep(0.62, 0.86, big + (w3 - 0.5) * 1.1 + (w2 - 0.5) * 0.6) * 0.8);
+		sea = mix(sea, vec3(0.16, 0.56, 0.60), clamp(big * 0.6, 0.0, 0.5));
 		float surge = sin(TIME * 0.9 + h * 2.4 + w1 * 5.0) * 0.5 + 0.5;
 		float foam = smoothstep(-2.4, -0.1, h) * smoothstep(0.45, 0.75, surge * 0.6 + w3 * 0.55);
 		foam = max(foam, smoothstep(-0.5, 0.0, h + (w3 - 0.5) * 0.7));
@@ -122,10 +161,19 @@ void fragment() {
 		vec3 side = normalize(cross(up, vec3(0.0, 0.0, 1.0) + up * 0.01));
 		vec3 fore = cross(side, up);
 		vec2 tilt = (vec2(w1 - w2, w3 - w1) * 0.16 + vec2(w3 - 0.5, w2 - w3) * 0.10) * mix(0.25, 1.0, fade);
-		NORMAL = normalize(mix(NORMAL, up + side * tilt.x + fore * tilt.y, water));
+		vec3 calm = up + side * tilt.x + fore * tilt.y;
+		vec3 slope = sea_u * roll.y + sea_v * roll.z;
+		calm -= (VIEW_MATRIX * vec4(slope, 0.0)).xyz * 1.6;
+		NORMAL = normalize(mix(NORMAL, calm, water));
 	}
 	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	ALBEDO = shaded(lin(c), big_shade);
 	SPECULAR = mix(0.25, 0.5, water);
 	SKY_LIGHT
+	if (water > 0.5) {
+		// Wasser spiegelt nie den Boden: Was unter den Horizont zeigt, trifft die nächste Welle und dann den Himmel.
+		vec3 back = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		back += sky_up * (abs(dot(back, sky_up)) + 0.22 - dot(back, sky_up));
+		RADIANCE = vec4(sky_at(normalize(back), ROUGHNESS), 1.0);
+	}
 }
