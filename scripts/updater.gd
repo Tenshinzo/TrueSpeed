@@ -39,6 +39,9 @@ static func can_install() -> bool:
 func _ready() -> void:
 	add_child(_http)
 	_http.timeout = 15.0
+	# Eigener Thread und große Stücke: Sonst hinge die Geschwindigkeit an der Bildrate.
+	_http.use_threads = true
+	_http.download_chunk_size = 1024 * 1024
 	_clean_up()
 	if DisplayServer.get_name() != "headless":
 		check()
@@ -134,6 +137,7 @@ func install() -> void:
 				_fail(why)
 			else:
 				state = READY
+				print("Update auf %s eingebaut" % version)
 				changed.emit()
 		DirAccess.remove_absolute(file), CONNECT_ONE_SHOT)
 	if _http.request(_url, ["User-Agent: TrueSpeed"]) != OK:
@@ -142,6 +146,7 @@ func install() -> void:
 
 func _fail(why: String) -> void:
 	problem = why
+	push_warning("Update auf %s: %s" % [version, why])
 	state = FAILED
 	changed.emit()
 
