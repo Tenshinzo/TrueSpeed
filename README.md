@@ -159,6 +159,8 @@ All text shown in the game is in English. Comments in the code are in German.
 `godot --headless --path . -s tests/city.gd` checks Light Anchors, Lighthouse, Seal and saving.
 `godot --headless --fixed-fps 60 --path . -s tests/start.gd` starts a new world and travels to the first city.
 `tests/net.gd` needs two processes at once, one with `-- host` and one with `-- gast`.
+`tests/pair.gd` works the same way and checks everything two players can do together.
+`godot --headless --path . -s tests/sound.gd` measures the loudness of all sounds.
 
 ## Release a new version
 
