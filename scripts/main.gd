@@ -40,6 +40,7 @@ var benchmark := Benchmark.new()
 var motes := Motes.new()
 var intro := Intro.new()
 var clicks := Clicks.new()
+var lessons := Lessons.new()
 var _first_start := false
 var _moved := Vector3.ZERO       ## Verschiebung des Ursprungs seit dem letzten Bild
 var _eye := Vector3.ZERO         ## Kamera im letzten Bild
@@ -162,6 +163,7 @@ func _ready() -> void:
 	_build_team()
 	_build_master()
 	hud.guide.cam = cam
+	lessons.setup(self)
 	if not bot.is_valid():
 		graphics.load_file()
 	add_child(hud)
@@ -504,6 +506,7 @@ func _process(delta: float) -> void:
 	fade.update(delta)
 	world.update(delta)
 	_guide_goal(delta)
+	lessons.update(delta)
 	net.update(delta, cam.position)
 	courier.update(delta)
 	finds.sun_lon = daylight.sun_lon

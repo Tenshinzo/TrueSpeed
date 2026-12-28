@@ -206,14 +206,6 @@ func meets_ground(phi: float, reach: float) -> bool:
 	return false
 
 
-## Unter Wasser oder im Berg: 1 = Meer, 2 = Fels, 0 = im Freien
-func surroundings(phi: float) -> int:
-	var i := roundi(fposmod(phi / TAU, 1.0) * SAMPLES) % SAMPLES
-	if _ground[i] > _heights[i] + 14.0:
-		return 2
-	return 1 if _heights[i] < -14.0 else 0
-
-
 ## Steckt ein Punkt in der Röhre? xyz = Richtung nach außen, w = Tiefe in Metern
 func solid_at(up: Vector3, height: float) -> Vector4:
 	var side := side_distance(up)

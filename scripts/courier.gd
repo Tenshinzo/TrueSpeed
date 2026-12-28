@@ -210,10 +210,6 @@ func aim_at(i: int) -> void:
 	changed.emit()
 
 
-func has_trait(t: StringName) -> bool:
-	return parcels.any(func(o: Dictionary) -> bool: return t in o.traits)
-
-
 func update(delta: float) -> void:
 	# Mit Fracht gesprungen: Der Weg zählt nicht mehr ganz.
 	if _last != Vector3.ZERO and _last.angle_to(runner.up) * Planet.RADIUS > JUMP:

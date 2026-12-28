@@ -28,11 +28,13 @@ const HELP := [
 	["S and drift key", "Emergency stop. S alone brakes gently and never harms a package"],
 	["E or mouse wheel", "Shift up"],
 	["Q", "Shift down"],
-	["Space", "Jump, climb in flight"],
+	["Space", "Jump, push off a wall, climb in flight"],
 	["Ctrl or right mouse button", "Downhill: surf the slope. In the air: land sooner. In flight: descend"],
 	["F", "Auto ride"],
-	["M", "World map, right click there sets a waypoint"],
-	["G", "Talk to a client, deliver packages"],
+	["M", "World map, right click there sets a waypoint. Highways are built there too"],
+	["Drift key in the air", "Tricks: A or D spins, S backflip, Space front flip. Finish before you land"],
+	["G", "Do what the line above your energy says: jobs, collect, workshop, read, start"],
+	["H", "Share energy with a friend next to you, or pull them back when they fade"],
 	["I", "Inventory with money and packages"],
 	["R", "On a track: try again. Elsewhere: back to your last safe place, only from the light"],
 	["Enter or T", "Write in chat"],
@@ -195,11 +197,6 @@ func open(on: bool) -> void:
 		_test.button_pressed = false
 		_store_profile()
 	_search()
-
-
-## true, solange in einem Textfeld geschrieben wird
-func writing() -> bool:
-	return visible and (get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit)
 
 
 func _process(delta: float) -> void:
