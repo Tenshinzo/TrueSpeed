@@ -13,7 +13,7 @@ void fragment() {
 	float frame = max(rib, beam) * (1.0 - smoothstep(900.0, 2500.0, dist) * 0.7);
 	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	if (!FRONT_FACING) NORMAL = -NORMAL;
-	float edge = pow(1.0 - abs(dot(NORMAL, VIEW)), 4.0);
+	float edge = pow(max(1.0 - abs(dot(NORMAL, VIEW)), 0.0), 4.0);
 	ALBEDO = shaded(lin(mix(vec3(0.62, 0.82, 0.90), vec3(0.80, 0.77, 0.74), frame)), big_shade);
 	ALPHA = clamp(mix(0.05 + edge * 0.22, 0.95, frame), 0.0, 1.0) * COLOR.a;
 	ROUGHNESS = mix(0.08, 0.5, frame);

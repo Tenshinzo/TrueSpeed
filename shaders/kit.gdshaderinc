@@ -66,15 +66,18 @@ void fragment() {
 	metal *= 1.0 - d * 0.8;
 	rough = mix(rough, 0.9, d);
 	float near = 1.0 - smoothstep(12.0, 60.0, dist);
-	if (near > 0.0 && kind_b.x > 0.02) {
-		// Feine Unebenheit aus der Änderung des Rauschens am Bildschirm
-		vec3 px = dFdx(VERTEX);
-		vec3 py = dFdy(VERTEX);
-		vec3 r1 = cross(py, NORMAL);
-		vec3 r2 = cross(NORMAL, px);
-		float det = dot(px, r1);
-		vec3 g = sign(det) * (dFdx(n2) * r1 + dFdy(n2) * r2);
-		NORMAL = normalize(abs(det) * NORMAL - clamp(g * kind_b.x * 0.10, -abs(det), abs(det)) * near);
+	// Feine Unebenheit aus der Änderung des Rauschens am Bildschirm. Ableitungen nie in ein if, siehe ground.gdshaderinc
+	vec3 px = dFdx(VERTEX);
+	vec3 py = dFdy(VERTEX);
+	float n2x = dFdx(n2);
+	float n2y = dFdy(n2);
+	vec3 r1 = cross(py, NORMAL);
+	vec3 r2 = cross(NORMAL, px);
+	float det = dot(px, r1);
+	vec3 rough_n = abs(det) * NORMAL - clamp(sign(det) * (n2x * r1 + n2y * r2) * kind_b.x * 0.10, -abs(det), abs(det)) * near;
+	float rough_l = dot(rough_n, rough_n);
+	if (near > 0.0 && kind_b.x > 0.02 && rough_l > 1e-14 && rough_l < 1e12) {
+		NORMAL = rough_n / sqrt(rough_l);
 	}
 	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	ALBEDO = shaded(c, big_shade);

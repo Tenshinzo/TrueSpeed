@@ -19,7 +19,7 @@ global uniform vec3 sky_glow;         // Farbe rund um die Sonne
 global uniform float sky_night;
 varying float big_shade;
 
-vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+vec3 lin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
 // 1 = im Schatten eines Berges, unter 0 = im Licht eines Leuchtturms
 float shade_at(vec3 world) {

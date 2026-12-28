@@ -9,7 +9,7 @@ void vertex() { glow = CUSTOM0.z * 255.0 / 12.0; }
 
 void fragment() {
 	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
-	float edge = pow(1.0 - abs(dot(NORMAL, VIEW)), 3.0);
+	float edge = pow(max(1.0 - abs(dot(NORMAL, VIEW)), 0.0), 3.0);
 	ALBEDO = lin(COLOR.rgb);
 	ALPHA = clamp(COLOR.a + edge * 0.5, 0.0, 1.0);
 	METALLIC = 0.3;

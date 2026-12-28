@@ -121,17 +121,23 @@ void fragment() {
 	float rough = mix(0.95, 0.62, white);
 
 	float water = smoothstep(0.08, -0.08, h);
-	if (near > 0.0 && water < 1.0) {
-		// Unebenheit aus dem Rauschen, damit das Licht auch in der Fläche spielt
-		vec3 px = dFdx(VERTEX);
-		vec3 py = dFdy(VERTEX);
-		vec3 r1 = cross(py, NORMAL);
-		vec3 r2 = cross(NORMAL, px);
-		float det = dot(px, r1);
-		float bump = fine * 0.5 * near + grain * 0.10 * close;
-		float deep = mix(mix(mix(0.5, 0.16, dry), 1.5, steep), 0.18, white);
-		vec3 g = sign(det) * (dFdx(bump) * r1 + dFdy(bump) * r2) * deep;
-		NORMAL = normalize(abs(det) * NORMAL - clamp(g, -abs(det) * 0.9, abs(det) * 0.9));
+	// Die Ableitungen stehen mit Absicht außerhalb jeder Verzweigung: Am Rand eines if sind sie auf echten
+	// Grafikkarten Zufallswerte, das ergab eine schwarz-weiße Linie in 420 m Abstand rund um den Spieler.
+	vec3 px = dFdx(VERTEX);
+	vec3 py = dFdy(VERTEX);
+	float bump = fine * 0.5 * near + grain * 0.10 * close;
+	float bump_x = dFdx(bump);
+	float bump_y = dFdy(bump);
+	// Unebenheit aus dem Rauschen, damit das Licht auch in der Fläche spielt
+	vec3 r1 = cross(py, NORMAL);
+	vec3 r2 = cross(NORMAL, px);
+	float det = dot(px, r1);
+	float deep = mix(mix(mix(0.5, 0.16, dry), 1.5, steep), 0.18, white) * (1.0 - water);
+	vec3 tilted = sign(det) * (bump_x * r1 + bump_y * r2) * deep;
+	vec3 rough_n = abs(det) * NORMAL - clamp(tilted, -abs(det) * 0.9, abs(det) * 0.9);
+	float rough_l = dot(rough_n, rough_n);
+	if (near > 0.0 && rough_l > 1e-12 && rough_l < 1e12) {
+		NORMAL = rough_n / sqrt(rough_l);
 	}
 	if (water > 0.0) {
 		float fade = 1.0 - smoothstep(150.0, 1400.0, dist);
