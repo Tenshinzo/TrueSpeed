@@ -162,6 +162,8 @@ func _look_for_start() -> void:
 	if runner.gear == Runner.RUN or runner.gear == Runner.FLIGHT or runner.on_rail:
 		return
 	for c: Course in courses.near(runner.up * Planet.RADIUS):
+		if c == courses.bunker:
+			continue
 		var at := c.locate(runner.up)
 		if at and at.over <= 0.0 and at.s < c.start and runner.fwd.dot(c.heading(at.s)) > 0.5:
 			if block.is_valid() and block.call(c) != "":

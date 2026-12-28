@@ -960,6 +960,7 @@ func _build_courier() -> void:
 		hud.toast("%s: %s, %d%% left" % [why, o.name, roundi(o.state)], Hud.PINK))
 	courier.jumped.connect(func() -> void: hud.toast("Jumped with cargo: half pay"))
 	_teach_courier()
+	runner.gear_locked.connect(bunker.explain_lock)
 	runner.flight_denied.connect(func() -> void:
 		hud.toast("This track is board only" if runner.on_trial else "Your cargo is not allowed to fly"))
 

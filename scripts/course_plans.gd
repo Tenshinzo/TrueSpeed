@@ -15,7 +15,7 @@ class_name CoursePlans
 const BUNKER := {id = "bunker", title = "Runner Bunker", town = -1, pole = true, par = 200.0, lit = true, plan = [
 	["straight", 12], ["gate"],
 	["straight", 260], ["gate"],
-	["turn", 62, 150, 20], ["straight", 30], ["turn", -62, 150, 20], ["straight", 60], ["gate"],
+	["straight", 40], ["turn", 50, 340, 12], ["straight", 60], ["turn", -50, 340, 12], ["straight", 60], ["gate"],
 	["straight", 200], ["gate"],
 	["straight", 70], ["turn", 150, 105, 22], ["straight", 110], ["gate"],
 	["straight", 80], ["jump", 8.0, 40, 150], ["straight", 60], ["gate"],

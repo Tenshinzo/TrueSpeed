@@ -350,6 +350,34 @@ func deck(d: Vector3) -> float:
 	return surface(at)
 
 
+## Halbe Breite des Gewölbes am Boden. Neben einer Fahrwand rückt es nach außen.
+func vault_half(i: int) -> float:
+	var walled := vault_walled(i)
+	return half[i] + (6.0 + 9.0 * walled if lit else 1.5 + 5.0 * walled)
+
+
+func vault_walled(i: int) -> float:
+	var walled := 0.0
+	for k in range(maxi(0, i - 6), mini(wall.size(), i + 7)):
+		if wall[k]:
+			walled = maxf(walled, 1.0 - absf(k - i) / 7.0)
+	return walled
+
+
+func vault_high(i: int) -> float:
+	return ROOF + (13.0 + 6.0 * vault_walled(i) if lit else 4.0)
+
+
+func vault_deep() -> float:
+	return 16.0 if lit else 7.0
+
+
+## So weit darf eine Kamera h Meter über der Fahrbahn zur Seite, ohne das Gewölbe zu berühren.
+func room(i: int, h: float) -> float:
+	var y := clampf((h + vault_deep() + 0.6) / (vault_high(i) * 0.97), 0.0, 1.0)
+	return vault_half(i) * 0.97 * sqrt(1.0 - y * y) - 0.6
+
+
 func half_at(s: float) -> float:
 	return half[clampi(roundi(s / STEP), 0, half.size() - 1)]
 

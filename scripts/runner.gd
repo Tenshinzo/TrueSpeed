@@ -9,6 +9,7 @@ signal stepped
 signal gear_changed(from: int, to: int, perfect: bool)
 signal shift_denied(needed: float)
 signal flight_denied                      ## Fracht muss am Boden bleiben
+signal gear_locked                        ## dieser Gang kommt erst später in der Einführung
 signal boomed
 signal splashed(speed: float)
 signal rail_changed(on: bool)
@@ -90,6 +91,7 @@ var dive_held := false
 var drift_held := false
 var burden := 0.0                    ## Fracht: 0 = leicht, 1 = so träge wie möglich
 var no_flight := false               ## Fracht darf nicht fliegen
+var gear_limit := FLIGHT             ## höchster erlaubter Gang, in der Einführung weniger
 var on_trial := false                ## im Zeitlauf bleibt es beim Board
 var rough := false                   ## neben der Strecke: im Zeitlauf bremst der Boden
 
@@ -283,8 +285,16 @@ func launch(g: int, v: float) -> void:
 
 # --- Schalten ---------------------------------------------------------------
 
+## Darf es hier überhaupt noch einen Gang höher gehen? Das Tempo zählt dabei nicht.
+func can_go_higher() -> bool:
+	return gear < gear_limit and not on_track() and not (gear == BIKE and no_flight) and not (gear >= BOARD and on_trial)
+
+
 func shift_up() -> void:
 	if swimming or down() or gear >= FLIGHT or shift_cooldown > 0.0:
+		return
+	if gear >= gear_limit:
+		gear_locked.emit()
 		return
 	if on_trial and gear >= BOARD:
 		flight_denied.emit()
@@ -375,7 +385,7 @@ func spring(delta: float) -> void:
 
 ## Der Extraschub zählt nur, wenn man die Schwelle gerade erst durch Beschleunigen erreicht hat.
 func _update_shift_window(delta: float) -> void:
-	if gear >= FLIGHT or gear == RUN or (gear == BIKE and no_flight) or on_trial:
+	if gear == RUN or not can_go_higher():
 		shift_ready = -1.0
 		return
 	var ready: bool = speed >= GEARS[gear + 1].ab

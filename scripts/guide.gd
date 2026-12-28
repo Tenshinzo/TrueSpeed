@@ -316,7 +316,7 @@ func _teach() -> void:
 		var from := r.gear
 		var still := func() -> bool: return r.gear == from and r.shift_ready >= 0.0
 		if from == Runner.BOARD:
-			_first("bike", "Fast enough to shift! Press E and your board turns into a bike. Hit the moment just right for an extra boost.",
+			_first("bike", "Fast enough to shift! Press E and your board turns into a bike. Do it while the marker crosses the bright zone and you get an extra boost.",
 				func() -> bool: return r.gear >= Runner.BIKE, still)
 		elif r.no_flight:
 			pass

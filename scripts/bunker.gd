@@ -9,6 +9,9 @@ signal finished(skipped: bool, fresh: bool)
 const KNOWN := "bunker"          ## Merker im Guide: geschafft oder übersprungen
 const ENTRY := 24.0              ## Startplatz in Metern
 const HALT := 5.0                ## so weit vor einer Tür ist Schluss
+## Neustart je Halle: Meter hinter ihrer Eingangstür (davor, wenn die Übung Anlauf braucht) und Tempo in m/s
+const RUN_UP: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2(8, 22), Vector2(8, 12), Vector2(8, 32), Vector2(-60, 42),
+	Vector2(8, 34), Vector2(-50, 46), Vector2(8, 24), Vector2(8, 24)]
 const LEAST := 0.18              ## Energie, unter die man hier nicht fällt
 const DONE_TIPS: Array[String] = ["start", "board", "bike", "abheben", "drift", "bremsen", "luft", "karte", "energie", "surfen", "schub",
 	"landung", "schatten", "wand", "stadt"]
@@ -35,7 +38,7 @@ const LESSONS: Array[Dictionary] = [
 	{goal = "Cross the dark hall", pages = [
 		{title = "Light is life", clip = "energy", text = "The yellow bar is your energy. Sunlight fills it, and so does every technique. In the dark it drains, and at zero you fade: you wake up at the last bright place and your cargo stays behind.\n\nThe lamps ahead are out. Ride through before the bar is empty."}]},
 	{goal = "Shift up to the bike", pages = [
-		{title = "Shifting up", clip = "shift", text = "The bar at the bottom right fills with your speed. When it lights up, press E and your board turns into a bike. Press right as it flashes for an extra boost. Q shifts down.", keys = [["E", "shift up"], ["Q", "shift down"]]}]},
+		{title = "Shifting up", clip = "shift", text = "A bar in the middle fills as you get faster. When it reaches the bright zone, press E and your board turns into a bike.\n\nHit E before the marker has crossed the zone and you get an extra boost. Too late? You can still shift, just without the boost.", keys = [["E", "shift up"], ["Q", "shift down"]]}]},
 ]
 const OUTSIDE := [
 	{title = "Flying", clip = "fly", text = "The same bar takes you into the air: above 1,150 km/h the bike turns into a jet. Techniques and a full energy bar get you there. Too slow, and it folds back into a bike.", keys = [["E", "take off"], ["Space", "climb"], ["Ctrl", "dive"], ["A / D", "turn"]]},
@@ -120,11 +123,24 @@ func skip() -> void:
 		_finish(true)
 
 
-## Taste R: zurück an den Anfang des Abschnitts
+## Taste R: zurück an den Anfang der Halle, wo nötig mit Anlauf aus der Halle davor
 func retry() -> void:
 	_event.clear()
 	_part = 0.0
-	_place_at(ENTRY if step <= 0 else course.gates[step - 1] + 8.0, Runner.RUN if step <= 1 else Runner.BOARD)
+	if step <= 1:
+		_place_at(ENTRY if step <= 0 else course.gates[0] + 8.0, Runner.RUN)
+		return
+	_place_at(course.gates[step - 1] + RUN_UP[step].x, Runner.BOARD)
+	main.runner.speed = RUN_UP[step].y
+
+
+## Höchster Gang, den die Halle schon kennt
+func _limit() -> int:
+	return Runner.RUN if step <= 0 else (Runner.BOARD if step < LESSONS.size() - 1 else Runner.BIKE)
+
+
+func explain_lock() -> void:
+	main.hud.toast("Walk to the door first" if step <= 0 else ("The bike comes in the last hall" if step < LESSONS.size() - 1 else "Flying has to wait until you are outside"))
 
 
 func goal() -> String:
@@ -224,7 +240,7 @@ func update(delta: float) -> void:
 		return
 	_told -= delta
 	var r: Runner = main.runner
-	r.no_flight = true
+	r.gear_limit = _limit() if not _out else Runner.BIKE
 	var at := course.locate(r.up)
 	var s := at.s if at else 0.0
 	for i in _doors.size():
@@ -298,7 +314,7 @@ func leave() -> void:
 	card.close()
 	main.hud.guide.hushed = false
 	main.hud.sort_mouse()
-	main.runner.no_flight = false
+	main.runner.gear_limit = Runner.FLIGHT
 
 
 func _finish(skipped: bool) -> void:

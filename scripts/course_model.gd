@@ -151,19 +151,15 @@ static func _make_vault(center: PackedFloat64Array, c: Course, from: int, to: in
 	for i in range(from, to + 1):
 		var a := c.yaw[i]
 		var side := Vector2(cos(a), sin(a))
-		# Neben einer Fahrwand rückt das Gewölbe nach außen.
-		var walled := 0.0
-		for k in range(maxi(0, i - 6), mini(c.wall.size(), i + 7)):
-			if c.wall[k]:
-				walled = maxf(walled, 1.0 - absf(k - i) / 7.0)
-		var w := c.half[i] + 1.5 + (13.0 if c.lit else 5.0) * walled
+		var w := c.vault_half(i)
+		var high := c.vault_high(i)
 		for shell in 2:
 			for j in SIDES + 1:
 				var k := PI * j / SIDES
 				var thick := (0.0 if shell == 0 else 5.5 + 2.5 * sin(i * 1.7 + j * 2.3) + 1.5 * sin(i * 0.6 - j * 1.1))
 				var u := -cos(k) * (w + thick)
 				var d := c.dir_of(c.pos[i] + side * u)
-				var h := c.alt[i] - (16.0 if c.lit else 7.0) + sin(k) * (Course.ROOF + (13.0 + 6.0 * walled if c.lit else 4.0) + thick)
+				var h := c.alt[i] - c.vault_deep() + sin(k) * (high + thick)
 				st.set_uv(Vector2(float(j) / SIDES, i * Course.STEP))
 				st.set_uv2(Vector2(shell, 1.0 if c.dark[mini(from + 1, c.dark.size() - 1)] == 2 else 0.0))
 				st.add_vertex((d * Planet.RADIUS - cv) + d * h)
@@ -191,13 +187,25 @@ static func _make_vault(center: PackedFloat64Array, c: Course, from: int, to: in
 	return node
 
 
-## Boden unter den Lücken des Bunkers, sonst sähe man dort den Schnee
+## Boden des Bunkers neben der Bahn und unter ihren Lücken, sonst sähe man dort den Schnee
 static func _pit(node: Node3D, cv: Vector3, c: Course, from: int, to: int) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ledge := SurfaceTool.new()
+	ledge.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var n := 0
 	for i in range(from, to):
 		if not c.hole[i]:
+			for y: float in [-1.0, 1.0]:
+				var strip: Array[Vector3] = []
+				for k: int in [i, i + 1]:
+					var out := Vector2(cos(c.yaw[k]), sin(c.yaw[k])) * y
+					var high := c.alt_at(k * Course.STEP, c.half[k] * y) - 0.06
+					for x: float in [c.half[k] - 0.3, c.half[k] + 17.0]:
+						var d := c.dir_of(c.pos[k] + out * x)
+						strip.append((d * Planet.RADIUS - cv) + d * high)
+				for x: int in [0, 2, 1, 1, 2, 3]:
+					ledge.add_vertex(strip[x])
 			continue
 		var ends: Array[Vector3] = []
 		for k: int in [i, i + 1]:
@@ -208,13 +216,15 @@ static func _pit(node: Node3D, cv: Vector3, c: Course, from: int, to: int) -> vo
 		for x: int in [0, 2, 1, 1, 2, 3]:
 			st.add_vertex(ends[x])
 		n += 1
-	if n:
+	for part: Array in [[st, Color(0.07, 0.07, 0.10), n], [ledge, Color(0.21, 0.20, 0.23), to - from - n]]:
+		if part[2] == 0:
+			continue
 		var m := MeshInstance3D.new()
-		m.mesh = st.commit()
+		m.mesh = part[0].commit()
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mat.albedo_color = Color(0.07, 0.07, 0.10)
+		mat.albedo_color = part[1]
 		m.material_override = mat
 		node.add_child(m)
 

@@ -18,6 +18,7 @@ var _bump := 0.0
 var _kick := 0.0
 var _slope := 0.0
 var _hill := 0.0                ## Steigung in Blickrichtung
+var _roll := 0.0
 var _lift := 0.0
 
 
@@ -101,12 +102,32 @@ func follow(r: Runner, planet: Planet, delta: float) -> void:
 	var low := planet.floor_alt(eye) + 0.3
 	if planet.altitude(eye) < low and not r.on_rail:
 		eye = planet.at_altitude(eye, low)
-	position = eye
+	position = _inside(focus, eye, r, planet) if not r.on_rail else eye
 	basis = b
 	if not calm:
 		position -= up * _bump
 		var t := Time.get_ticks_msec() * 0.001
 		var shake := _fast * _fast * 0.005 + _kick * 0.008
 		rotate_object_local(Vector3.RIGHT, sin(t * 31.0) * shake)
-		rotate_object_local(Vector3.BACK, sin(t * 23.0) * shake + clampf(r.turn * 0.12, -0.12, 0.12))
+		# In der Kurve neigt sich nur der Runner. Die Kamera deutet es bei hohem Tempo gerade so an.
+		_roll = lerpf(_roll, clampf(r.turn * 0.06, -0.02, 0.02) * smoothstep(50.0, 200.0, s), 1.0 - exp(-3.0 * delta))
+		rotate_object_local(Vector3.BACK, sin(t * 23.0) * shake + _roll)
 	fov = minf(base_fov + (14.0 if calm else 29.0) * _fast, 112.0) + (0.0 if calm else _kick * 9.0)
+
+
+## Unter einem Gewölbe rückt die Kamera so weit heran, dass sie vor der Wand bleibt.
+func _inside(focus: Vector3, eye: Vector3, r: Runner, planet: Planet) -> Vector3:
+	if not planet.courses:
+		return eye
+	for c: Course in planet.courses.near(r.up * Planet.RADIUS):
+		var from := c.locate(r.up)
+		var to := c.locate(planet.up_at(eye))
+		if from == null or to == null or (c.dark[to.i] == 0 and c.dark[from.i] == 0) or from.over > 14.0:
+			continue
+		var room := minf(c.room(from.i, planet.altitude(eye) - c.alt_at(from.s)), c.room(to.i, planet.altitude(eye) - c.alt_at(to.s)))
+		if absf(to.u) <= room:
+			continue
+		var way := to.u - from.u
+		var part := clampf((room * signf(to.u) - from.u) / way, 0.15, 1.0) if absf(way) > 0.05 else 1.0
+		eye = focus.lerp(eye, part)
+	return eye

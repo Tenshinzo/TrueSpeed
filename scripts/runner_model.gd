@@ -176,7 +176,8 @@ func animate(r: Runner, delta: float) -> void:
 	var want_up := r.surface_up
 	_up = _up.lerp(want_up, 1.0 - exp(-10.0 * delta)).normalized()
 	var f := (r.fwd - _up * r.fwd.dot(_up)).normalized()
-	var bank := 0.0 if on_foot else r.turn * (0.7 if r.gear == Runner.BOARD else 1.7)
+	# Im Schritttempo dreht er sich nur, in die Kurve legt er sich erst mit Schwung.
+	var bank := 0.0 if on_foot else r.turn * (0.7 if r.gear == Runner.BOARD else 1.7) * smoothstep(3.0, 30.0, s)
 	var most := 0.6 if r.gear < Runner.BIKE else 1.1
 	_roll = lerpf(_roll, clampf(bank, -most, most) * (1.0 - _brake), 1.0 - exp(-9.0 * delta))
 	var want_pitch := 0.0

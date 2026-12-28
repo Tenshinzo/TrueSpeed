@@ -20,7 +20,7 @@ const TAKES := {
 	surf = {hall = 6, from = 80.0, gear = 1, speed = 52.0, warm = 1.0},
 	wall = {hall = 7, from = 20.0, gear = 1, speed = 52.0, warm = 0.6},
 	energy = {hall = 8, from = 30.0, gear = 1, speed = 22.0, warm = 1.2, hud = true},
-	shift = {hall = 9, from = 150.0, gear = 1, speed = 55.0, warm = 0.5, hud = true},
+	shift = {hall = 9, from = 120.0, gear = 1, speed = 38.0, warm = 0.6, hud = true},
 	fly = {speed = 420.0, height = 260.0, part = 0.3, town = 5},
 	night = {speed = 300.0, height = 900.0, part = 1.02, town = 4},
 	city = {speed = 45.0, height = 0.0, part = 0.97, town = 5},
@@ -154,6 +154,6 @@ func _play(_m: Node, delta: float) -> void:
 			r.drift_held = bend > 0.15 and r.skill.charge < 0.98
 		6: r.dive_held = c.alt_at(at.s + 12.0) - c.alt_at(at.s) < -0.5
 		9:
-			if _time > 0.6 and r.shift_ready >= 0.0 and _take.has("hud"):
+			if _time > 0.6 and r.shift_ready >= 0.4 and _take.has("hud"):
 				r.shift_up()
 	r.move_input = Vector2(w * 0.5 if w and r.airborne else 0.0, gas)

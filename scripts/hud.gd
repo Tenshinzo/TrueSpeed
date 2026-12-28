@@ -52,6 +52,7 @@ var _globe_center := Vector3.UP
 var _globe_north := Vector3.FORWARD
 var _zoom := 1.0
 var _amount := 0.0
+var _timing := 0.0               ## wie sichtbar die Leiste für den Schaltmoment ist
 var _reach := 0.08
 var _shock := 1.0
 var _trail := PackedVector3Array()
@@ -271,18 +272,53 @@ func _draw_dash() -> void:
 	_text(font, Vector2(x0, y - 132), _state_name(), 26, CYAN if r.on_track() else PAPER)
 
 	_draw_next(font, Rect2(x0, y + 38.0, w * 4.0 - 4.0, 26.0))
+	_draw_timing(get_process_delta_time())
 
 	if r.swimming:
 		_prompt(font, "SPACE: get out of the water", PAPER)
 	elif r.down():
 		pass
-	elif r.gear == Runner.RUN and _amount < 0.1:
+	elif r.gear == Runner.RUN and _amount < 0.1 and r.can_go_higher():
 		_prompt(font, "E  HOP ON THE BOARD!", PAPER)
-	elif r.shift_ready >= 0.0 and not (r.on_rail and r.gear == Runner.BIKE):
+	elif r.shift_ready >= 0.0:
 		var fresh := r.shift_ready < r.perfect_window
 		if fresh or fmod(r.shift_ready, 0.7) < 0.45 and r.shift_ready < 6.0:
 			var next: String = Runner.GEARS[r.gear + 1].name
-			_prompt(font, "E  %s!" % next.to_upper(), CYAN if fresh else PAPER)
+			_prompt(font, "E  %s!" % next.to_upper(), CYAN if fresh else PAPER, _above_guide(-84.0) - 44.0)
+
+
+## Große Leiste in der Mitte: lädt sich mit dem Tempo auf. Am Schaltpunkt läuft die Marke durch das helle Feld,
+## und wer dabei schaltet, schaltet perfekt.
+func _draw_timing(delta: float) -> void:
+	var r := runner
+	var show := false
+	var part := 0.0
+	if r.gear > Runner.RUN and r.can_go_higher() and not r.swimming and not r.down():
+		part = r.speed / float(Runner.GEARS[r.gear + 1].ab)
+		show = part > 0.35 and r.shift_ready < r.perfect_window + 2.0
+	_timing = move_toward(_timing, 1.0 if show else 0.0, delta * 5.0)
+	if _timing <= 0.0 or not r.can_go_higher():
+		return
+	const WIDE := 460.0
+	const ZONE := 0.76               ## ab hier beginnt das helle Feld
+	var fresh := r.shift_ready >= 0.0 and r.shift_ready < r.perfect_window
+	var late := r.shift_ready >= r.perfect_window
+	var from := Vector2(-_fx.size.x * 0.5 - WIDE * 0.5, _above_guide(-84.0) - 26.0)
+	var quad := func(a: float, b: float, grow: float) -> PackedVector2Array:
+		return PackedVector2Array([from + Vector2(a * WIDE + 6 - grow, -grow), from + Vector2(b * WIDE + 6 + grow, -grow),
+			from + Vector2(b * WIDE - 6 + grow, 26 + grow), from + Vector2(a * WIDE - 6 - grow, 26 + grow)])
+	var fade := func(c: Color) -> Color: return Color(c, c.a * _timing)
+	_dash.draw_colored_polygon(quad.call(0.0, 1.0, 5.0), fade.call(Color(INK, 0.85)))
+	_dash.draw_colored_polygon(quad.call(ZONE, 1.0, 0.0), fade.call(CYAN if fresh else Color(CYAN, 0.2 if late else 0.45)))
+	var at := ZONE * clampf(part, 0.0, 1.0)
+	if fresh:
+		at = lerpf(ZONE, 1.0, r.shift_ready / r.perfect_window)
+	elif late:
+		at = 1.0
+	_dash.draw_colored_polygon(quad.call(0.0, minf(at, ZONE), 0.0), fade.call(ACCENT))
+	if fresh:
+		_dash.draw_polyline(quad.call(ZONE, 1.0, 3.0), fade.call(PAPER), 4.0, true)
+	_dash.draw_colored_polygon(quad.call(maxf(at - 0.008, 0.0), minf(at + 0.008, 1.0), 5.0), fade.call(PAPER))
 
 
 ## Balken bis zum nächsten Gang: füllt sich mit dem Tempo und leuchtet, sobald man schalten kann.
@@ -296,8 +332,10 @@ func _draw_next(font: Font, bar: Rect2) -> void:
 	var k := 1.0
 	var text := "TOP GEAR"
 	var tint := Color(ACCENT, 0.5)
-	if r.on_track() or r.gear == Runner.BIKE and (r.no_flight or r.on_trial):
-		pass
+	if not r.can_go_higher():
+		if r.gear == Runner.RUN:
+			text = ""
+			k = 0.0
 	elif r.gear == Runner.RUN:
 		text = "E   BOARD"
 		tint = CYAN
@@ -331,12 +369,15 @@ func _state_name() -> String:
 	return Runner.GEARS[runner.gear].name
 
 
-func _prompt(font: Font, text: String, c: Color) -> void:
+## Über dem Infotext, falls gerade einer steht
+func _above_guide(y: float) -> float:
+	return minf(y, guide.position.y - _fx.size.y - 18.0) if guide.visible else y
+
+
+func _prompt(font: Font, text: String, c: Color, y := -150.0) -> void:
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 38).x
 	var mid := -_fx.size.x * 0.5
-	# Über dem Infotext, falls gerade einer steht
-	var y := minf(-150.0, guide.position.y - _fx.size.y - 18.0) if guide.visible else -150.0
-	_text(font, Vector2(mid - width * 0.5, y), text, 38, c)
+	_text(font, Vector2(mid - width * 0.5, _above_guide(y)), text, 38, c)
 
 
 func _text(font: Font, p: Vector2, text: String, size: int, c: Color) -> void:
