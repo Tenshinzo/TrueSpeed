@@ -76,8 +76,8 @@ func _ready() -> void:
 	_gloom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_gloom)
 
-	_label(_speed, 76, Control.PRESET_BOTTOM_RIGHT, Rect2(-420, -196, 380, 90), HORIZONTAL_ALIGNMENT_RIGHT)
-	_label(_mach, 24, Control.PRESET_BOTTOM_RIGHT, Rect2(-420, -112, 380, 34), HORIZONTAL_ALIGNMENT_RIGHT)
+	_label(_speed, 76, Control.PRESET_BOTTOM_RIGHT, Rect2(-420, -218, 380, 90), HORIZONTAL_ALIGNMENT_RIGHT)
+	_label(_mach, 24, Control.PRESET_BOTTOM_RIGHT, Rect2(-420, -134, 380, 34), HORIZONTAL_ALIGNMENT_RIGHT)
 	_label(_hint, 22, Control.PRESET_BOTTOM_LEFT, Rect2(300, -74, 900, 40), HORIZONTAL_ALIGNMENT_LEFT)
 	_label(_toast, 40, Control.PRESET_CENTER_TOP, Rect2(-500, 130, 1000, 60), HORIZONTAL_ALIGNMENT_CENTER)
 	_toast.modulate.a = 0.0
@@ -252,7 +252,7 @@ func _draw_dash() -> void:
 	var font := _dash.get_theme_default_font()
 	var w := 78.0
 	var x0 := -40.0 - w * 4.0
-	var y := -62.0
+	var y := -84.0
 	for i in 4:
 		var box := Rect2(x0 + i * w, y, w - 6.0, 30.0)
 		var skew := PackedVector2Array([box.position + Vector2(7, 0), box.position + Vector2(box.size.x + 7, 0),
@@ -267,13 +267,7 @@ func _draw_dash() -> void:
 		_dash.draw_string(font, box.position + Vector2(0, 22), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, box.size.x + 4, 18, PAPER)
 	_text(font, Vector2(x0, y - 132), _state_name(), 26, CYAN if r.on_track() else PAPER)
 
-	# Balken bis zum nächsten Gang
-	var bar := Rect2(x0, y + 38.0, w * 4.0 - 4.0, 9.0)
-	_dash.draw_rect(bar.grow(3.0), INK)
-	var k := 1.0
-	if r.gear < Runner.FLIGHT and r.gear > Runner.RUN:
-		k = clampf(r.speed / float(Runner.GEARS[r.gear + 1].ab), 0.0, 1.0)
-	_dash.draw_rect(Rect2(bar.position, Vector2(bar.size.x * k, bar.size.y)), CYAN if k >= 1.0 else PAPER)
+	_draw_next(font, Rect2(x0, y + 38.0, w * 4.0 - 4.0, 26.0))
 
 	if r.swimming:
 		_prompt(font, "SPACE: get out of the water", PAPER)
@@ -286,6 +280,42 @@ func _draw_dash() -> void:
 		if fresh or fmod(r.shift_ready, 0.7) < 0.45 and r.shift_ready < 6.0:
 			var next: String = Runner.GEARS[r.gear + 1].name
 			_prompt(font, "E  %s!" % next.to_upper(), CYAN if fresh else PAPER)
+
+
+## Balken bis zum nächsten Gang: füllt sich mit dem Tempo und leuchtet, sobald man schalten kann.
+func _draw_next(font: Font, bar: Rect2) -> void:
+	var r := runner
+	var full := Color(INK, 0.8)
+	var quad := func(from: float, to: float) -> PackedVector2Array:
+		return PackedVector2Array([bar.position + Vector2(from + 5, 0), bar.position + Vector2(to + 5, 0),
+			bar.position + Vector2(to - 3, bar.size.y), bar.position + Vector2(from - 3, bar.size.y)])
+	_dash.draw_colored_polygon(quad.call(0.0, bar.size.x), full)
+	var k := 1.0
+	var text := "TOP GEAR"
+	var tint := Color(ACCENT, 0.5)
+	if r.on_track() or r.gear == Runner.BIKE and (r.no_flight or r.on_trial):
+		pass
+	elif r.gear == Runner.RUN:
+		text = "E   BOARD"
+		tint = CYAN
+	elif r.gear < Runner.FLIGHT:
+		var from: float = Runner.GEARS[r.gear + 1].ab
+		var next: String = Runner.GEARS[r.gear + 1].name
+		k = clampf(r.speed / from, 0.0, 1.0)
+		if k >= 1.0:
+			# Kurz weiß pulsieren, solange der Schub für perfektes Schalten wartet
+			text = "E   %s" % next.to_upper()
+			tint = CYAN.lerp(Color.WHITE, 0.5 + 0.5 * sin(r.shift_ready * 24.0)) if r.shift_ready >= 0.0 and r.shift_ready < r.perfect_window else CYAN
+		else:
+			text = "%s AT %s KM/H" % [next.to_upper(), _thousands(roundi(from * 3.6 / 10.0) * 10)]
+			tint = ACCENT
+	if k > 0.02:
+		_dash.draw_colored_polygon(quad.call(0.0, bar.size.x * k), tint)
+	var rim: PackedVector2Array = quad.call(0.0, bar.size.x)
+	_dash.draw_polyline(rim + PackedVector2Array([rim[0]]), INK, 3.0, true)
+	var at := Vector2(bar.position.x, bar.position.y + 19.0)
+	_dash.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 17, 6, INK)
+	_dash.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 17, PAPER)
 
 
 func _state_name() -> String:
@@ -301,7 +331,9 @@ func _state_name() -> String:
 func _prompt(font: Font, text: String, c: Color) -> void:
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 38).x
 	var mid := -_fx.size.x * 0.5
-	_text(font, Vector2(mid - width * 0.5, -150), text, 38, c)
+	# Über dem Infotext, falls gerade einer steht
+	var y := minf(-150.0, guide.position.y - _fx.size.y - 18.0) if guide.visible else -150.0
+	_text(font, Vector2(mid - width * 0.5, y), text, 38, c)
 
 
 func _text(font: Font, p: Vector2, text: String, size: int, c: Color) -> void:

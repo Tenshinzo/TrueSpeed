@@ -27,21 +27,24 @@ func _init() -> void:
 
 
 ## Vom Hauptthread nach dem Bewegen der Kamera. shift = Verschiebung des Ursprungs seit dem letzten Bild
-func feed(cam: Camera3D, runner: Vector3, shift: Vector3, delta: float) -> void:
+## foot = Bodenpunkt unter dem Runner, high = wie weit er darüber ist
+func feed(cam: Camera3D, foot: Vector3, up: Vector3, fwd: Vector3, high: float, shift: Vector3, delta: float) -> void:
 	var now := cam.global_transform
 	var tang := tan(deg_to_rad(cam.fov) * 0.5)
 	_last.origin -= shift
 	var move := _last.affine_inverse() * now
 	# Nach einem Sprung der Kamera gibt es nichts zu verwischen.
 	var calm := not _live or move.origin.length() > 120.0
-	var p := now.affine_inverse() * runner
+	var p := now.affine_inverse() * foot
+	var u := now.basis.inverse() * up
+	var f := now.basis.inverse() * fwd
 	# Belichtung wie bei 60 Bildern pro Sekunde, egal wie schnell das Spiel läuft
 	var open := 0.0 if calm else strength * clampf(0.0167 / maxf(delta, 0.001), 0.2, 4.0)
 	var b := move.basis
 	_mutex.lock()
-	_push = PackedFloat32Array([b.x.x, b.x.y, b.x.z, 0, b.y.x, b.y.y, b.y.z, 0, b.z.x, b.z.y, b.z.z, 0,
-		move.origin.x, move.origin.y, move.origin.z, 0, p.x, p.y, p.z, 2.6, tang, _last_tan if _live else tang, cam.near, cam.far,
-		open, samples, 0, 0])
+	_push = PackedFloat32Array([b.x.x, b.x.y, b.x.z, f.x, b.y.x, b.y.y, b.y.z, f.y, b.z.x, b.z.y, b.z.z, f.z,
+		move.origin.x, move.origin.y, move.origin.z, high, p.x, p.y, p.z, 0, tang, _last_tan if _live else tang, cam.near, cam.far,
+		open, samples, 0, 0, u.x, u.y, u.z, 0])
 	_mutex.unlock()
 	_last = now
 	_last_tan = tang

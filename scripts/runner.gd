@@ -55,7 +55,8 @@ const GEARS: Array[Dictionary] = [
 @export var grip := 1.35             ## An Kuppen hält der Magnet so viel mal stärker als die Schwerkraft ...
 @export var grip_fast := 2.1         ## ... und so viel ab Mach 1
 @export var perfect_angle := 0.13    ## Landung: Winkel zwischen Flugbahn und Boden (rad), bis hier perfekt ...
-@export var hard_angle := 0.40       ## ... und ab hier hart
+@export var hard_fall := 72.0        ## Hart ist nur ein echter Sturz: Tempo quer zum Boden in m/s im Stand ...
+@export var hard_fall_fast := 0.16   ## ... und so viel mehr pro m/s Tempo. Ein normaler Sprung kommt auf rund 20
 @export var wall_angle := 0.62       ## Knickt der Boden um mehr als das (rad) nach oben, ist es eine Wand
 @export var crash_speed := 30.0      ## Aufprall in m/s, darunter prallt man nur ab
 @export var surf_pull := 62.0        ## Hang surfen: Schub in m/s² bei senkrechtem Gefälle
@@ -121,6 +122,7 @@ var crash_time := 0.0                ## Sekunden im jetzigen Abschnitt des Sturz
 var tumble := Vector3.ZERO           ## Geschwindigkeit beim Stürzen
 var landing_impact := 0.0            ## m/s der letzten Landung, senkrecht zum Boden
 var landing := PLAIN
+var half_trick := false              ## Die letzte Landung war hart, weil ein Trick nicht fertig war
 var shaken := 0.0                    ## nach harter Landung: 1 bis 0, so lange flattert die Lenkung
 var squat := 0.0                     ## Federweg in Metern, unter 0 = eingefedert
 var wall_side := 0                   ## Wandfahrt: -1 links, 1 rechts, 0 = keine
@@ -756,18 +758,20 @@ func _touch_down(fall: float) -> void:
 	if air_time > 0.3 and speed > 12.0:
 		if angle < perfect_angle and air_time > 0.5:
 			landing = PERFECT
-		elif angle > hard_angle or fall > 46.0:
+		elif fall > hard_fall + speed * hard_fall_fast:
 			landing = HARD
 			shaken = 1.0
-			speed *= 0.82
-		elif angle > perfect_angle:
-			speed *= 1.0 - (angle - perfect_angle) * 0.45
+			speed *= 0.85
+		elif fall > 26.0:
+			speed *= 1.0 - minf((fall - 26.0) * 0.0025, 0.10)
+	half_trick = false
 	if trick:
 		# Nicht fertig geworden: Das Fahrzeug steht noch quer.
-		if trick_t < 0.8 and speed > 12.0:
+		if trick_t < 0.6 and speed > 12.0:
 			landing = HARD
+			half_trick = true
 			shaken = 1.0
-			speed *= 0.8
+			speed *= 0.85
 		trick = 0
 	skill.landed(self, air_time)
 	_land()
@@ -779,7 +783,8 @@ func _too_steep(slope: float) -> bool:
 		return false
 	var hit := atan2(slope, speed) - atan2(climb, speed)
 	# In einen Hang hinein geht es schneller schief als auf flachem Boden.
-	return hit > (0.72 if slope > speed * 0.2 else 1.05) and (slope - climb) * cos(atan2(slope, speed)) > 26.0
+	var uphill := slope > speed * 0.2
+	return hit > (0.72 if uphill else 1.05) and (slope - climb) * cos(atan2(slope, speed)) > (26.0 if uphill else 58.0)
 
 
 ## Stoß in die Federung, rate = Sinkrate in m/s

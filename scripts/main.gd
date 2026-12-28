@@ -504,8 +504,9 @@ func _process(delta: float) -> void:
 	planet.update_around(runner.position, runner.velocity(), delta)
 	cam.follow(runner, planet, delta)
 	if cam.compositor:
+		var foot := planet.at_altitude(runner.position, runner.floor_height)
 		for e: MotionBlur in cam.compositor.compositor_effects:
-			e.feed(cam, runner.position + runner.up * 0.9, _moved, delta)
+			e.feed(cam, foot, planet.normal(runner.position), runner.fwd, runner.height_above(), _moved, delta)
 	motes.update(cam.position, runner, cam.position - _eye + _moved, _light, 1.0 - smoothstep(-0.05, 0.12, daylight.sun_dir.dot(runner.up)), delta)
 	_eye = cam.position
 	_moved = Vector3.ZERO
@@ -1317,7 +1318,7 @@ func _on_landed(air: float) -> void:
 		Runner.HARD:
 			cam.bump(0.75)
 			_burst()
-			hud.toast("HARD LANDING", Hud.PINK)
+			hud.toast("TRICK NOT FINISHED" if runner.half_trick else "HARD LANDING", Hud.PINK)
 		_:
 			cam.bump(clampf(runner.landing_impact * 0.012, 0.03, 0.4))
 	if kind == Runner.PLAIN and air > 1.2 and not trial.active():
@@ -1515,7 +1516,7 @@ func _update_effects(delta: float) -> void:
 	var up := runner.up
 	for i in 2:
 		_trails[i].strength = clampf((s - 45.0) / 40.0, 0.0, 1.0) * 0.55
-		_trails[i].width = lerpf(0.07, 0.16, clampf(s / 900.0, 0.0, 1.0))
+		_trails[i].width = lerpf(0.05, 0.09, clampf(s / 900.0, 0.0, 1.0))
 		_trails[i].trail(runner.model.trail_point(i), delta, eye)
 
 	var p := runner.position

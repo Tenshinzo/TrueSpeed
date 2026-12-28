@@ -8,10 +8,11 @@ layout(push_constant, std430) uniform Params {
 	vec4 mx;
 	vec4 my;
 	vec4 mz;
-	vec4 mo;       // Blick jetzt -> Blick im letzten Bild
-	vec4 keep;     // Mitte und Radius des Runners, bleibt scharf
+	vec4 mo;       // Blick jetzt -> Blick im letzten Bild. In w: Fahrtrichtung und Höhe des Runners über dem Boden
+	vec4 keep;     // Boden unter dem Runner
 	vec4 lens;     // tan jetzt, tan vorher, nah, fern
 	vec4 set;      // Belichtung, Proben, Breite, Höhe
+	vec4 up;       // oben
 } p;
 
 float view_depth(vec2 uv) {
@@ -24,8 +25,17 @@ vec3 place(vec2 uv, float z) {
 	return vec3((uv.x * 2.0 - 1.0) * p.lens.x * a, (1.0 - uv.y * 2.0) * p.lens.x, -1.0) * z;
 }
 
+// 0 = gehört zum Runner und bleibt scharf. Der Kasten beginnt knapp über dem Boden, sonst sähe man
+// bei hohem Tempo einen Fleck scharfer Wiese mitfahren.
 float outside(vec3 v) {
-	return smoothstep(p.keep.w * 0.8, p.keep.w, distance(v, p.keep.xyz));
+	vec3 d = v - p.keep.xyz;
+	vec3 fwd = vec3(p.mx.w, p.my.w, p.mz.w);
+	float free = smoothstep(0.8, 2.5, p.mo.w);
+	float y = dot(d, p.up.xyz);
+	vec3 far = vec3(abs(dot(d, cross(fwd, p.up.xyz))) - mix(1.0, 2.6, free),
+		max(p.mo.w - free * 1.2 + mix(0.14, 0.0, free) - y, y - p.mo.w - 2.9),
+		abs(dot(d, fwd)) - mix(1.7, 2.6, free));
+	return smoothstep(0.0, 0.16, max(far.x, max(far.y, far.z)));
 }
 
 void main() {

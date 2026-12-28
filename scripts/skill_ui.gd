@@ -93,7 +93,7 @@ func _draw() -> void:
 
 func _draw_energy() -> void:
 	var w := 306.0
-	var box := Rect2(size.x - 352.0, size.y - 252.0, w, 20.0)
+	var box := Rect2(size.x - 352.0, size.y - 274.0, w, 20.0)
 	var skew := Vector2(5, 0)
 	var quad := func(r: Rect2) -> PackedVector2Array:
 		return PackedVector2Array([r.position + skew, r.position + Vector2(r.size.x, 0) + skew, r.end - skew, r.position + Vector2(0, r.size.y) - skew])

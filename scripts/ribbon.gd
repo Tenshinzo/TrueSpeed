@@ -68,6 +68,11 @@ func _draw(eye: Vector3, fade: bool) -> void:
 		if fade:
 			c.a = k * k * strength
 		side *= width * (k if fade else lerpf(1.0, 0.6, k))
+		if fade:
+			# Dicht vor der Kamera würde aus der dünnen Spur eine Fläche über das halbe Bild.
+			var near := eye.distance_to(p)
+			c.a *= smoothstep(2.0, 7.0, near)
+			side *= clampf(near / 9.0, 0.2, 1.0)
 		_im.surface_set_color(c)
 		_im.surface_add_vertex(p + side)
 		_im.surface_set_color(c)

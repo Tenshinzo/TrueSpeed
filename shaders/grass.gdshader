@@ -15,6 +15,8 @@ void vertex() {
 	VERTEX.xz += vec2(sin(t), cos(t * 0.8)) * 0.12 * VERTEX.y;
 	vec3 away = root - pusher;
 	float k = push * smoothstep(9.0, 1.0, length(away)) * VERTEX.y;
+	// Direkt unter dem Fahrzeug liegt das Gras flach.
+	VERTEX *= 1.0 - min(push, 1.0) * 0.75 * smoothstep(2.4, 1.1, length(away));
 	VERTEX += transpose(mat3(MODEL_MATRIX)) * normalize(away + 0.001) * k;
 }
 
