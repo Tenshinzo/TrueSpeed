@@ -27,15 +27,15 @@ func _init() -> void:
 
 
 ## Vom Hauptthread nach dem Bewegen der Kamera. shift = Verschiebung des Ursprungs seit dem letzten Bild
-## foot = Bodenpunkt unter dem Runner, high = wie weit er darüber ist
-func feed(cam: Camera3D, foot: Vector3, up: Vector3, fwd: Vector3, high: float, shift: Vector3, delta: float) -> void:
+## spot = Runner, up = oben für seinen Kasten, high = Höhe über dem Boden
+func feed(cam: Camera3D, spot: Vector3, up: Vector3, fwd: Vector3, high: float, shift: Vector3, delta: float) -> void:
 	var now := cam.global_transform
 	var tang := tan(deg_to_rad(cam.fov) * 0.5)
 	_last.origin -= shift
 	var move := _last.affine_inverse() * now
 	# Nach einem Sprung der Kamera gibt es nichts zu verwischen.
 	var calm := not _live or move.origin.length() > 120.0
-	var p := now.affine_inverse() * foot
+	var p := now.affine_inverse() * spot
 	var u := now.basis.inverse() * up
 	var f := now.basis.inverse() * fwd
 	# Belichtung wie bei 60 Bildern pro Sekunde, egal wie schnell das Spiel läuft

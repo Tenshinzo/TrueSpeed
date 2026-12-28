@@ -327,7 +327,7 @@ func _teach() -> void:
 		_first("wasser", "Only speed carries you across water. Stay above %d km/h and don't brake." % roundi(r.sink_speed * 3.6),
 			func() -> bool: return r.on_water and _drive_time > began + 2.0 or not r.on_water and not r.swimming, func() -> bool: return not r.swimming)
 	if _air > 0.7 and _known.has("board"):
-		_first("luft", "Airtime! Sharp crests launch you on their own. Hold Ctrl to push yourself back to the ground sooner.", has.call("tauchen"))
+		_first("luft", "Airtime! Sharp crests launch you on their own. Hold Ctrl to dive straight for the ground, let go to ease out again.", has.call("tauchen"))
 	if _known.has("board") and r.speed > 25.0:
 		_first("drift", "Hold the left mouse button or Shift while steering to drift through tight corners.", has.call("drift"))
 	if _known.has("drift") and r.speed > 25.0:

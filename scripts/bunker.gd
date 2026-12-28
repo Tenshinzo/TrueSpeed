@@ -30,7 +30,7 @@ const LESSONS: Array[Dictionary] = [
 	{goal = "Drift through the corner until the ring is full, then let go", pages = [
 		{title = "Drifting", clip = "drift", text = "Too tight to steer? Hold the drift key and steer into the corner. A ring fills up while you slide. Let go when it is full and you shoot out of the corner.", keys = [["Shift or left mouse", "hold to drift"], ["A / D", "steer"]]}]},
 	{goal = "Jump over the gap", pages = [
-		{title = "Jumping and landing", clip = "jump", text = "Ramps launch you by themselves, just keep your speed. In the air, Ctrl pushes you down sooner. Touch down along the slope for a perfect landing: it gives you speed and energy.", keys = [["Space", "jump"], ["Ctrl", "push down"]]}]},
+		{title = "Jumping and landing", clip = "jump", text = "Ramps launch you by themselves, just keep your speed. In the air, hold Ctrl to dive straight down and let go to fall more gently. Touch down along the slope for a perfect landing: it gives you speed and energy.", keys = [["Space", "jump"], ["Ctrl", "push down"]]}]},
 	{goal = "Hold Ctrl downhill and let go before the crest", pages = [
 		{title = "Surfing slopes", clip = "surf", text = "Hold Ctrl while the ground falls away and you gain speed. Let go as it climbs again. This is how a Runner crosses mountains without losing pace.", keys = [["Ctrl", "hold downhill"]]}]},
 	{goal = "Jump against the glowing wall and ride along it", pages = [

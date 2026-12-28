@@ -88,7 +88,8 @@ func _ready() -> void:
 	_hint.text = "W ride    E shift up    Left mouse drift    M map    Esc menu    Enter chat"
 	create_tween().tween_property(_hint, "modulate:a", 0.0, 2.0).set_delay(16.0)
 
-	_dash.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	# Über das ganze Bild: Ein Control ohne eigene Größe zeichnet Godot in 4K gar nicht.
+	_dash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_dash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dash.draw.connect(_draw_dash)
 	add_child(_dash)
@@ -100,6 +101,7 @@ func _ready() -> void:
 	_mini.offset_right = 272
 	_mini.offset_bottom = -32
 	add_child(_mini)
+	_mini_mark.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_mini_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mini_mark.draw.connect(_draw_mini)
 	_mini.add_child(_mini_mark)
@@ -253,6 +255,8 @@ static func _thousands(v: int) -> String:
 
 func _draw_dash() -> void:
 	var r := runner
+	# Alles hier ist von der unteren rechten Ecke aus gemessen.
+	_dash.draw_set_transform(_dash.size)
 	var font := _dash.get_theme_default_font()
 	var w := 78.0
 	var x0 := -40.0 - w * 4.0
@@ -528,6 +532,7 @@ func _build_globe() -> void:
 	add_child(_globe_back)
 	_map_rect(_globe, true)
 	_globe_back.add_child(_globe)
+	_globe_mark.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_globe_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_globe_mark.draw.connect(_draw_globe_mark)
 	_globe_back.add_child(_globe_mark)

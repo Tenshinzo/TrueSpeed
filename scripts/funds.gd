@@ -28,6 +28,8 @@ func _ready() -> void:
 	grow_vertical = Control.GROW_DIRECTION_BOTH
 	offset_right = -36
 	offset_left = -36
+	offset_top = 0
+	offset_bottom = 0
 	custom_minimum_size.x = 430
 	var s := StyleBoxFlat.new()
 	s.bg_color = Color(0.09, 0.09, 0.19, 0.94)

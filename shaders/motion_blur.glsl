@@ -9,7 +9,7 @@ layout(push_constant, std430) uniform Params {
 	vec4 my;
 	vec4 mz;
 	vec4 mo;       // Blick jetzt -> Blick im letzten Bild. In w: Fahrtrichtung und Höhe des Runners über dem Boden
-	vec4 keep;     // Boden unter dem Runner
+	vec4 keep;     // der Runner
 	vec4 lens;     // tan jetzt, tan vorher, nah, fern
 	vec4 set;      // Belichtung, Proben, Breite, Höhe
 	vec4 up;       // oben
@@ -30,11 +30,12 @@ vec3 place(vec2 uv, float z) {
 float outside(vec3 v) {
 	vec3 d = v - p.keep.xyz;
 	vec3 fwd = vec3(p.mx.w, p.my.w, p.mz.w);
+	// In der Luft dreht und neigt er sich beliebig, dort ist der Kasten größer.
 	float free = smoothstep(0.8, 2.5, p.mo.w);
 	float y = dot(d, p.up.xyz);
-	vec3 far = vec3(abs(dot(d, cross(fwd, p.up.xyz))) - mix(1.0, 2.6, free),
-		max(p.mo.w - free * 1.2 + mix(0.14, 0.0, free) - y, y - p.mo.w - 2.9),
-		abs(dot(d, fwd)) - mix(1.7, 2.6, free));
+	vec3 far = vec3(abs(dot(d, cross(fwd, p.up.xyz))) - mix(2.0, 4.2, free),
+		max(max(0.14 - p.mo.w, -4.2) - y, y - mix(2.9, 4.2, free)),
+		abs(dot(d, fwd)) - mix(2.2, 4.2, free));
 	return smoothstep(0.0, 0.16, max(far.x, max(far.y, far.z)));
 }
 

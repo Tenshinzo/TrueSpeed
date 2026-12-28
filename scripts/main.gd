@@ -555,9 +555,10 @@ func _process(delta: float) -> void:
 	planet.update_around(runner.position, runner.velocity(), delta)
 	cam.follow(runner, planet, delta)
 	if cam.compositor:
-		var foot := planet.at_altitude(runner.position, runner.floor_height)
+		# Am Boden trennt der Hang Runner und Wiese, in der Luft zählt der Hang tief unten nicht mehr.
+		var over := planet.normal(runner.position).lerp(runner.up, smoothstep(1.5, 5.0, runner.height_above())).normalized()
 		for e: MotionBlur in cam.compositor.compositor_effects:
-			e.feed(cam, foot, planet.normal(runner.position), runner.fwd, runner.height_above(), _moved, delta)
+			e.feed(cam, runner.position, over, runner.fwd, runner.height_above(), _moved, delta)
 	motes.update(cam.position, runner, cam.position - _eye + _moved, _light, 1.0 - smoothstep(-0.05, 0.12, daylight.sun_dir.dot(runner.up)), delta)
 	motes.visible = not bunker.indoors()
 	_eye = cam.position

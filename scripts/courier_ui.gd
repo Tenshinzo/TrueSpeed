@@ -39,7 +39,8 @@ var _stale := false
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_strip.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	# Über das ganze Bild, siehe Hud._dash
+	_strip.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_strip.draw.connect(_draw_strip)
 	add_child(_strip)
@@ -168,6 +169,8 @@ func show_strip(on: bool) -> void:
 
 
 func _draw_strip() -> void:
+	# Alles hier ist von der oberen rechten Ecke aus gemessen.
+	_strip.draw_set_transform(Vector2(_strip.size.x, 0.0))
 	var font := _strip.get_theme_default_font()
 	_write(font, Vector2(-CARD.x - 32.0, 64.0), "%s Coins" % Hud._thousands(roundi(_shown_money)), 30, Hud.ONTO, CARD.x, HORIZONTAL_ALIGNMENT_RIGHT)
 	var y := 84.0

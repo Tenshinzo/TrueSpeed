@@ -31,6 +31,7 @@ const FLIGHT := 3
 
 ## Pro Gang: ab = Mindesttempo zum Hochschalten, motor = Reisetempo ohne Energie, top = Höchsttempo mit Energie,
 ## schub = Beschleunigung, lenken = Drehrate in rad/s, drift = Drehrate beim Driften
+const DIVE_SLOPE := 1.4             ## steilster Sinkflug mit Strg: Meter hinunter je Meter voran
 const GEARS: Array[Dictionary] = [
 	{name = "Run", ab = 0.0, motor = 8.0, top = 8.0, schub = 16.0, lenken = 5.0, drift = 5.0},
 	{name = "Board", ab = 0.0, motor = 70.0, top = 125.0, schub = 24.0, lenken = 0.55, drift = 1.9},
@@ -719,7 +720,15 @@ func _air_step(dt: float) -> void:
 	var g := _weight() + minf(height_above() * 0.05, 150.0)
 	if dive_held:
 		g += 90.0 + speed * 0.2
-	climb = maxf(climb - g * dt, -clampf(60.0 + height_above() * 0.7, 140.0, 900.0))
+	climb -= g * dt
+	if dive_held:
+		# Gerade hinunter bis zum Boden. Die Grenze hängt nie von der Höhe ab, sonst würde die Bahn von selbst flacher.
+		climb = maxf(climb, minf(climb + g * dt, -maxf(140.0, speed * DIVE_SLOPE)))
+	else:
+		# Ohne Strg fängt sich der Fall weich, je tiefer, desto mehr.
+		var most := -clampf(60.0 + height_above() * 0.7, 140.0, 900.0)
+		if climb < most:
+			climb = lerpf(climb, most, 1.0 - exp(-4.0 * dt))
 	if slamming:
 		climb = minf(climb, -SLAM_FALL)
 	alt += climb * dt
