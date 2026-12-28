@@ -43,6 +43,7 @@ const BASE_PAY := 40.0
 const PAY_PER_KM := 6.0
 const LATE_PAY := 0.6           ## Anteil vom Lohn, wenn ein Express zu spät kommt
 const JUMP_PAY := 0.5           ## Anteil vom Lohn, wenn man unterwegs gesprungen ist
+const RELAY_PAY := 0.15         ## Aufschlag je Übergabe in voller Fahrt, höchstens drei
 const FULL_LOAD := 250.0        ## Ab so vielen Kilo fährt man so träge wie möglich
 
 
@@ -99,6 +100,41 @@ static func hurt(o: Dictionary, amount: float) -> float:
 	return before - float(o.state)
 
 
+## Bauteil für einen Highway: big = nur zu zweit zu tragen
+static func girder(road: String, title: String, from: int, to: int, meters: float, big: bool) -> Dictionary:
+	return {name = "Big Girder" if big else "Building Part", color = Color(1.0, 0.72, 0.28), dank = "That's one less thing to pay for on the %s." % title,
+		kg = 260 if big else 90, traits = [GROUND] as Array[StringName], from = from, to = to, meters = meters, pay = 60, limit = 0.0,
+		time = 0.0, state = 100.0, jumped = false, haul = road, pair = big}
+
+
+## Paket aus der Hand eines Mitspielers: Nur bekannte Felder mit vernünftigen Werten kommen durch.
+static func checked(raw: Dictionary, towns: int) -> Dictionary:
+	for key: String in ["kg", "from", "to", "pay"]:
+		if not raw.get(key) is int:
+			return {}
+	for key: String in ["meters", "limit", "time", "state"]:
+		if not raw.get(key) is float or not is_finite(raw[key]):
+			return {}
+	var traits: Array[StringName] = []
+	if not raw.get("traits") is Array or raw.traits.size() > 4 or not raw.get("color") is Color:
+		return {}
+	for t: Variant in raw.traits:
+		if not (t is StringName or t is String) or not TRAITS.has(StringName(t)):
+			return {}
+		traits.append(StringName(t))
+	var name := ""
+	var dank := ""
+	for p in PARCELS:
+		if p.name == raw.get("name"):
+			name = p.name
+			dank = p.dank
+	if name == "" or raw.from < 0 or raw.from >= towns or raw.to < 0 or raw.to >= towns:
+		return {}
+	return {name = name, color = raw.color, dank = dank, kg = clampi(raw.kg, 1, 400), traits = traits, from = raw.from, to = raw.to,
+		meters = clampf(raw.meters, 0.0, 120000.0), pay = clampi(raw.pay, 0, 3000), limit = maxf(raw.limit, 0.0), time = maxf(raw.time, 0.0),
+		state = clampf(raw.state, LOWEST, 100.0), jumped = raw.get("jumped") == true, relay = clampi(int(raw.relay) if raw.get("relay") is int else 0, 0, 20), id = randi()}
+
+
 ## Was der Auftrag bei der Ankunft bringt
 static func payout(o: Dictionary) -> int:
 	var k := float(o.state) / 100.0
@@ -106,4 +142,4 @@ static func payout(o: Dictionary) -> int:
 		k *= LATE_PAY
 	if o.jumped:
 		k *= JUMP_PAY
-	return roundi(o.pay * k)
+	return roundi(o.pay * k * (1.0 + RELAY_PAY * mini(o.get("relay", 0), 3)))

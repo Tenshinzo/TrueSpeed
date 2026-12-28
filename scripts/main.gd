@@ -4,7 +4,9 @@ extends Node3D
 const RECENTER := 2000.0
 
 var planet := Planet.new()
-var highways: Array[Highway] = [Highway.new(), Highway.new()]
+var master := Master.new()
+var ghosts := Ghosts.new()
+var tour := Tour.new()
 var roads := Roads.new()
 var places := Places.new()
 var country := Country.new()
@@ -78,27 +80,25 @@ func _ready() -> void:
 	planet.courses = courses
 	shade.setup(planet)
 	add_child(shade)
-	for way in highways:
-		add_child(way)
-	highways[1].across(highways[0])
-	highways[0].setup(planet, highways[1])
-	highways[1].setup(planet, highways[0], true)
-	roads.setup(planet, highways)
-	for way in highways:
-		way.build()
-	planet.highways = highways
-	planet.roads = roads
-	places.setup(planet, highways, roads)
+	places.setup(planet, roads)
 	country.setup(planet, places)
 	planet.country = country
+	planet.roads = roads
+	roads.setup(planet, PackedVector3Array(country.towns.map(func(t: Dictionary) -> Vector3: return t.dir)))
+	planet.ways_open.connect(func() -> void: runner.highways = planet.highways)
+	world.roads = roads
 	cities.world = world
 	cities.setup(planet, country, courses, places)
 	shade.cities = cities
 	shade.camps = camps
 	night_side.setup(planet, shade)
 	if bot.is_valid():
-		_find_ramp()
+		# Die Testfahrer finden alle Highways fertig vor.
 		world.save_path = ""
+		for way in roads.links:
+			world.data["way/" + way.id] = "Tester"
+		_show_ways()
+		_find_ramp()
 	else:
 		_home = cities.start
 		_home_heading = _toward_city(_home)
@@ -116,7 +116,6 @@ func _ready() -> void:
 	relics.setup()
 	add_child(relics)
 	runner.planet = planet
-	runner.highways = highways
 	runner.roads = roads
 	runner.courses = courses
 	add_child(runner)
@@ -156,6 +155,7 @@ func _ready() -> void:
 	_build_world()
 	_build_fade()
 	_build_team()
+	_build_master()
 	hud.guide.cam = cam
 	if not bot.is_valid():
 		graphics.load_file()
@@ -187,12 +187,17 @@ func _ready() -> void:
 	runner.bumped.connect(func(impact: float) -> void:
 		sounds.thud(impact)
 		cam.bump(clampf(impact * 0.01, 0.02, 0.25)))
+	runner.wall_changed.connect(func(on: bool) -> void:
+		sounds.whoosh(1.5 if on else 1.1)
+		cam.kick(0.35))
 	runner.tunnel_denied.connect(func() -> void: hud.toast("The only way out of the tunnel is an exit"))
 	if bot.is_valid():
 		restart()
 	else:
 		world.load_own()
 		camps.refresh()
+		_show_ways()
+		_set_dawn()
 		if world.fresh:
 			_new_world(1)
 		else:
@@ -242,6 +247,7 @@ func go_back() -> void:
 ## An einen sicheren Ort: "base" oder eine helle Stadt
 func _spawn(place: String) -> void:
 	trial.leave()
+	tour.stop()
 	var d := cities.arrival(place)
 	runner.place(d, _toward_city(d))
 	runner.skill.reset(1.0)
@@ -267,6 +273,8 @@ func _toward_city(d: Vector3) -> Vector3:
 
 ## Darf man von hier auf diese Strecke springen? Leer = ja, sonst der Grund.
 func ride_block(c: Course) -> String:
+	if trial_block(c):
+		return trial_block(c)
 	if runner.up.distance_to(c.dir) * Planet.RADIUS < 5000.0 and fade.state == Fade.AWAKE:
 		return ""
 	if Cities.city_of(c) >= 0 and not trial.done(c):
@@ -313,6 +321,28 @@ func _settle() -> void:
 	shade.update_now(runner.up, daylight.sun_lon)
 
 
+## Baut Highways auf oder ab, passend zum Stand der Welt.
+func _show_ways() -> void:
+	var now: Array[Highway] = []
+	var altered: Array[Highway] = []
+	for way in roads.links:
+		var on := world.has("way/" + way.id)
+		if on:
+			now.append(way)
+		if on == (way.get_parent() != null):
+			continue
+		altered.append(way)
+		if on:
+			way.build()
+			add_child(way)
+			places.add_way(way, PackedStringArray([country.towns[way.from].name, country.towns[way.to].name]), str(world.data["way/" + way.id]))
+		else:
+			remove_child(way)
+			places.remove_way(way)
+	if altered:
+		planet.open_ways(now, altered)
+
+
 ## Startplatz der Testfahrer: grüne Wiese vor einer Auffahrt
 func _find_ramp() -> void:
 	const RUN_UP := 330.0
@@ -324,9 +354,9 @@ func _find_ramp() -> void:
 		var d := (r.dirs[0] - f * (RUN_UP / Planet.RADIUS)).normalized()
 		var q := d * Planet.RADIUS
 		var h := planet.height(q)
-		if h < 12.0 or h > 170.0 or planet.biome(q) > 0.38 or planet.desert(q) > 0.1:
-			continue
 		var value := f.dot(Vector3.UP.cross(d)) * -60.0
+		if h < 12.0 or h > 170.0 or planet.biome(q) > 0.38 or planet.desert(q) > 0.1:
+			value -= 3000.0
 		for k in range(1, 9):
 			var g := planet.height((d + f * (k * 50.0 / Planet.RADIUS)).normalized() * Planet.RADIUS)
 			value -= absf(g - h) + maxf(g - h, 0.0) * 4.0 + (300.0 if g < 4.0 else 0.0)
@@ -370,6 +400,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not bot.is_valid() and not hud.busy() and not benchmark.running:
 		hud.open_menu(true)
+	elif what == NOTIFICATION_PREDELETE and roads:
+		# Noch nicht gebaute Highways hängen nirgends im Baum.
+		for way in roads.links:
+			if is_instance_valid(way) and not way.get_parent():
+				way.free()
 
 
 func _process(delta: float) -> void:
@@ -402,7 +437,7 @@ func _process(delta: float) -> void:
 	_moved = Vector3.ZERO
 	var eye := planet.altitude(cam.position)
 	planet.set_submerged(eye < -0.5)
-	for way in highways:
+	for way in planet.highways:
 		way.show_seabed(eye < -0.5 or runner.on_rail)
 	_watch_light(delta)
 	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, eye, delta)
@@ -417,6 +452,7 @@ func _process(delta: float) -> void:
 	_dark = move_toward(_dark, 1.0 - _light if runner.skill.night else (1.0 - _light) * 0.6, delta * 0.4)
 	music.panic = smoothstep(0.3, 0.05, runner.skill.energy) * (1.0 - _light)
 	music.update(runner.speed, runner.skill.flow, _dark, delta)
+	fade.paused = master.active()
 	fade.update(delta)
 	world.update(delta)
 	_guide_goal(delta)
@@ -429,6 +465,10 @@ func _process(delta: float) -> void:
 	team.update(delta)
 	sounds.others(net.remotes.values(), cam.position)
 	trial.update(delta)
+	master.update(delta)
+	music.finale = mini(master.done, 4) if master.active() and trial.state == Trial.RUNNING else -1
+	ghosts.update(delta)
+	tour.update(delta)
 	hud.update(delta)
 	_update_effects(delta)
 
@@ -498,6 +538,9 @@ func _build_world() -> void:
 			pack.home()
 		fade.drop.erase("bag")
 		camps.refresh()
+		_show_ways()
+		_set_dawn()
+		hud.funds.refresh()
 		hud.deliveries.refresh()
 		cities.refresh("", false)
 		if hud.goal == _city_goal:
@@ -542,6 +585,23 @@ func _on_world(key: String, value: Variant) -> void:
 			if str(value) == "":
 				sounds.finish(1)
 				hud.toast("The workshop has finished a job", Hud.ONTO)
+		"dawn":
+			_set_dawn()
+			if str(value) != "":
+				sounds.triumph()
+				hud.city.banner("THE NIGHT IS OVER", "Five Lighthouses, one ray. It never gets dark on this planet again. Thanks to %s" % who)
+		"road", "build":
+			hud.funds.refresh()
+			if part[0] == "build" and str(value) != "":
+				sounds.finish(3)
+				hud.toast("HIGHWAY PAID, WORK HAS STARTED", Hud.CYAN)
+		"way":
+			hud.funds.refresh()
+			if str(value) != "":
+				_show_ways()
+				var way := roads.links[Roads.number(part[1])]
+				sounds.triumph()
+				hud.city.banner("%s IS OPEN" % way.title.to_upper(), "%s and %s are connected. Built by %s" % [country.towns[way.from].name, country.towns[way.to].name, value])
 		"base":
 			hud.deliveries.refresh()
 			hud.toast("THE BASE HAS GROWN", Hud.ONTO)
@@ -573,6 +633,10 @@ func _guide_goal(delta: float) -> void:
 	_goal_wait = 1.0
 	var to := Vector3.ZERO
 	var city := cities.next_city()
+	if tour.on:
+		return
+	if city < 0 and master.course and not world.has("dawn"):
+		to = master.course.dir
 	if city >= 0:
 		to = cities.towers[city]
 		if to.distance_to(runner.up) * Planet.RADIUS < 5000.0:
@@ -594,7 +658,8 @@ func _watch_light(delta: float) -> void:
 	if _light_wait <= 0.0:
 		_light_wait = 0.1
 		var before := _light
-		_light = shade.light(runner.up, runner.alt, daylight.sun_lon)
+		var own := master.light()
+		_light = shade.light(runner.up, runner.alt, daylight.sun_lon) if is_nan(own) else own
 		if _light > 0.6:
 			if _gloom > 3.0:
 				sounds.sunlit()
@@ -604,7 +669,7 @@ func _watch_light(delta: float) -> void:
 		for i in Cities.ALL.size():
 			music.cities[i] = cities.lit(i)
 		var place := cities.haven_name(runner.up)
-		runner.skill.night = place == "" and Shade.daylight(runner.up, daylight.sun_lon) < 0.5
+		runner.skill.night = not is_nan(own) or place == "" and Shade.daylight(runner.up, daylight.sun_lon) < 0.5
 		music.calm = place == "base"
 		if place and not world.guest:
 			world.where = place
@@ -678,7 +743,22 @@ func _build_goods() -> void:
 	courier.pack = pack
 	courier.cities = cities
 	world.grant = net.grant
+	courier.delivered.connect(func(o: Dictionary, _pay: int) -> void:
+		if o.has("haul"):
+			world.act(&"haul", [str(o.haul), bool(o.pair)], net.my_name))
+	hud.funds.pack = pack
+	hud.funds.world = world
+	hud.funds.net = net
+	hud.funds.roads = roads
+	hud.funds.cities = cities
+	hud.funds.runner = runner
+	hud.funds.courier = courier
+	hud.funds.said.connect(func(text: String) -> void: hud.toast(text, Hud.PINK))
+	hud.funds.given.connect(sounds.donate)
 	net.granted.connect(func(g: StringName, n: int) -> void:
+		if g == Goods.COINS:
+			courier.earn(n)
+			return
 		pack.add(g, n, true)
 		hud.toast(("Now yours: %s" if g in Goods.GEAR else "Taken: %s") % Goods.title(g), Hud.ONTO)
 		sounds.finish(2))
@@ -868,8 +948,88 @@ func _build_look() -> void:
 	journal.load_file()
 
 
+# --- Weltrunde, Geister und Meisterprüfung ----------------------------------------
+
+func _build_master() -> void:
+	tour.cities = cities
+	tour.runner = runner
+	tour.save_path = "" if bot.is_valid() else Tour.SAVE
+	tour.load_file()
+	add_child(tour)
+	hud.city.tour = tour
+	tour.begun.connect(func() -> void:
+		sounds.finish(2)
+		hud.goal = tour.target()
+		hud.city.banner("WORLD ROUND", "Once around the planet. Land at all five Lighthouses. Follow the sun and flying costs nothing."))
+	tour.stopped_at.connect(func(city: int, left: int) -> void:
+		sounds.gate(5 - left)
+		hud.goal = tour.target()
+		hud.toast("%s, %d to go" % [cities.title(city).to_upper(), left], Hud.ONTO))
+	tour.finished.connect(func(time: float, record: bool) -> void:
+		sounds.triumph()
+		hud.goal = Vector3.ZERO
+		var prize := Tour.PRIZE if time < Tour.GOLD else Tour.PRIZE / 2
+		courier.earn(prize)
+		hud.city.banner("AROUND THE WORLD IN %s" % Trial.clock(time), ("New best. " if record else "Best %s. " % Trial.clock(tour.best)) + "%d Coins" % prize))
+	if bot.is_valid():
+		ghosts.folder = ""
+	add_child(ghosts)
+	ghosts.setup(trial, net)
+	hud.menu.ghosts = ghosts
+	add_child(master)
+	master.setup(planet, runner, trial, courses)
+	hud.skill.master = master
+	hud.deliveries.master_done = func() -> bool: return master.course != null and trial.done(master.course)
+	hud.city.master = master
+	if not bot.is_valid():
+		trial.block = trial_block
+	master.section.connect(func(i: int) -> void:
+		sounds.ignite()
+		cam.kick(0.4))
+	master.swallowed.connect(func() -> void:
+		cam.snap(runner)
+		planet.load_all(runner.position)
+		sounds.whoosh(0.7)
+		hud.toast("THE SHADOW GOT YOU. Back to the last ray", Hud.PINK))
+	trial.finished.connect(_on_mastered)
+
+
+## Warum eine Strecke noch zu ist, "" = offen
+func trial_block(c: Course) -> String:
+	if master.course != c:
+		return ""
+	var seals := 0
+	for city in Cities.ALL:
+		seals += int(trial.has_seal(city.id))
+	if seals < Cities.ALL.size():
+		return "You need all five seals, you have %d" % seals
+	return "" if world.has("dawn") or cities.count_lit() == Cities.ALL.size() else "All five Lighthouses must burn in this world"
+
+
+func _on_mastered(_time: float, _medal: int, _record: bool) -> void:
+	if trial.course != master.course:
+		return
+	world.act(&"dawn", [], net.my_name)
+	if Journal.CROWN not in journal.hats:
+		journal.give_face(18)
+		journal.give_hat(Journal.CROWN)
+		get_tree().create_timer(9.0).timeout.connect(func() -> void:
+			hud.city.banner("THE CROWN OF LIGHT", "It's yours, and so is the Champion face. A trader now sells boards in every town.")
+			sounds.triumph())
+
+
+## Nach der Meisterprüfung bleibt es auf diesem Planeten für immer hell.
+func _set_dawn() -> void:
+	Shade.dawn = world.has("dawn")
+	hud.show_dawn(Shade.dawn)
+
+
 func _build_team() -> void:
 	add_child(team)
+	team.courier = courier
+	hud.deliveries.team = team
+	hud.deliveries.tour = tour
+	hud.deliveries.funds = hud.funds
 	team.setup(net, runner, fade)
 	hud.skill.team = team
 	const TITLES := {Team.DRAFT: "DRAFT", Team.CHAIN: "LIGHT CHAIN", Team.SYNC: "SYNC"}
@@ -1189,7 +1349,7 @@ func _update_effects(delta: float) -> void:
 	_dust.emitting = s > 25.0 and runner.height_above() < 3.0 + s * 0.012 and not runner.on_track() and not runner.swimming
 	# Beim Querstellen fliegt richtig Dreck.
 	var skid := runner.hard_brake and s > 8.0 and runner.gear in [Runner.BOARD, Runner.BIKE] and not runner.airborne and not runner.on_track()
-	skid = skid or runner.drifting() and absf(runner.slip) > 0.15
+	skid = skid or runner.wall_side != 0 or runner.drifting() and absf(runner.slip) > 0.15
 	sounds.skid(skid)
 	_dust.emitting = _dust.emitting or skid
 	var fast := clampf(s / 600.0, 0.0, 1.0)

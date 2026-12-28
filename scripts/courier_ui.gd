@@ -17,6 +17,10 @@ var finds: Finds
 var relics: Relics
 var journal: Journal
 var net: Net
+var team: Team
+var tour: Tour
+var funds: Funds
+var master_done := Callable()              ## hat der Spieler die Meisterprüfung geschafft?
 var fade_time := Callable()                ## Sekunden bis zur Nacht am Ort des Runners
 
 signal told(text: String, town: int)       ## jemand erzählt, dazu gehören Silbentöne
@@ -73,10 +77,14 @@ func update(delta: float) -> void:
 	_strip.visible = not panel_open
 	_strip.queue_redraw()
 	var shop := store.near_shop()
-	_prompt.visible = (courier.here >= 0 or shop or finds.here != null or relics.here >= 0) and not panel_open
+	_prompt.visible = (courier.here >= 0 or shop or finds.here != null or relics.here >= 0 or team.relay >= 0 or tour.here) and not panel_open
 	if panel_open and _page == &"shop":
 		store.tick()
-	if _prompt.visible and courier.here < 0:
+	if _prompt.visible and team.relay >= 0:
+		_prompt.text = "G  PASS THE PACKAGE TO %s" % str(net.players[team.relay].name).to_upper()
+	elif _prompt.visible and courier.here < 0 and tour.here:
+		_prompt.text = "G  START THE WORLD ROUND" + ("    Best %s" % Trial.clock(tour.best) if tour.best > 0.0 else "")
+	elif _prompt.visible and courier.here < 0:
 		_prompt.text = "G  WORKSHOP" if shop else "G  READ THE STONE" if relics.here >= 0 else "G  TAKE %s" % Goods.title(finds.here.good).to_upper()
 	elif _prompt.visible:
 		var due := courier.due(courier.here).size()
@@ -88,6 +96,12 @@ func update(delta: float) -> void:
 
 ## Taste G
 func interact() -> void:
+	if team.relay >= 0:
+		team.pass_parcel()
+		return
+	if courier.here < 0 and tour.here:
+		tour.start()
+		return
 	if courier.here < 0:
 		if store.near_shop():
 			courier.runner.move_input = Vector2.ZERO
@@ -262,6 +276,7 @@ func _show_board(town: int) -> void:
 		_button(_box, "Open storage", func() -> void:
 			_page = &"storage"
 			store.show(false))
+	_haul_buttons(town)
 	var more := HBoxContainer.new()
 	more.add_theme_constant_override("separation", 12)
 	_box.add_child(more)
@@ -269,8 +284,35 @@ func _show_board(town: int) -> void:
 	talk.disabled = journal.next_tale(town) == ""
 	talk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(more, "Hats and faces", _show_hats.bind(town)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if master_done.is_valid() and master_done.call():
+		_button(more, "Boards", _show_boards.bind(town)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var leave := _button(_box, "Keep riding", close)
 	(leave if full else first).grab_focus()
+
+
+## Bauteile für Highways, die von hier ausgehen und noch Geld brauchen
+func _haul_buttons(town: int) -> void:
+	for i in Roads.LINKS.size():
+		var l: Dictionary = Roads.LINKS[i]
+		if funds.world.road_state(i) != 1 or town not in [l.from, l.to]:
+			continue
+		var to: int = l.to if town == l.from else l.from
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		_box.add_child(row)
+		var small := _button(row, "Building part to %s  (%s -%d%%)" % [courier.town_name(to), l.title, World.SMALL_CUT], func() -> void:
+			if courier.haul(l.id, l.title, town, to, false):
+				close())
+		var mate := team.helper()
+		var big := _button(row, "Big girder, carried by two  (-%d%%)" % World.BIG_CUT if mate >= 0 else "Big girder: needs a friend next to you", func() -> void:
+			if courier.haul(l.id, l.title, town, to, true):
+				team.lift(mate)
+				close())
+		var full := courier.parcels.size() >= Courier.SLOTS or courier.parcels.any(func(o: Dictionary) -> bool: return o.has("haul"))
+		small.disabled = full
+		big.disabled = full or mate < 0
+		for b: Button in [small, big]:
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
 func _show_arrival(town: int, got: Array[Dictionary]) -> void:
@@ -432,6 +474,36 @@ func _show_hats(town: int) -> void:
 	row.add_child(side)
 	_offer(side, town, Journal.HATS[town].title, "hat", town, town in journal.hats, Journal.hat_price(town), journal.give_hat)
 	_offer(side, town, "Face: " + Journal.FACES[town + 1], "face", town + 1, town + 1 in journal.faces, Journal.face_price(town), journal.give_face)
+	_button(_box, "Back", _show_board.bind(town)).grab_focus()
+
+
+## Der Händler für Boards kommt erst, wenn die Nacht besiegt ist.
+func _show_boards(town: int) -> void:
+	_clear("Boards", "Paint for people who rode through the Shadow. They all ride the same.")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 24)
+	_box.add_child(row)
+	var booth := Booth.new(Vector2(380, 440))
+	booth.dress(Net.COLORS[net.my_color], journal.look())
+	row.add_child(booth)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	row.add_child(grid)
+	for i in Boards.ALL.size():
+		var b: Dictionary = Boards.ALL[i]
+		var own := i in journal.skins
+		var worn := journal.skin == i
+		var button := _button(grid, "%s\n%s" % [b.title, "in use" if worn else "Use it" if own else "%d Coins" % b.price], func() -> void:
+			if own or courier.spend(b.price):
+				journal.give_skin(i)
+				told.emit("Ride well", town)
+				_show_boards(town))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_color_override("font_color", b.get("glow", Hud.PAPER))
+		button.disabled = worn or not own and courier.money < b.price
 	_button(_box, "Back", _show_board.bind(town)).grab_focus()
 
 

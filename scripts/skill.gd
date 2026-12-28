@@ -11,10 +11,13 @@ const LANDING := &"landing"
 const DRIFT := &"drift"
 const NEAR := &"near"
 const SHIFT := &"shift"
+const WALL := &"wall"
+const TRICK := &"trick"
 
-const NAMES := {SURF: "SLOPE SURF", LANDING: "PERFECT LANDING", DRIFT: "DRIFT BOOST", NEAR: "NEAR MISS", SHIFT: "PERFECT SHIFT"}
+const NAMES := {SURF: "SLOPE SURF", LANDING: "PERFECT LANDING", DRIFT: "DRIFT BOOST", NEAR: "NEAR MISS", SHIFT: "PERFECT SHIFT",
+	WALL: "WALL RIDE", TRICK: "AIR TRICK"}
 ## Energie für eine gelungene Technik
-const GAIN := {SURF: 0.16, LANDING: 0.11, DRIFT: 0.15, NEAR: 0.06, SHIFT: 0.05}
+const GAIN := {SURF: 0.16, LANDING: 0.11, DRIFT: 0.15, NEAR: 0.06, SHIFT: 0.05, WALL: 0.14, TRICK: 0.08}
 ## Dieselbe Technik direkt hintereinander bringt immer weniger.
 const REPEAT: Array[float] = [1.0, 0.6, 0.4]
 const FRESH := 9.0                ## Sekunden, bis eine Technik wieder voll zählt
@@ -41,7 +44,10 @@ var light := 1.0                  ## 1 = Sonne, 0 = Schatten oder Nacht
 var night := false                ## dunkel, weil Nacht ist, nicht wegen eines Schattens
 var surfing := false
 
+var jumps := 0                   ## perfekte Sprünge ohne lange Pause am Boden
+
 var _repeats := 0
+var _ground := 100.0             ## Sekunden seit der letzten Landung
 var _last := &""
 var _since := 100.0
 var _surf_drop := 0.0
@@ -61,6 +67,9 @@ func top(gear: int) -> float:
 func update(r: Runner, delta: float) -> void:
 	_since += delta
 	_near_wait -= delta
+	_ground = 0.0 if r.airborne else _ground + delta
+	if _ground > 3.5:
+		jumps = 0
 	if _since > CHAIN_TIME:
 		chain = 0
 	if _since > 2.5:
@@ -165,9 +174,12 @@ func landed(r: Runner, air: float) -> void:
 	if r.gear == Runner.RUN:
 		return
 	if r.landing == Runner.PERFECT:
-		r.boost(6.0 + r.speed * 0.06)
-		score(LANDING, clampf(0.8 + air * 0.3, 0.8, 1.5))
+		# Sprungkette: Jede perfekte Landung kurz nach der letzten schiebt stärker.
+		jumps += 1
+		r.boost(6.0 + r.speed * 0.06 + mini(jumps - 1, 4) * 2.0)
+		score(LANDING, clampf(0.8 + air * 0.3, 0.8, 1.5) + mini(jumps - 1, 4) * 0.15)
 	elif r.landing == Runner.HARD:
 		energy = maxf(0.0, energy - 0.06)
 		flow *= 0.5
 		chain = 0
+		jumps = 0

@@ -4,25 +4,25 @@ extends SceneTree
 ## godot --headless --path . -s tools/bake_courses.gd
 
 var planet := Planet.new()
-var ways: Array[Highway] = [Highway.new(), Highway.new()]
+var ways: Array[Highway] = []
 var roads := Roads.new()
 var country := Country.new()
 
 
 func _initialize() -> void:
-	ways[1].across(ways[0])
-	ways[0].setup(planet, ways[1])
-	ways[1].setup(planet, ways[0], true)
-	roads.setup(planet, ways)
 	var places := Places.new()
-	places.highways = ways
 	country.setup(planet, places)
+	planet.country = country
+	roads.setup(planet, PackedVector3Array(country.towns.map(func(t: Dictionary) -> Vector3: return t.dir)))
+	# Platz bleibt auch für Highways, die noch niemand gebaut hat.
+	ways = roads.links
+	roads.open(ways)
 	var spots := {}
 	var done: Array[Course] = []
 	for p: Dictionary in CoursePlans.ALL:
 		var best := INF
 		var at := []
-		var town: Vector3 = country.towns[p.town].dir
+		var town: Vector3 = country.towns[p.town].dir if p.town >= 0 else Vector3.DOWN
 		var frame := Country._frame(town, 0.0)
 		for k in 420:
 			var a := k * 2.39996

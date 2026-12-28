@@ -82,7 +82,6 @@ func distance_to(town: int) -> float:
 	return runner.up.angle_to(giver_dir(town)) * Planet.RADIUS
 
 
-## Pakete, die in diese Stadt gehören
 ## Geld ausgeben. false = zu wenig
 func spend(cost: int) -> bool:
 	if money < cost:
@@ -92,8 +91,47 @@ func spend(cost: int) -> bool:
 	return true
 
 
+func earn(n: int) -> void:
+	money += n
+	_store()
+
+
+## Pakete, die in diese Stadt gehören
 func due(town: int) -> Array[Dictionary]:
 	return parcels.filter(func(o: Dictionary) -> bool: return o.to == town)
+
+
+## Bauteil für einen Highway aufladen
+func haul(road: String, title: String, from: int, to: int, big: bool) -> bool:
+	if parcels.size() >= SLOTS or parcels.any(func(o: Dictionary) -> bool: return o.has("haul")):
+		return false
+	var o := Orders.girder(road, title, from, to, _between(from, to), big)
+	o.id = _rng.randi()
+	_take(o)
+	return true
+
+
+## Paket von einem Mitspieler übernehmen
+func take_over(o: Dictionary) -> void:
+	_take(o)
+
+
+func _take(o: Dictionary) -> void:
+	parcels.append(o)
+	target = parcels.size() - 1
+	_refresh()
+	_store()
+
+
+## Der Partner ist zu weit weg: Aus dem großen Träger wird ein kleines Bauteil.
+func split_girder() -> void:
+	for o in parcels:
+		if o.get("pair", false):
+			o.pair = false
+			o.name = "Building Part"
+			o.kg = 90
+	_refresh()
+	_store()
 
 
 func offers(town: int) -> Array:

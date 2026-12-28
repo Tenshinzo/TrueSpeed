@@ -208,7 +208,12 @@ func animate(r: Runner, delta: float) -> void:
 	basis = _frame * Basis(Vector3.RIGHT, lean) * Basis(Vector3.UP, yaw + r.slip) * Basis(Vector3.BACK, _roll + turn_over + sin(Time.get_ticks_msec() * 0.034) * 0.13 * r.shaken * r.shaken)
 	# Rolle um den Schwerpunkt statt um die Füße, mit kleinem Hüpfer
 	var heart := Vector3(0, 0.8, 0)
-	position = _frame * (heart - Basis(Vector3.BACK, turn_over) * heart + Vector3(0, sin(_spin * PI) * 0.9, 0))
+	var over := Basis(Vector3.BACK, turn_over)
+	if r.trick:
+		var a := smoothstep(0.0, 1.0, r.trick_t) * TAU
+		over = [over, Basis(Vector3.BACK, a), Basis(Vector3.UP, a), Basis(Vector3.UP, -a), Basis(Vector3.RIGHT, -a), Basis(Vector3.RIGHT, a)][r.trick]
+		basis = basis * over
+	position = _frame * (heart - over * heart + Vector3(0, sin(_spin * PI) * 0.9, 0))
 
 	var target := _run_pose(s, r, delta)
 	if on_foot and not r.swimming:

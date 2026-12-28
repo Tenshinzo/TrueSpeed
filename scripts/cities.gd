@@ -7,6 +7,9 @@ extends RefCounted
 const ALL: Array[Dictionary] = [
 	{id = "stonebridge", town = 5, courses = ["stonebridge_1", "stonebridge_2"]},
 	{id = "lindenwell", town = 4, courses = ["lindenwell_1", "lindenwell_2"]},
+	{id = "cranestead", town = 7, courses = ["cranestead_1", "cranestead_2"]},
+	{id = "wellsdale", town = 10, courses = ["wellsdale_1", "wellsdale_2"]},
+	{id = "starmeadow", town = 17, courses = ["starmeadow_1", "starmeadow_2"]},
 ]
 const BASE_REACH := 420.0        ## so weit reicht das Licht der Basis
 const MARGIN := 220.0            ## Licht der Stadt über ihre Strecken hinaus

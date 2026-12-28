@@ -65,7 +65,7 @@ func update(up: Vector3, sun_lon: float, delta: float) -> void:
 func _draw_wall(up: Vector3, sun_lon: float) -> void:
 	var h := Shade.hour(up, sun_lon)
 	var here := absf(absf(h) - edge(up.y, 1.0)) * Planet.RADIUS * sqrt(maxf(1.0 - up.y * up.y, 0.0))
-	_wall.visible = here < SEEN and up.y < Shade.EDGE - 0.01 and up.y > -Shade.EDGE + 0.01
+	_wall.visible = not Shade.dawn and here < SEEN and up.y < Shade.EDGE - 0.01 and up.y > -Shade.EDGE + 0.01
 	if not _wall.visible:
 		return
 	var phi := asin(clampf(up.y, -1.0, 1.0))

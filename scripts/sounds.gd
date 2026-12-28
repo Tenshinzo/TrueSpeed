@@ -75,6 +75,8 @@ const TIMBRES := {
 	&"landing": [[[1.0, 1.0], [2.0, 0.4], [3.01, 0.18]], 2.8],
 	&"drift": [[[1.0, 0.9], [1.5, 0.45], [3.0, 0.3], [4.0, 0.12]], 3.6],
 	&"near": [[[2.0, 0.8], [4.02, 0.5], [6.1, 0.2]], 7.0],
+	&"wall": [[[0.5, 0.7], [1.0, 0.9], [1.5, 0.5], [2.52, 0.3]], 2.0],
+	&"trick": [[[1.0, 0.8], [1.26, 0.5], [2.0, 0.4]], 4.4],
 	&"shift": [[[1.0, 0.7], [2.0, 0.7], [4.0, 0.3]], 5.0],
 }
 
@@ -306,6 +308,17 @@ func buff(kind: StringName) -> void:
 	_buffs[kind].play()
 
 
+## Tiefes Grollen der Schattenwelle, läuft im Kreis
+static func wave_loop() -> AudioStreamWAV:
+	var low := _tones(3.0, [[41.0, 1.0], [55.0, 0.7], [61.5, 0.5], [87.0, 0.25]], 5.0)
+	var hiss := _seamless(_noise(3.4, 0.05), 0.4)
+	var out := PackedFloat32Array()
+	out.resize(low.size())
+	for i in out.size():
+		out[i] = low[i] * 0.7 + (hiss[i] if i < hiss.size() else 0.0) * 0.9
+	return _wav(_level(out, 0.16), true)
+
+
 ## Kurze Tonfolge, aus denselben Tönen wie die Techniken
 static func _notes(list: Array, apart: float, decay: float) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
@@ -382,6 +395,13 @@ func stow() -> void:
 	_stow_step = _stow_step + 1 if now - _stow_at < 2.0 else 1
 	_stow_at = now
 	technique(&"shift", _stow_step)
+
+
+## Spende: ein kurzer Lauf nach oben
+func donate() -> void:
+	for i in 3:
+		get_tree().create_timer(i * 0.09).timeout.connect(technique.bind(&"shift", _stow_step + i * 2))
+	stow()
 
 
 ## Tor im Zeitlauf, step = wievieltes

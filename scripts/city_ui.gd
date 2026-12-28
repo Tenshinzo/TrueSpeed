@@ -10,6 +10,8 @@ var cities: Cities
 var trial: Trial
 var runner: Runner
 var hud: Hud
+var tour: Tour
+var master: Master
 
 var _title := ""
 var _line := ""
@@ -47,10 +49,22 @@ func _draw() -> void:
 
 func _draw_goal() -> void:
 	var city := cities.next_city()
-	if city < 0 or trial.state == Trial.RUNNING:
+	if trial.state == Trial.RUNNING:
 		return
 	var font := get_theme_default_font()
 	var p := Vector2(44, 58)
+	if tour.on:
+		_write(font, p, "World round  %s" % Trial.clock(tour.time), 27, Hud.PAPER)
+		_write(font, p + Vector2(0, 32), "Land in %s, %s" % [cities.title(Tour.ROUTE[tour.leg]), RemotePlayer.distance_text(tour.target().angle_to(runner.up) * Planet.RADIUS)], 22, Hud.GOAL.lightened(0.35))
+		return
+	if city < 0:
+		if master.course and not cities.world.has("dawn"):
+			var seals := 0
+			for c in Cities.ALL:
+				seals += int(trial.has_seal(c.id))
+			_write(font, p, "The Master Trial waits at the South Pole", 27, Hud.PAPER)
+			_write(font, p + Vector2(0, 32), "Your seals: %d / 5" % seals if seals < 5 else RemotePlayer.distance_text(master.course.dir.angle_to(runner.up) * Planet.RADIUS), 22, Hud.GOAL.lightened(0.35))
+		return
 	_write(font, p, "Light up %s" % cities.title(city), 27, Hud.PAPER)
 	var way := cities.towers[city].angle_to(runner.up) * Planet.RADIUS
 	if way > 5000.0:

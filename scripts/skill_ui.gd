@@ -9,11 +9,13 @@ const LOST := Color(0.42, 0.72, 1.0)
 const DARK := Color(0.60, 0.52, 1.0)
 const LOW := Color(1.0, 0.36, 0.16)
 const TINTS := {Skill.SURF: Color(0.36, 0.86, 1.0), Skill.LANDING: Color(1.0, 0.84, 0.26), Skill.DRIFT: Color(1.0, 0.50, 0.20),
-	Skill.NEAR: Color(1.0, 0.42, 0.66), Skill.SHIFT: Color(0.62, 0.95, 0.52)}
+	Skill.NEAR: Color(1.0, 0.42, 0.66), Skill.SHIFT: Color(0.62, 0.95, 0.52),
+	Skill.WALL: Color(0.72, 0.62, 1.0), Skill.TRICK: Color(1.0, 0.62, 0.86)}
 const MEDAL_TINTS: Array[Color] = [PAPER, Color(0.85, 0.55, 0.32), Color(0.82, 0.86, 0.94), Color(1.0, 0.80, 0.22), Color(0.45, 0.95, 1.0)]
 
 var runner: Runner
 var trial: Trial
+var master: Master
 var hud: Hud
 var _shown := 0.5
 var team: Team
@@ -38,7 +40,8 @@ func setup(r: Runner, t: Trial, h: Hud) -> void:
 
 
 func _on_scored(kind: StringName, chain: int, _gain: float) -> void:
-	_pops.push_front({text = Skill.NAMES[kind], color = TINTS[kind], age = 0.0, chain = chain})
+	var title: String = Runner.TRICKS[runner.last_trick] if kind == Skill.TRICK else ("JUMP CHAIN %d" % runner.skill.jumps if kind == Skill.LANDING and runner.skill.jumps > 1 else Skill.NAMES[kind])
+	_pops.push_front({text = title, color = TINTS[kind], age = 0.0, chain = chain})
 	if _pops.size() > 3:
 		_pops.resize(3)
 	_glow = 1.0
@@ -192,6 +195,11 @@ func _draw_trial() -> void:
 			_centered(font, x, 98.0, "Best %s" % Trial.clock(best) if best > 0.0 else "Gold %s" % Trial.clock(c.par), 23, SUN)
 		Trial.RUNNING:
 			_centered(font, x, 72.0, Trial.clock(trial.time), 50, PAPER)
+			if master and master.active():
+				_centered(font, x, 180.0, Master.PARTS[mini(master.done, 5)], 27, Hud.ONTO)
+				if master.wave > -150.0 or master.done >= 5:
+					var gap := master.gap()
+					_centered(font, x, 212.0, "INSIDE THE SHADOW" if master.inside else "Shadow %d m %s" % [roundi(gap / 10.0) * 10, "ahead" if master.done >= 5 else "behind"], 23, Hud.PINK if gap < 160.0 or master.inside else PAPER)
 			if _split:
 				var a := clampf((2.6 - _split.age) * 3.0, 0.0, 1.0)
 				_centered(font, x, 112.0, _split.text, 25, Color(PAPER, a))

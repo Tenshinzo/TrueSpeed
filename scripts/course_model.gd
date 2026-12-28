@@ -95,6 +95,7 @@ static func _make_deck(center: PackedFloat64Array, c: Course, from: int, to: int
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()
 	node.material_override = _deck
+	_walls(node, cv, c, from, to)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Stirnwände an den Sprunglücken
 	for i in range(from, to):
@@ -103,6 +104,38 @@ static func _make_deck(center: PackedFloat64Array, c: Course, from: int, to: int
 		if here != last:
 			node.add_child(_make_front(cv, c, i))
 	return node
+
+
+## Fahrwände neben der fehlenden Bahn, mit Leuchtstreifen unten und oben
+static func _walls(node: Node3D, cv: Vector3, c: Course, from: int, to: int) -> void:
+	for part: Array in [[-5.0, Course.WALL_TOP, 0.0, _frame], [1.4, 1.9, 0.12, _light], [10.4, 11.0, 0.12, _light], [5.4, 6.8, 0.08, _white]]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var n := 0
+		for i in range(from, to):
+			var w := c.wall[i]
+			if w == 0:
+				continue
+			var ends := []
+			for k in [i, i + 1]:
+				var side := Vector2(cos(c.yaw[k]), sin(c.yaw[k]))
+				var inner := c.dir_of(c.pos[k] + side * (w * (c.half[k] + Course.WALL_OUT - part[2])))
+				var outer := c.dir_of(c.pos[k] + side * (w * (c.half[k] + Course.WALL_OUT + 1.0)))
+				var base := c.alt[k] - c.lift[k]
+				for d: Vector3 in [inner, outer]:
+					for h: float in [part[0], part[1]]:
+						ends.append((d * Planet.RADIUS - cv) + d * (base + h))
+			# innen, oben, außen
+			for q: Array in [[0, 1, 5, 4], [1, 3, 7, 5], [3, 2, 6, 7]]:
+				for t: int in ([0, 1, 2, 0, 2, 3] if w > 0 else [0, 2, 1, 0, 3, 2]):
+					st.add_vertex(ends[q[t]])
+			n += 1
+		if n > 0:
+			st.generate_normals()
+			var m := MeshInstance3D.new()
+			m.mesh = st.commit()
+			m.material_override = part[3]
+			node.add_child(m)
 
 
 ## Felsgewölbe über einem dunklen Abschnitt, innen glimmen nur schmale Streifen

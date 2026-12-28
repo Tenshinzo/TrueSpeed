@@ -7,25 +7,14 @@ uniform vec3 fwd_dir = vec3(0.0, 0.0, -1.0);   // oben auf der Karte
 uniform float sun_lon = 0.0;                   // Nacht wie in Shade.gd
 uniform float reach = 0.1;                     // Minimap: Radius als Winkel
 uniform float zoom = 1.0;                      // Globus
-uniform vec3 road_a;
-uniform vec3 road_b;
-uniform vec3 road_n;
-uniform vec4 road_wave;   // Stärke, Bögen, Stärke, Bögen
-uniform vec2 road_shift;
-uniform vec3 road2_a;
-uniform vec3 road2_b;
-uniform vec3 road2_n;
-uniform vec4 road2_wave;
-uniform vec2 road2_shift;
 
-float road(vec3 d, vec3 a, vec3 b, vec3 n, vec4 w, vec2 s) {
-	float phi = atan(dot(d, b), dot(d, a));
-	float sway = w.x * sin(phi * w.y + s.x) + w.z * sin(phi * w.w + s.y);
-	return abs(asin(clamp(dot(d, n), -1.0, 1.0)) - atan(sway));
-}
+uniform bool dawn = false;                     // nach der Meisterprüfung gibt es keine Nacht mehr
 
 // Sinus der Sonnenhöhe an einem Ort, unter null ist Nacht
 float sun_height(vec3 d) {
+	if (dawn) {
+		return 0.3;
+	}
 	float share = d.y >= 0.0 ? (1.0 - smoothstep(0.0, 0.92, d.y)) / 3.0 : 1.0 / 3.0 + pow(min(-d.y / 0.92, 1.0), 2.0) * 2.0 / 3.0;
 	float day = PI * (1.0 - share);
 	float h = abs(mod(atan(-d.z, d.x) - sun_lon + PI, TAU) - PI);
@@ -43,26 +32,20 @@ void fragment() {
 	vec3 right = cross(fwd_dir, up_dir);
 	vec3 d;
 	float shade = 1.0;
-	float scale;
 	if (globe) {
 		q /= zoom;
 		float rr = dot(q, q);
 		float z = sqrt(max(0.0, 1.0 - rr));
 		d = normalize(right * q.x + fwd_dir * q.y + up_dir * z);
 		shade = 0.72 + 0.28 * z;
-		scale = 0.0055 / sqrt(zoom);
 	} else {
 		float a = r * reach;
 		d = up_dir * cos(a) + (r > 0.0001 ? (right * q.x + fwd_dir * q.y) / r : vec3(0.0)) * sin(a);
-		scale = reach * 0.022;
 	}
 	vec2 uv = vec2(atan(-d.z, d.x) / TAU + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
 	vec3 c = textureLod(world, uv, 0.0).rgb;
 	float light = smoothstep(-0.05, 0.05, sun_height(d));
 	c *= mix(vec3(0.26, 0.28, 0.50), vec3(1.08, 1.04, 0.98), light) * shade;
-	float off = min(road(d, road_a, road_b, road_n, road_wave, road_shift),
-		road(d, road2_a, road2_b, road2_n, road2_wave, road2_shift));
-	c = mix(c, vec3(0.35, 0.95, 1.0), smoothstep(scale, scale * 0.5, off));
 	float edge = globe ? length(q) : r;
 	float w = globe ? px / zoom : px;
 	COLOR = vec4(c, 1.0);

@@ -18,6 +18,7 @@ signal crashed(impact: float)               ## Sturz, Aufprall in m/s
 signal bounced(impact: float)               ## Aufschlag während des Sturzes
 signal bumped(impact: float)                ## abgeprallt, ohne zu stürzen
 signal recovered                            ## wieder auf den Beinen
+signal wall_changed(on: bool)              ## Wandfahrt beginnt oder endet
 signal tunnel_denied                        ## im Tunnel weder fliegen noch springen
 
 const MACH := 343.0
@@ -118,9 +119,25 @@ var landing_impact := 0.0            ## m/s der letzten Landung, senkrecht zum B
 var landing := PLAIN
 var shaken := 0.0                    ## nach harter Landung: 1 bis 0, so lange flattert die Lenkung
 var squat := 0.0                     ## Federweg in Metern, unter 0 = eingefedert
+var wall_side := 0                   ## Wandfahrt: -1 links, 1 rechts, 0 = keine
+var trick := 0                       ## laufender Lufttrick, siehe TRICKS
+var trick_t := 0.0                   ## 0 bis 1
+var last_trick := 0
 var obstacles := PackedVector4Array()
 var model: RunnerModel
 
+## Lufttricks nach Richtung: keine, links, rechts, vor, zurück
+const TRICKS: Array[String] = ["", "BARREL ROLL", "SPIN LEFT", "SPIN RIGHT", "FRONT FLIP", "BACK FLIP"]
+const TRICK_TIME := 0.62
+const WALL_FALL := 5.5               ## an der Wand zieht es nur schwach nach unten
+
+var _wall: Course
+var _wall_s := 0.0
+var _wall_u := 0.0
+var _wall_h := 0.0                   ## Höhe über der gedachten Bahn
+var _wall_v := 0.0
+var _wall_time := 0.0
+var _wall_block := 0.0
 var _jump_buffer := 0.0
 var _boom_armed := true
 var _was_below := true
@@ -161,6 +178,8 @@ func height_above() -> float:
 
 
 func on_track() -> bool:
+	if wall_side:
+		return true
 	return on_rail
 
 
@@ -227,6 +246,8 @@ func place(d: Vector3, heading: Vector3) -> void:
 	crash_state = NONE
 	swimming = false
 	on_rail = false
+	wall_side = 0
+	trick = 0
 	_ramp = null
 	_yaw = 0.0
 	slip = 0.0
@@ -352,6 +373,8 @@ func _update_shift_window(delta: float) -> void:
 
 
 func _ground_up() -> Vector3:
+	if wall_side:
+		return (up * 0.32 - fwd.cross(up) * wall_side * 0.95).normalized()
 	if on_rail or airborne or gear == FLIGHT or swimming or down():
 		return up
 	# Zu Fuß steht man auch am Hang fast aufrecht. Schnell zählt nur noch der grobe Hang.
@@ -374,6 +397,10 @@ func _step(dt: float) -> void:
 		_rail_step(dt)
 		return
 	_drive(dt)
+	_wall_block = maxf(0.0, _wall_block - dt)
+	if wall_side:
+		_wall_step(dt)
+		return
 	_steer(dt)
 	var flat := speed * cos(flight_pitch) if gear == FLIGHT else speed
 	if _hit_obstacle(flat * dt):
@@ -650,6 +677,9 @@ func _stay_above(dt: float) -> void:
 
 func _air_step(dt: float) -> void:
 	air_time += dt
+	if _catch_wall():
+		return
+	_trick_step(dt)
 	var g := _weight() + minf(height_above() * 0.05, 150.0)
 	if dive_held:
 		g += 90.0 + speed * 0.2
@@ -688,6 +718,13 @@ func _touch_down(fall: float) -> void:
 			speed *= 0.82
 		elif angle > perfect_angle:
 			speed *= 1.0 - (angle - perfect_angle) * 0.45
+	if trick:
+		# Nicht fertig geworden: Das Fahrzeug steht noch quer.
+		if trick_t < 0.8 and speed > 12.0:
+			landing = HARD
+			shaken = 1.0
+			speed *= 0.8
+		trick = 0
 	skill.landed(self, air_time)
 	_land()
 
@@ -710,6 +747,108 @@ func _land() -> void:
 	airborne = false
 	if air_time > 0.3:
 		landed.emit(air_time)
+
+
+# --- Wandfahrt und Lufttricks --------------------------------------------------------------
+
+## Aus der Luft an eine Fahrwand: Man muss zu ihr hinlenken oder schon dicht daneben sein.
+func _catch_wall() -> bool:
+	if courses == null or _wall_block > 0.0 or speed < 22.0 or gear != BOARD and gear != BIKE:
+		return false
+	for c: Course in courses.near(up * Planet.RADIUS):
+		var at := c.locate(up)
+		if at == null or c.wall[at.i] == 0:
+			continue
+		var w := c.wall[at.i]
+		var gap := at.half + Course.WALL_OUT - at.u * w
+		var h := alt - c.base_at(at)
+		if gap < -1.0 or gap > (16.0 if move_input.x * w > 0.3 else 4.0) or h < -4.0 or h > Course.WALL_TOP + 3.0 or fwd.dot(c.heading(at.s)) < 0.6:
+			continue
+		wall_side = w
+		_wall = c
+		_wall_s = at.s
+		_wall_u = at.u
+		_wall_h = h
+		_wall_v = clampf(climb * 0.45, 4.0 if h < 3.0 else -2.0, 9.0)
+		_wall_time = 0.0
+		airborne = false
+		trick = 0
+		wall_changed.emit(true)
+		return true
+	return false
+
+
+func _wall_step(dt: float) -> void:
+	_wall_time += dt
+	_wall_s += speed * dt
+	var i := clampi(int(_wall_s / Course.STEP), 0, _wall.wall.size() - 1)
+	_wall_v -= WALL_FALL * dt
+	_wall_h += _wall_v * dt
+	if _wall_h > Course.WALL_TOP - 2.0:
+		_wall_h = Course.WALL_TOP - 2.0
+		_wall_v = minf(_wall_v, 0.0)
+	var edge := wall_side * (_wall.half_at(_wall_s) + Course.WALL_OUT - 0.35)
+	_wall_u = lerpf(_wall_u, edge, 1.0 - exp(-9.0 * dt))
+	var before := alt
+	up = _wall.dir_at(_wall_s, _wall_u)
+	fwd = _wall.heading(_wall_s)
+	fwd = (fwd - up * fwd.dot(up)).normalized()
+	aim = (aim - up * aim.dot(up)).normalized()
+	var x := clampf(_wall_s / Course.STEP - i, 0.0, 1.0)
+	var j := mini(i + 1, _wall.alt.size() - 1)
+	alt = lerpf(_wall.alt[i] - _wall.lift[i], _wall.alt[j] - _wall.lift[j], x) + _wall_h
+	position = planet.from_dir(up, alt)
+	floor_height = planet.floor_alt(position)
+	if alt < floor_height:
+		_wall_h += floor_height - alt
+		alt = floor_height
+		position = planet.from_dir(up, alt)
+	on_water = false
+	climb = (alt - before) / maxf(dt, 0.0001)
+	_yaw = 0.0
+	slip = 0.0
+	if _jump_buffer > 0.0 or _wall.wall[i] != wall_side or speed < 15.0 or _wall_h < 0.3 and _wall_time > 0.7:
+		_leave_wall(_jump_buffer > 0.0)
+
+
+## strong = abgestoßen, sonst rutscht man unten heraus
+func _leave_wall(strong: bool) -> void:
+	var away := fwd.cross(up) * -wall_side
+	wall_side = 0
+	_jump_buffer = 0.0
+	_wall_block = 0.3
+	airborne = true
+	air_time = 0.0
+	climb = 10.0 + speed * 0.05 if strong else 3.0
+	_push = away * (46.0 if strong else 26.0)
+	wall_changed.emit(false)
+	if _wall_time > 0.5:
+		skill.score(Skill.WALL, clampf(0.6 + _wall_time * 0.35, 0.6, 1.5))
+	if strong:
+		jumped.emit()
+
+
+## In der Luft Drift halten und eine Richtung wählen. Wer nicht fertig wird, landet hart.
+func _trick_step(dt: float) -> void:
+	if gear != BOARD and gear != BIKE:
+		trick = 0
+		return
+	if trick == 0:
+		if drift_held and air_time > 0.12 and height_above() > 2.5 and climb > -60.0:
+			trick = 1
+			if absf(move_input.x) > 0.3:
+				trick = 2 if move_input.x < 0.0 else 3
+			elif move_input.y < -0.3:
+				trick = 5
+			elif jump_held or dive_held:
+				trick = 4
+			trick_t = 0.0
+		return
+	trick_t += dt / TRICK_TIME
+	if trick_t >= 1.0:
+		last_trick = trick
+		trick = 0
+		skill.score(Skill.TRICK)
 
 
 # --- Flug ---------------------------------------------------------------------
@@ -852,6 +991,9 @@ func _rail_step(dt: float) -> void:
 		exit_ahead = next[0]
 		exit_distance = next[1]
 		_change_lane()
+		# Am Ende der Strecke geht es für alle hinaus.
+		if exit_distance < (speed * speed - 115000.0) / (2.0 * rail_brake) + 1500.0:
+			lane = 1
 		if lane == 1 and exit_ahead:
 			most = minf(most, sqrt(exit_ahead.speed * exit_ahead.speed + 2.0 * rail_brake * maxf(exit_distance - 60.0, 0.0)))
 	if braking:
@@ -874,7 +1016,7 @@ func _rail_step(dt: float) -> void:
 			_join(_ramp.to_way, _ramp.to_way.walk(_ramp.to_phi, over * _ramp.to_dir), _ramp.to_dir, 0)
 			_side = Highway.OUTER
 			road_changed.emit("")
-	elif lane == 1 and exit_ahead and go >= exit_distance and absf(_side - Highway.OUTER) < 3.0:
+	elif exit_ahead and go >= exit_distance:
 		_ramp = exit_ahead
 		_along = go - exit_distance
 		road_changed.emit(_ramp.title)

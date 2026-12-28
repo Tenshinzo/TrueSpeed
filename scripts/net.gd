@@ -16,7 +16,7 @@ signal welcomed(place: Dictionary)      ## Startplatz neben dem Host
 
 enum { SOLO, JOINING, GUEST, HOST }
 
-const PROTOCOL := 9                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
+const PROTOCOL := 10                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
 const MAX_PLAYERS := 8
 const PORT := 47800
 const NAME_LENGTH := 18
@@ -372,6 +372,15 @@ func _wish(kind: StringName, args: Array) -> void:
 		return
 	elif kind == &"put" and (args.size() != 3 or not args[1] is Vector3 or remotes[id].dir.distance_to(args[1]) * Planet.RADIUS > 300.0):
 		return
+	elif kind == &"donate" and args.size() == 2 and args[1] is Dictionary and args[1].keys().any(func(g: Variant) -> bool: return g != Goods.COINS) \
+			and (not remotes[id].known or not world.near_site(str(args[0]), remotes[id].dir)):
+		# Geld geht von überall, Material nur vor Ort. Was nicht ankommt, geht zurück.
+		world.refund(args[1], id)
+		return
+	elif kind == &"dawn" and (not remotes[id].known or remotes[id].dir.y > -0.9):
+		return
+	elif kind == &"haul" and (not remotes[id].known or args.size() != 2 or not world.near_site(str(args[0]), remotes[id].dir)):
+		return
 	if kind in World.GUEST_WISHES or kind in World.FRIEND_WISHES and trusts(id):
 		world.decide(kind, args, players[id].name, id)
 
@@ -412,7 +421,7 @@ func grant(from: int, good: StringName, count: int) -> void:
 
 @rpc("authority", "reliable")
 func _grant(good: StringName, count: int) -> void:
-	if state == GUEST and Goods.known(good) and count > 0 and count <= 200:
+	if state == GUEST and (Goods.known(good) and count <= 200 or good == Goods.COINS and count <= 20000) and count > 0:
 		granted.emit(good, count)
 
 
@@ -442,6 +451,88 @@ func _tale(tale: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if remotes.has(id) and tale.length() < 20 and Tales.valid(tale) and remotes[id].distance_to(runner.position) < 200.0:
 		told_tale.emit(id, tale)
+
+
+# --- Geister und Staffel ---------------------------------------------------------------
+
+const SLICE := 12000
+
+signal ghost(who: String, course: String, time: float, tape: PackedByteArray)
+signal ghost_wanted(id: int, course: String)
+signal handed(from: int, parcel: Dictionary)
+signal took_over(from: int)
+
+var can_take := Callable()       ## Habe ich Platz für ein weiteres Paket?
+var _tapes := {}                 ## Spieler -> angefangener Lauf
+
+
+## Alle nach ihrem besten Lauf auf dieser Strecke fragen
+func want_ghosts(course: String) -> void:
+	if active():
+		for id: int in remotes:
+			_want_ghost.rpc_id(id, course)
+
+
+@rpc("any_peer", "reliable")
+func _want_ghost(course: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if remotes.has(id) and course.length() < 40:
+		ghost_wanted.emit(id, course)
+
+
+## In Stücken, damit kein einzelnes Paket zu groß wird. to = 0: an alle
+func send_ghost(to: int, course: String, time: float, tape: PackedByteArray) -> void:
+	if not active():
+		return
+	var small := tape.compress(FileAccess.COMPRESSION_DEFLATE)
+	var parts := ceili(small.size() / float(SLICE))
+	for id: int in remotes:
+		if to == 0 or to == id:
+			for k in parts:
+				_ghost_part.rpc_id(id, course, time, tape.size(), k, parts, small.slice(k * SLICE, (k + 1) * SLICE))
+
+
+@rpc("any_peer", "reliable")
+func _ghost_part(course: String, time: float, full: int, k: int, parts: int, data: PackedByteArray) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not players.has(id) or course.length() > 40 or full <= 0 or full > Ghosts.LARGEST or parts < 1 or parts > 40 or data.size() > SLICE:
+		return
+	if k == 0:
+		_tapes[id] = {course = course, next = 0, data = PackedByteArray()}
+	var t: Dictionary = _tapes.get(id, {})
+	if t.is_empty() or t.course != course or t.next != k:
+		_tapes.erase(id)
+		return
+	t.data.append_array(data)
+	t.next += 1
+	if t.next == parts:
+		_tapes.erase(id)
+		var tape: PackedByteArray = t.data.decompress(full, FileAccess.COMPRESSION_DEFLATE)
+		if tape.size() == full:
+			ghost.emit(players[id].name, course, time, tape)
+
+
+## Staffel: ein Paket in voller Fahrt übergeben
+func hand_over(id: int, parcel: Dictionary) -> void:
+	if active() and remotes.has(id):
+		_hand.rpc_id(id, parcel)
+
+
+@rpc("any_peer", "reliable")
+func _hand(parcel: Dictionary) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if players.has(id):
+		var clean_one := Orders.checked(parcel, world.cities.country.towns.size())
+		if clean_one and can_take.is_valid() and can_take.call():
+			handed.emit(id, clean_one)
+			_handed.rpc_id(id)
+
+
+@rpc("any_peer", "reliable")
+func _handed() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if players.has(id):
+		took_over.emit(id)
 
 
 ## Neuer Hut oder neues Gesicht

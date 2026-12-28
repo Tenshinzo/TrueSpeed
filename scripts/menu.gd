@@ -2,6 +2,12 @@ class_name Menu
 extends ColorRect
 ## Menü mit acht Seiten: Mitspieler, Figur, Welt, Ton, Grafik und Mikrofon, Spiel, Steuerung, Fehler melden.
 
+var ghosts: Ghosts:
+	set(g):
+		ghosts = g
+		ghosts.on = _ghosts_on
+var _ghosts_on := true
+
 signal calm_toggled(on: bool)
 signal test_picked                       ## Leistungstest starten
 signal guide_toggled(on: bool)
@@ -138,6 +144,10 @@ func _ready() -> void:
 	_build_graphics(_page(tabs, "Graphics"))
 	var game := _page(tabs, "Game")
 	_check(game, "ruhig", "Calm camera", false, func(on: bool) -> void: calm_toggled.emit(on))
+	_check(game, "geister", "Show ghosts of the best runs on trial tracks", true, func(v: bool) -> void:
+		_ghosts_on = v
+		if ghosts:
+			ghosts.on = v)
 	_check(game, "updates", "Download and install new versions automatically", true, updater.set_automatic)
 	_check(game, "infotexte", "Tips in new situations", true, func(on: bool) -> void: guide_toggled.emit(on))
 	_button(game, "Show all tips again", func() -> void: guide_reset.emit(), 420).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN

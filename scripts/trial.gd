@@ -31,6 +31,8 @@ var record := false
 var gap := NAN                   ## Vorsprung am letzten Tor
 var before := 0.0                ## Bestzeit vor diesem Lauf, 0 = keine
 
+var block := Callable()          ## (Strecke) -> Grund, warum sie noch zu ist
+
 var _file := ConfigFile.new()
 var _s := 0.0                    ## Ort auf der Bahn im letzten Bild
 
@@ -91,6 +93,19 @@ func leave() -> void:
 	runner.rough = false
 
 
+## Meter ab dem Anfang der Bahn
+func along() -> float:
+	return _s
+
+
+## Weiter an einem Lichtstrahl der Meisterprüfung, ohne die Uhr anzuhalten
+func resume_at(s: float) -> void:
+	runner.place(course.dir_at(s, 0.0), course.heading(s))
+	runner.launch(Runner.BOARD, 62.0)
+	runner.on_trial = true
+	_s = s
+
+
 func update(delta: float) -> void:
 	if state == IDLE:
 		_look_for_start()
@@ -149,6 +164,8 @@ func _look_for_start() -> void:
 	for c: Course in courses.near(runner.up * Planet.RADIUS):
 		var at := c.locate(runner.up)
 		if at and at.over <= 0.0 and at.s < c.start and runner.fwd.dot(c.heading(at.s)) > 0.5:
+			if block.is_valid() and block.call(c) != "":
+				continue
 			course = c
 			_ready_up()
 			_s = at.s

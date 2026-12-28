@@ -10,6 +10,7 @@ extends Node3D
 ## Anzeige: Würfelkugel aus Kacheln, die sich in der Nähe immer feiner teilen.
 
 signal shifted(offset: Vector3)
+signal ways_open                       ## neue Highways gelten ab jetzt
 
 const RADIUS := 200000.0 / TAU
 const FACE_EDGE := RADIUS * PI * 0.5
@@ -35,6 +36,7 @@ class Tile:
 	var size: float
 	var used := 0.0
 	var shown := false
+	var stale := false           ## neuer Highway in der Nähe, wird im Hintergrund ersetzt
 
 
 class Field:
@@ -67,6 +69,9 @@ var roads: Roads
 
 var country: Country
 var courses: Courses
+var _next_ways: Array[Highway] = []
+var _altered: Array[Highway] = []
+var _swap := false
 var _tiles := {}
 var _fields: Array[Dictionary] = [{}, {}]
 var _pending := {}
@@ -354,6 +359,34 @@ func load_all(p: Vector3) -> void:
 		_collect(1000)
 
 
+## Andere Highways: Der Boden an den geänderten Strecken wird neu gebaut, sobald kein Bauauftrag mehr läuft.
+func open_ways(all: Array[Highway], altered: Array[Highway]) -> void:
+	_next_ways = all
+	_altered.append_array(altered)
+	_swap = true
+	if _pending.is_empty():
+		_swap_ways()
+
+
+func _swap_ways() -> void:
+	_swap = false
+	highways = _next_ways
+	if roads:
+		roads.open(_next_ways)
+	for way in _altered:
+		for t: Tile in _tiles.values():
+			t.stale = t.stale or way.close_to(t.dir, t.size * 0.75 + 30.0)
+		for kind in 2:
+			for key: int in _fields[kind].keys():
+				var f: Field = _fields[kind][key]
+				var d := Vector3(f.center[0], f.center[1], f.center[2]).normalized()
+				if way.close_to(d, 600.0) or way.ramps.any(func(r: Ramp) -> bool: return r.middle.distance_to(d) * RADIUS < r.reach + 500.0):
+					_drop_field(kind, f)
+					_fields[kind].erase(key)
+	_altered.clear()
+	ways_open.emit()
+
+
 func stats() -> Dictionary:
 	return {tiles = _tiles.size(), shown = _show.size(), grass = _fields[GRASS].size(),
 		trees = _fields[TREES].size(), wanted = _wanted.size(), pending = _pending.size()}
@@ -405,6 +438,8 @@ func _visit(face: int, depth: int, i: int, j: int) -> void:
 	var key := _key(2, face, depth, i, j)
 	var t: Tile = _tiles[key]
 	t.used = _clock
+	if t.stale:
+		_want(key, face, depth, i, j, -1.0)
 	var c := t.node.position
 	var d := minf(c.distance_to(_p), c.distance_to(_ahead))
 	if depth < _max_depth and d < t.size * split:
@@ -485,6 +520,10 @@ func _field_mesh(kind: int, near: bool, k: int) -> Mesh:
 
 
 func _start_tasks() -> void:
+	if _swap:
+		if not _pending.is_empty():
+			return
+		_swap_ways()
 	while _pending.size() < _max_tasks and not _wanted.is_empty():
 		var w: Array = _wanted.pop_back()
 		var key: int = w[1]
@@ -497,7 +536,7 @@ func _start_tasks() -> void:
 
 
 func _has(key: int) -> bool:
-	return _tiles.has(key) if key & 3 == 2 else _fields[key & 3].has(key)
+	return _tiles.has(key) and not _tiles[key].stale if key & 3 == 2 else _fields[key & 3].has(key)
 
 
 func _collect(limit: int) -> void:
@@ -621,7 +660,7 @@ func _cut_map(verts: PackedVector3Array, cv: Vector3, size: float) -> PackedFloa
 	var mid := cv.normalized()
 	var ways: Array[Highway] = []
 	for way in highways:
-		if absf(way.side_distance(mid)) < size * 0.75 + 30.0 and way.meets_ground(way.phi_of(mid), size * 0.8):
+		if way.close_to(mid, size * 0.75 + 30.0) and way.meets_ground(way.phi_of(mid), size * 0.8):
 			ways.append(way)
 	if ways.is_empty():
 		return out
@@ -742,7 +781,7 @@ func _roads_near(cv: Vector3, radius: float, trees: bool) -> Dictionary:
 	var d := cv.normalized()
 	var ways: Array[Highway] = []
 	for way in highways:
-		if absf(way.side_distance(d)) < radius:
+		if way.close_to(d, radius):
 			ways.append(way)
 	return {ways = ways, points = roads.points_near(d, radius, trees) if roads else PackedVector3Array(),
 		lanes = country.lanes_near(d, radius) if country else PackedVector3Array(),
@@ -850,6 +889,10 @@ func _add_tile(r: Dictionary) -> void:
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	t.node.position = _local(t.center)
 	t.node.reset_physics_interpolation()
+	if _tiles.has(r.key):
+		t.shown = _tiles[r.key].shown
+		t.node.visible = t.shown
+		_drop_tile(_tiles[r.key])
 	_tiles[r.key] = t
 
 

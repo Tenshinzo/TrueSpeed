@@ -8,6 +8,7 @@ const SAND := &"sand"
 const SCRAP := &"scrap"
 const SHARD := &"shard"
 const GLASS := &"glass"
+const COINS := &"coins"          ## nur für Spenden, liegt nie in der Tasche
 
 ## model = Fundstück in der Landschaft, take = so viel gibt eine Fundstelle
 const RAW := {

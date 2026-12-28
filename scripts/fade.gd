@@ -30,6 +30,7 @@ var planet: Planet
 var daylight: Daylight
 var shade: Shade
 
+var paused := false              ## In der Meisterprüfung holt einen die Welle, nicht das Verblassen
 var _safe: Array[Vector3] = []    ## helle Orte, der neueste zuletzt
 var _safe_wait := 0.0
 var _beep := 0.0
@@ -49,6 +50,9 @@ func amount() -> float:
 
 
 func update(delta: float) -> void:
+	if paused:
+		state = AWAKE
+		return
 	var skill := runner.skill
 	match state:
 		AWAKE:

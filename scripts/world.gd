@@ -8,6 +8,9 @@ extends Node
 ## store/<Ware> = Anzahl im Lager,  job/<Platz> = "Rezept|Ende|Name",  base/<Ausbau> = true,
 ## put/<Nummer> = Aufgestelltes, siehe Camps. Ein leerer Text löscht den Schlüssel.
 ##
+## road/<Highway>/<Ware> = gespendet,  road/<Highway>/by = Spender,  build/<Highway> = fertig um,
+## way/<Highway> = steht, mit den Namen der Spender
+##
 ## Schlüssel aus Etappe 3:  "anchor/<Strecke>" = wer ihn angezündet hat,  "city/<Stadt>" = wer den Leuchtturm geholt hat
 
 signal changed(key: String, value: Variant)     ## eine einzelne Änderung
@@ -15,10 +18,14 @@ signal replaced                                 ## andere Welt: alles neu anzeig
 
 const SAVE := "user://world.cfg"
 const EVERY := 30.0
-const GUEST_WISHES: Array[StringName] = [&"anchor", &"store", &"put"]
+const GUEST_WISHES: Array[StringName] = [&"anchor", &"store", &"put", &"donate", &"haul", &"dawn"]
 ## Das dürfen nur Freunde des Hosts
-const FRIEND_WISHES: Array[StringName] = [&"take", &"craft"]
+const FRIEND_WISHES: Array[StringName] = [&"take", &"craft", &"fund"]
 const MOST_PUT := 40
+## Bauteile senken die Kosten eines Highways, in Prozent
+const BIG_CUT := 12
+const SMALL_CUT := 4
+const MOST_CUT := 60
 const MOST_KEYS := 4000
 ## Sonnentempo: [Name, Sekunden pro Tag]
 const PACES: Array[Array] = [["Cosy", 2700.0], ["Normal", 1800.0], ["Hard", 1200.0]]
@@ -30,6 +37,7 @@ var where := "base"              ## letzter sicherer Ort des Besitzers
 var guest := false               ## zu Besuch: nichts speichern, nichts entscheiden
 var daylight: Daylight
 var cities: Cities
+var roads: Roads
 var clock := 0.0                 ## Spielzeit dieser Welt in Sekunden
 var rights := {}                 ## Kennung eines Spielers -> Name, nur beim Host
 var trusted := true              ## Darf ich hier bauen und aus dem Lager nehmen?
@@ -68,6 +76,15 @@ func decide(kind: StringName, args: Array, who: String, from := 0) -> void:
 			_decide_craft(args, who)
 		&"put":
 			_decide_put(args)
+		&"donate":
+			_decide_donate(args, who, from)
+		&"haul":
+			_decide_haul(args, who)
+		&"dawn":
+			if cities.count_lit() == Cities.ALL.size() and not has("dawn"):
+				put("dawn", who)
+		&"fund":
+			_decide_fund(args, who)
 		&"anchor":
 			var c := cities.course(args[0]) if args.size() == 1 and args[0] is String else null
 			if c == null or data.has("anchor/" + c.id):
@@ -190,6 +207,121 @@ func _decide_put(args: Array) -> void:
 	put("put/%d" % k, text)
 
 
+# --- Highways ------------------------------------------------------------------------------
+
+## 0 = eine der Städte ist noch dunkel, 1 = sammelt Spenden, 2 = im Bau, 3 = fertig
+func road_state(i: int) -> int:
+	var id: String = Roads.LINKS[i].id
+	if has("way/" + id):
+		return 3
+	if has("build/" + id):
+		return 2
+	for town: int in [Roads.LINKS[i].from, Roads.LINKS[i].to]:
+		for c in Cities.ALL.size():
+			if Cities.ALL[c].town == town and not cities.lit(c):
+				return 0
+	return 1
+
+
+func road_cost(i: int) -> Dictionary:
+	return roads.cost(i, rights.size() if not guest else int(data.get("road/friends", 0)), int(data.get("road/%s/cut" % Roads.LINKS[i].id, 0)))
+
+
+func road_given(i: int, good: StringName) -> int:
+	return int(data.get("road/%s/%s" % [Roads.LINKS[i].id, good], 0))
+
+
+## Material nimmt die Baustelle an beiden Enden an, dazu jeder Ort, der immer hell ist.
+func near_site(id: String, up: Vector3) -> bool:
+	var i := Roads.number(id)
+	if i < 0:
+		return false
+	if cities.haven_name(up):
+		return true
+	return roads.links[i].ramps.any(func(r: Ramp) -> bool: return r.middle.distance_to(up) * Planet.RADIUS < r.reach + 200.0)
+
+
+func refund(goods: Dictionary, to: int) -> void:
+	for g: Variant in goods:
+		var n: Variant = goods[g]
+		if (g is StringName or g is String) and n is int and n > 0 and n <= (20000 if g == Goods.COINS else 200):
+			grant.call(to, StringName(g), n)
+
+
+## args = [Highway, {Ware: Anzahl}]. Was zu viel ist, bekommt der Spender zurück.
+func _decide_donate(args: Array, who: String, from: int) -> void:
+	if args.size() != 2 or not args[1] is Dictionary or args[1].size() > 8:
+		return
+	var i := Roads.number(str(args[0]))
+	if i < 0 or road_state(i) != 1:
+		refund(args[1], from)
+		return
+	var cost := road_cost(i)
+	var back := {}
+	for g: Variant in args[1]:
+		var n: Variant = args[1][g]
+		if not (g is StringName or g is String) or not n is int or n <= 0 or n > 20000:
+			continue
+		var takes := clampi(int(cost.get(StringName(g), 0)) - road_given(i, StringName(g)), 0, n)
+		if takes > 0:
+			_add_fund(i, StringName(g), takes, who)
+		if n > takes:
+			back[StringName(g)] = n - takes
+	refund(back, from)
+	_check_road(i)
+
+
+## Aus dem Lager der Basis: args = [Highway, Ware, Anzahl]
+func _decide_fund(args: Array, who: String) -> void:
+	if args.size() != 3 or not (args[1] is StringName or args[1] is String) or not args[2] is int:
+		return
+	var i := Roads.number(str(args[0]))
+	var g := StringName(args[1])
+	if i < 0 or road_state(i) != 1:
+		return
+	var n: int = mini(mini(args[2], stock(g)), int(road_cost(i).get(g, 0)) - road_given(i, g))
+	if n > 0:
+		_change_stock(g, -n)
+		_add_fund(i, g, n, who)
+		_check_road(i)
+
+
+## Ein Bauteil ist angekommen: args = [Highway, zu zweit getragen?]. Es senkt die Kosten der Strecke.
+func _decide_haul(args: Array, who: String) -> void:
+	if args.size() != 2 or not args[1] is bool:
+		return
+	var i := Roads.number(str(args[0]))
+	if i < 0 or road_state(i) != 1:
+		return
+	var id: String = Roads.LINKS[i].id
+	put("road/%s/cut" % id, mini(MOST_CUT, int(data.get("road/%s/cut" % id, 0)) + (BIG_CUT if args[1] else SMALL_CUT)))
+	_sign_up(id, who)
+	_check_road(i)
+
+
+func _add_fund(i: int, g: StringName, n: int, who: String) -> void:
+	var id: String = Roads.LINKS[i].id
+	put("road/%s/%s" % [id, g], road_given(i, g) + n)
+	_sign_up(id, who)
+
+
+func _sign_up(id: String, who: String) -> void:
+	var names := PackedStringArray(str(data.get("road/%s/by" % id, "")).split(", ", false))
+	who = who.replace(",", "")
+	if who and not who in names and names.size() < 6:
+		names.append(who)
+		put("road/%s/by" % id, ", ".join(names))
+
+
+func _check_road(i: int) -> void:
+	var id: String = Roads.LINKS[i].id
+	var cost := road_cost(i)
+	for g: StringName in cost:
+		if road_given(i, g) < cost[g]:
+			return
+	put("build/" + id, clock + Roads.BUILD_TIME)
+
+
 ## Fertige Aufträge der Werkstatt und abgebrannte Lichter
 func _tick() -> void:
 	for j in jobs():
@@ -200,6 +332,12 @@ func _tick() -> void:
 				put("base/" + r.base, true)
 			else:
 				_change_stock(r.gives, r.count)
+	if int(data.get("road/friends", 0)) != rights.size():
+		put("road/friends", rights.size())
+	for l in Roads.LINKS:
+		if has("build/" + l.id) and clock >= float(data["build/" + l.id]):
+			put("build/" + l.id, "")
+			put("way/" + l.id, str(data.get("road/%s/by" % l.id, "the Runners")))
 	for key: String in data.keys():
 		if key.begins_with("put/"):
 			var p := str(data[key]).split("|")

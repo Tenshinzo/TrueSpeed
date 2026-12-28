@@ -19,6 +19,8 @@ const CELLS := 128
 const REACH := 4200.0            ## halbe Kantenlänge in Metern
 const FRESH := 2.5               ## Sekunden zwischen zwei Karten
 
+static var dawn := false          ## nach der Meisterprüfung: Auf diesem Planeten wird es nie wieder dunkel
+
 var planet: Planet
 var camps: Camps                  ## Fackeln und Lampen der Spieler
 var cities: Cities                ## Lichtinseln, in denen es nie dunkel wird
@@ -34,6 +36,8 @@ var _center := PackedFloat64Array([0.0, 0.0, 0.0])
 
 ## Anteil des Tages, der an diesem Breitengrad dunkel ist. y = Sinus der Breite
 static func night_share(y: float) -> float:
+	if dawn:
+		return 0.0
 	if y >= 0.0:
 		return (1.0 - smoothstep(0.0, EDGE, y)) / 3.0
 	var k := minf(-y / EDGE, 1.0)
@@ -52,7 +56,7 @@ static func height_of_sun(up: Vector3, sun_lon: float) -> float:
 	var peak := lerpf(PEAK, 0.45, absf(up.y))
 	var day := PI * (1.0 - night)
 	# Am hellen Nordpol sinkt die Sonne nie ganz, am Südpol steigt sie nie auf.
-	var glow := 0.22 * smoothstep(0.70, EDGE, up.y)
+	var glow := 0.17 if dawn else 0.22 * smoothstep(0.70, EDGE, up.y)
 	if h < day:
 		return lerpf(glow, peak, cos(h / day * PI * 0.5))
 	return -0.6 * sqrt(night) * sin((h - day) / maxf(PI - day, 0.0001) * PI * 0.5)
@@ -68,7 +72,7 @@ static func sun_at(up: Vector3, sun_lon: float) -> Vector3:
 	var day := PI * (1.0 - night_share(up.y))
 	var a := absf(h)
 	var turn := a / maxf(day, 0.0001) * PI * 0.5 if a < day else PI * 0.5 * (1.0 + (a - day) / maxf(PI - day, 0.0001))
-	turn = lerpf(turn * signf(h), h, smoothstep(0.78, EDGE - 0.02, up.y))
+	turn = lerpf(turn * signf(h), h, 1.0 if dawn else smoothstep(0.78, EDGE - 0.02, up.y))
 	return (up * e + (-east * sin(turn) - north * cos(turn)) * sqrt(maxf(0.0, 1.0 - e * e))).normalized()
 
 

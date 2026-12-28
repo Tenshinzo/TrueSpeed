@@ -88,7 +88,7 @@ static func pack(r: Runner, here: Array[float], moved: Vector3) -> PackedByteArr
 	b.encode_half(64, minf(r.air_time, 100.0))
 	b[66] = r.gear
 	b[69] = roundi(r.skill.energy * 255.0)
-	b.encode_u16(67, int(r.fading) << 8 | int(r.rescuable) << 9 | int(r.airborne) | int(r.swimming) << 1 | int(r.on_rail) << 2 | int(r.braking) << 3
+	b.encode_u16(67, r.trick << 10 | int(r.fading) << 8 | int(r.rescuable) << 9 | int(r.airborne) | int(r.swimming) << 1 | int(r.on_rail) << 2 | int(r.braking) << 3
 		| int(r.dive_held) << 4 | int(r.drift_held) << 5 | r.crash_state << 6)
 	return b
 
@@ -162,6 +162,10 @@ func receive(b: PackedByteArray) -> void:
 	p.dive_held = bits & 16
 	p.drift_held = bits & 32
 	p.hard_brake = p.braking and p.drift_held
+	var trick := mini(bits >> 10 & 7, Runner.TRICKS.size() - 1)
+	if trick != p.trick:
+		p.trick = trick
+		p.trick_t = 0.0
 	p.fading = bits & 256
 	p.rescuable = bits & 512
 	p.skill.energy = b[69] / 255.0
@@ -250,6 +254,7 @@ func update(delta: float, eye: Vector3, me: Runner) -> void:
 	fwd = r.fwd
 	r.surface_up = r.surface_up.lerp(_want_up, k).normalized()
 	r.crash_time += delta
+	r.trick_t = minf(1.0, r.trick_t + delta / Runner.TRICK_TIME)
 	if close:
 		if r.down():
 			r.tumble = _v

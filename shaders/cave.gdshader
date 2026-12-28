@@ -20,5 +20,5 @@ void fragment() {
 	rock = mix(rock, glow, vein * (0.65 + 0.2 * sin(TIME * 1.5 + UV.y * 0.05)));
 	// Tageslicht an den Öffnungen
 	rock += vec3(0.30, 0.32, 0.30) * smoothstep(9.0, 0.0, UV2.x) * (1.0 - vein);
-	ALBEDO = pow(mix(rock, vec3(0.10, 0.10, 0.19), smoothstep(200.0, 1500.0, dist) * 0.6), vec3(1.3));
+	ALBEDO = pow(mix(rock, vec3(0.10, 0.10, 0.19), smoothstep(200.0, 1500.0, dist) * 0.6), vec3(1.7));
 }

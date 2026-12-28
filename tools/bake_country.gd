@@ -1,6 +1,6 @@
 extends SceneTree
 ## Sucht Plätze für Städte und Ruinen und legt die Landstraßen dazwischen.
-## Nötig, wenn sich die Form des Planeten oder die Autobahnen ändern:
+## Nötig, wenn sich die Form des Planeten ändert. Die erste Stadt und die erste Ruine bleiben, wo sie sind:
 ## godot --headless --path . -s tools/bake_country.gd
 
 const NAMES: Array[String] = ["Windford", "Mossbrook", "Highrest", "Evenglow", "Lindenwell", "Stonebridge", "Summermead", "Cranestead",
@@ -9,28 +9,14 @@ const GRID := 200.0
 const NODE := 40.0
 
 var planet := Planet.new()
-var ways: Array[Highway] = [Highway.new(), Highway.new()]
-var roads := Roads.new()
 var towns: Array[Dictionary] = []
 var ruins: Array[Dictionary] = []
 
 
 func _initialize() -> void:
-	ways[1].across(ways[0])
-	ways[0].setup(planet, ways[1])
-	ways[1].setup(planet, ways[0], true)
-	roads.setup(planet, ways)
-	var main := preload("res://scripts/main.gd").new()
-	main.planet.free()
-	main.planet = planet
-	main.highways = ways
-	main.roads = roads
-	main._find_home()
-	var home: Vector3 = main._home
-	var ahead: Vector3 = main._home_heading.normalized()
-	# In Sichtweite des Starts: eine Ruine am Weg und dahinter die erste Stadt
-	_look(ruins, (home + ahead * (420.0 / Planet.RADIUS)).normalized(), 260.0, 45.0, 14.0, 60)
-	_look(towns, (home + ahead * (2300.0 / Planet.RADIUS)).normalized(), 1300.0, 90.0, 16.0, 260)
+	var old: Dictionary = FileAccess.open("res://assets/country.dat", FileAccess.READ).get_var()
+	towns.append({dir = old.towns[0].dir})
+	ruins.append({dir = old.ruins[0].dir})
 	for i in 30:
 		if towns.size() < NAMES.size():
 			_look(towns, _spread(i, 30, 0.7), 5000.0, 90.0, 13.0, 160)
@@ -61,11 +47,7 @@ func _initialize() -> void:
 	for l: Dictionary in lanes:
 		km += l.dirs.size() * NODE / 1000.0
 	print("%d Städte, %d Ruinen, %d Landstraßen mit %.0f km" % [towns.size(), ruins.size(), lanes.size(), km])
-	print("Start bis zur ersten Stadt: %.0f m" % (home.distance_to(towns[0].dir) * Planet.RADIUS))
-	main.free()
 	planet.free()
-	for w in ways:
-		w.free()
 	quit()
 
 
@@ -105,11 +87,6 @@ func _rough(d: Vector3, size: float) -> float:
 
 
 func _free(d: Vector3, size: float) -> bool:
-	for w in ways:
-		if absf(w.side_distance(d)) < size + 90.0:
-			return false
-	if not roads.points_near(d, size + 60.0, true).is_empty():
-		return false
 	for list: Array[Dictionary] in [towns, ruins]:
 		for s in list:
 			if s.dir.distance_to(d) * Planet.RADIUS < size * 2.0 + 120.0:

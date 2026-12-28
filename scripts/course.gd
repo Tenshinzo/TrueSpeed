@@ -52,6 +52,9 @@ var bank := PackedFloat32Array() ## Querneigung als Steigung, positiv = rechts h
 var half := PackedFloat32Array()
 var bowl := PackedFloat32Array() ## Höhe der Halfpipe-Wände
 var hole := PackedByteArray()    ## 1 = hier fehlt die Fahrbahn
+const WALL_OUT := 1.2           ## so weit steht die Wand neben dem Rand
+const WALL_TOP := 12.0
+var wall := PackedInt32Array()   ## Fahrwand: -1 links, 1 rechts, 0 keine
 var dark := PackedByteArray()    ## 1 = Schattenabschnitt
 var _grid := {}
 
@@ -138,6 +141,9 @@ func _lay_out() -> void:
 				_run(piece[4] if piece.size() > 4 else 20.0, piece[1], -deg_to_rad(piece[2]), func(_x: float) -> float: return 0.0, 0.0, piece[3])
 			"jump":
 				_jump(width, piece[1], piece[2], piece[3] if piece.size() > 3 else 110.0)
+			"wall":
+				# Länge je Wand, Anzahl, Seite der ersten (1 = rechts)
+				_walls(width, piece[1], piece[2], piece[3])
 			"slalom":
 				_run(width, piece[1], 0.0, func(_x: float) -> float: return 0.0)
 				var n: int = piece[2]
@@ -183,15 +189,32 @@ func _jump(w: float, rise: float, gap: float, land: float) -> void:
 	_run(w + 3.0, land, 0.0, func(x: float) -> float: return rise * (lerpf(0.45, -1.3, smoothstep(0.0, 0.45, x)) if x < 0.45 else -1.3 * (1.0 - smoothstep(0.48, 1.0, x))))
 
 
-func _push(p: Vector2, a: float, h: float, tilt: float, w: float, wall: float, open: int) -> void:
+## Rampe, dann fehlt der Boden, und nur die Wände daneben führen weiter. Zwischen zwei Wänden wechselt man im Sprung.
+func _walls(w: float, each: float, count: int, first: int) -> void:
+	const RISE := 6.0
+	const GAP := 28.0
+	_run(w, 52.0, 0.0, func(x: float) -> float: return RISE * pow(x, 1.7))
+	var from := pos.size()
+	var long := count * each + (count - 1) * GAP
+	_run(w, long, 0.0, func(x: float) -> float: return lerpf(-9.0, RISE * 0.3, smoothstep(0.82, 1.0, x)))
+	for i in range(from, pos.size() - 2):
+		hole[i] = 1
+		var along := (i - from) * STEP
+		if fmod(along, each + GAP) < each:
+			wall[i] = first * (1 if int(along / (each + GAP)) % 2 == 0 else -1)
+	_run(w + 3.0, 190.0, 0.0, func(x: float) -> float: return RISE * (lerpf(0.3, -1.3, smoothstep(0.0, 0.45, x)) if x < 0.45 else -1.3 * (1.0 - smoothstep(0.48, 1.0, x))))
+
+
+func _push(p: Vector2, a: float, h: float, tilt: float, w: float, rim: float, open: int) -> void:
 	pos.append(p)
 	yaw.append(a)
 	lift.append(h)
 	bank.append(tilt)
 	half.append(w)
-	bowl.append(wall)
+	bowl.append(rim)
 	hole.append(open)
 	dark.append(0)
+	wall.append(0)
 
 
 static func _smooth(list: PackedFloat32Array, r: int) -> void:
@@ -284,6 +307,11 @@ func surface(at: Spot) -> float:
 
 func open_at(at: Spot) -> bool:
 	return hole[at.i] == 1
+
+
+## Höhe der Bahn ohne ihre Bausteine, daran messen die Wände
+func base_at(at: Spot) -> float:
+	return lerpf(alt[at.i] - lift[at.i], alt[at.i + 1] - lift[at.i + 1], at.t)
 
 
 func dark_at(at: Spot) -> bool:

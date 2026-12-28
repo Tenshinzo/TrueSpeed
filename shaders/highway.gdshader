@@ -1,6 +1,7 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled;
+render_mode cull_disabled;
 // UV.x = Meter ab der Mitte (99 = Seitenwand), UV.y = Meter entlang der Bahn, bei Rampen UV2.x = halbe Breite
+#include "res://shaders/look.gdshaderinc"
 uniform bool ramp = false;
 
 float line(float x, float at, float width, float px) {
@@ -11,16 +12,15 @@ void fragment() {
 	float x = UV.x;
 	float px = max(fwidth(UV.x), 0.02);
 	float dist = length(VERTEX);
-	float dash = step(fract(UV.y / 18.0), 0.4);
-	dash = mix(dash, 0.4, smoothstep(250.0, 700.0, dist));
-	vec3 road = vec3(0.17, 0.19, 0.27);
+	float dash = mix(step(fract(UV.y / 18.0), 0.4), 0.4, smoothstep(250.0, 700.0, dist));
+	vec3 road = vec3(0.40, 0.40, 0.46);
 	// Feine Querfugen in der Nähe, damit man das Tempo sieht
 	float joint = step(fract(UV.y / 10.0), 0.03) * (1.0 - smoothstep(40.0, 160.0, dist));
-	road = mix(road, vec3(0.12, 0.13, 0.20), joint);
+	road *= 1.0 - 0.25 * joint;
 	float white = 0.0;
-	float glow;
+	float glow = 0.0;
 	if (ramp) {
-		float w = UV2.x;
+		float w = max(UV2.x, 1.0);
 		white = line(abs(x), w - 0.7, 0.3, px);
 		glow = smoothstep(w - 0.15, w, abs(x));
 		// Große Pfeile zeigen in Fahrtrichtung, im Trichter besonders breit
@@ -32,10 +32,19 @@ void fragment() {
 		white = max(white, line(a, 7.1, 0.25, px) * dash);
 		glow = max(smoothstep(13.9, 14.0, a), 1.0 - smoothstep(0.29, 0.31, a));
 	}
-	if (!ramp && abs(x) < 0.45) {
-		road = vec3(0.42, 0.44, 0.54);
+	if (x > 50.0) {
+		road = vec3(0.62, 0.60, 0.62);
+		white = 0.0;
+		glow = 0.0;
 	}
-	vec3 c = mix(road, vec3(0.97, 0.97, 0.94), white * 0.9);
-	c = mix(c, vec3(0.30, 0.90, 1.0), glow);
-	ALBEDO = pow(x > 50.0 ? vec3(0.42, 0.44, 0.54) : c, vec3(2.2)) * (1.0 + 2.5 * glow);
+	vec3 c = mix(road, vec3(0.96, 0.94, 0.90), white * 0.9);
+	c = mix(c, vec3(0.30, 0.86, 0.96), glow);
+	big_shade = shade_at((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	ALBEDO = shaded(lin(c), big_shade);
+	if (!FRONT_FACING) NORMAL = -NORMAL;
+	ROUGHNESS = 0.55;
+	SPECULAR = 0.4;
+	SKY_LIGHT
+	// In den Tunneln leuchten Rand und Linien selbst
+	EMISSION += lin(c) * (glow * 1.6 + white * 0.25 + 0.05);
 }

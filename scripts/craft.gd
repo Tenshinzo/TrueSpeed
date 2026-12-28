@@ -39,7 +39,7 @@ func _ready() -> void:
 func refresh(t: float) -> void:
 	for m in _mats:
 		for key: String in ["accent", "body"]:
-			m.set_shader_parameter(key, mat.get_shader_parameter(key))
+			m.set_shader_parameter(key, Boards.ALL[skin].get("glow" if key == "accent" else key, mat.get_shader_parameter(key)))
 
 	# Board: Wurf unterm Arm hervor, eine Drehung um die Längsachse, Landung unter den Füßen
 	var b := smoothstep(0.0, 1.0, board)

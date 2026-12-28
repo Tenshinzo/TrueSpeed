@@ -45,6 +45,7 @@ var _mini_mark := Control.new()
 var _mic_mark := Control.new()
 var _globe_back := ColorRect.new()
 var _globe := ColorRect.new()
+var funds := Funds.new()             ## Highways und Spenden neben der Weltkarte
 var _globe_mark := Control.new()
 var _globe_center := Vector3.UP
 var _globe_north := Vector3.FORWARD
@@ -133,14 +134,6 @@ func _map_rect(rect: ColorRect, globe: bool) -> void:
 	mat.shader = preload("res://shaders/map.gdshader")
 	mat.set_shader_parameter("world", preload("res://assets/planet_map.webp"))
 	mat.set_shader_parameter("globe", globe)
-	for i in 2:
-		var way := places.highways[i]
-		var key := "road" if i == 0 else "road2"
-		mat.set_shader_parameter(key + "_a", way.a)
-		mat.set_shader_parameter(key + "_b", way.b)
-		mat.set_shader_parameter(key + "_n", way.n)
-		mat.set_shader_parameter(key + "_wave", Vector4(way.wave_1.x, way.wave_1.y, way.wave_2.x, way.wave_2.y))
-		mat.set_shader_parameter(key + "_shift", Vector2(way.wave_1.z, way.wave_2.z))
 	rect.material = mat
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -369,6 +362,9 @@ func _draw_mini() -> void:
 		if c.middle.angle_to(runner.up) < _reach + 0.12:
 			_mini_line(c.trace, 1, INK, 7.0)
 			_mini_line(c.trace, 1, ACCENT, 4.0)
+	for way in places.roads.highways:
+		_mini_line(way.trace(), 1, INK, 7.0)
+		_mini_line(way.trace(), 1, CYAN, 4.0)
 	for r in places.roads.ramps:
 		if r.middle.angle_to(runner.up) < _reach + 0.03:
 			_draw_ramp(_mini_mark, r, _inside_mini, 5.5 if r == runner.exit_ahead else 4.0)
@@ -455,12 +451,18 @@ func _build_globe() -> void:
 	_globe_mark.draw.connect(_draw_globe_mark)
 	_globe_back.add_child(_globe_mark)
 	var info := Label.new()
-	info.text = "World map    Drag: rotate    Mouse wheel: zoom    M or Esc: close    yellow houses: towns with jobs\nRight click: set a waypoint, click it again to remove it\nblue: highways    yellow: on-ramps    pink: exits    orange: trial tracks    towers: Lighthouses\nwhite: your last 40 seconds    dark: night, it moves west"
+	info.text = "World map    Drag: rotate    Mouse wheel: zoom    M or Esc: close    yellow houses: towns with jobs\nRight click: set a waypoint, click it again to remove it\nblue: highways (faint: not built yet, choose one on the right)    yellow: on-ramps    pink: exits    orange: trial tracks    towers: Lighthouses\nwhite: your last 40 seconds    dark: night, it moves west"
 	info.position = Vector2(40, 30)
 	info.add_theme_font_size_override("font_size", 22)
 	info.add_theme_color_override("font_outline_color", INK)
 	info.add_theme_constant_override("outline_size", 8)
 	_globe_back.add_child(info)
+	_globe_back.add_child(funds)
+
+
+func show_dawn(on: bool) -> void:
+	for r: ColorRect in [_mini, _globe]:
+		(r.material as ShaderMaterial).set_shader_parameter("dawn", on)
 
 
 func set_map(on: bool) -> void:
@@ -475,6 +477,7 @@ func set_map(on: bool) -> void:
 			_globe_north = runner.aim
 		_globe_north = _globe_north.normalized()
 		_refresh_globe()
+		funds.refresh()
 
 
 func _globe_input(e: InputEvent) -> void:
@@ -597,6 +600,7 @@ func _globe_line(dirs: PackedVector3Array, step: int, c: Color, width: float) ->
 
 
 func _draw_globe_mark() -> void:
+	funds.draw_ways(_globe_mark, _globe_line)
 	for c in runner.courses.list:
 		if c.middle.dot(_globe_center) > 0.05:
 			_globe_line(c.trace, 1, INK, 7.0)

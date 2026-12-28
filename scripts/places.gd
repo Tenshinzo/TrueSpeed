@@ -30,7 +30,7 @@ class Item:
 
 
 var planet: Planet
-var highways: Array[Highway] = []
+var _of_way := {}                      ## Highway -> seine Modelle
 var roads: Roads
 var areas: Array[Dictionary] = []      ## {name, dir}
 var towns := PackedVector3Array()      ## Städte mit Auftraggeber
@@ -45,9 +45,8 @@ var _pole_mat: Material
 
 
 
-func setup(p: Planet, h: Array[Highway], r: Roads) -> void:
+func setup(p: Planet, r: Roads) -> void:
 	planet = p
-	highways = h
 	roads = r
 	_ramp_mat.shader = preload("res://shaders/highway.gdshader")
 	_ramp_mat.set_shader_parameter("ramp", true)
@@ -66,8 +65,6 @@ func setup(p: Planet, h: Array[Highway], r: Roads) -> void:
 			if it.node:
 				it.node.position = _local(it.center))
 	_name_areas()
-	_name_ramps()
-	_put_signs()
 
 
 func _local(c: PackedFloat64Array) -> Vector3:
@@ -163,6 +160,24 @@ func area_at(d: Vector3) -> int:
 	return where
 
 
+# --- Highways -------------------------------------------------------------------
+
+## Rampen und Schilder einer neu gebauten Strecke
+func add_way(way: Highway, names: PackedStringArray, builders: String) -> void:
+	var first := _items.size()
+	_put_ramps(way, names, builders)
+	_put_signs(way, names)
+	_of_way[way] = _items.slice(first)
+
+
+func remove_way(way: Highway) -> void:
+	for it: Item in _of_way.get(way, []):
+		if it.node:
+			it.node.queue_free()
+		_items.erase(it)
+	_of_way.erase(way)
+
+
 # --- Rampen ---------------------------------------------------------------------
 
 func _item_at(center: PackedFloat64Array, d: Vector3, make: Callable) -> Item:
@@ -173,35 +188,23 @@ func _item_at(center: PackedFloat64Array, d: Vector3, make: Callable) -> Item:
 	return it
 
 
-func _name_ramps() -> void:
-	for r in roads.ramps:
-		if r.to_way and r.from_way:
-			r.title = "%s  %s" % [r.to_way.title, _toward(r.to_way, r.to_phi, r.to_dir)]
-		elif r.from_way:
-			r.title = "Exit  " + areas[area_at(r.dirs[-1])].name
-		else:
-			r.title = "%s  %s" % [r.to_way.title, _toward(r.to_way, r.to_phi, r.to_dir)]
+func _put_ramps(way: Highway, names: PackedStringArray, builders: String) -> void:
+	for r in way.ramps:
 		_add(r.middle, r.alts[r.alts.size() / 2], _make_ramp.bind(r))
 		if r.from_way:
+			r.title = "Exit  " + names[1 if r.from_dir > 0.0 else 0]
 			# Ankündigung und Tafel direkt an der Abfahrt
 			for m: float in [1600.0, 60.0]:
-				var phi := r.from_way.walk(r.from_phi, -m * r.from_dir)
+				var phi := way.walk(r.from_phi, -m * r.from_dir)
 				var text := r.title.replace("  ", "\n") + ("\n1.6 km" if m > 100.0 else "")
-				_add(r.from_way.beside(phi, r.from_dir, 6.0), r.from_way.alt_at(phi), _make_hanging.bind(r.from_way.heading(phi, r.from_dir), text, "", Vector2(11.0, 4.6), 13.4))
+				_add(way.beside(phi, r.from_dir, 6.0), way.alt_at(phi), _make_hanging.bind(way.heading(phi, r.from_dir), text, "", Vector2(11.0, 4.6), 13.4))
 		else:
+			r.title = "%s  %s" % [way.title, names[1 if r.to_dir > 0.0 else 0]]
 			var f := r.along(0.0)
 			var d := r.dirs[0]
-			_road_sign(d + f.cross(d) * ((r.flare + 12.0) / Planet.RADIUS), r.alts[0], f, "On-ramp\n" + r.title.replace("  ", "\n"))
-
-
-## Erstes neues Gebiet in Fahrtrichtung
-func _toward(way: Highway, phi: float, dir: float) -> String:
-	var here := area_at(way.dir_at(phi))
-	for k in range(1, 200):
-		var a := area_at(way.dir_at(phi + dir * k * TAU / 400.0))
-		if a != here:
-			return areas[a].name
-	return areas[here].name
+			_road_sign(d + f.cross(d) * ((r.flare + 12.0) / Planet.RADIUS), r.alts[0], f, r.title.replace("  ", "\nto "))
+			if builders:
+				_road_sign(d - f.cross(d) * ((r.flare + 12.0) / Planet.RADIUS), r.alts[0], f, "Built by\n" + builders)
 
 
 func _make_ramp(center: PackedFloat64Array, r: Ramp) -> Node3D:
@@ -258,45 +261,23 @@ func _make_road_sign(center: PackedFloat64Array, f: Vector3, text: String) -> No
 
 # --- Schilder -------------------------------------------------------------------
 
-func _put_signs() -> void:
-	for way in highways:
-		for i in 32:
-			var phi := (i + 0.5) * TAU / 32.0
-			var d := way.dir_at(phi)
-			var f := (way.dir_at(phi + 0.001) - way.dir_at(phi - 0.001)).normalized()
-			_add(d, way.alt_at(phi), _make_hanging.bind(f, _route_text(way, phi, 1.0), _route_text(way, phi, -1.0), Vector2(20.0, 5.0), 15.6))
-		for i in 26:
-			var phi := (i + 0.2) * TAU / 26.0
-			var d := way.dir_at(phi)
-			var f := (way.dir_at(phi + 0.001) - way.dir_at(phi - 0.001)).normalized()
-			var side := f.cross(d) * (1.0 if i % 2 == 0 else -1.0)
-			if not roads.points_near((d + side * (70.0 / Planet.RADIUS)).normalized(), 60.0).is_empty():
-				continue
-			var text: String = JOKES[(i * 7 + (3 if way.title == "H2" else 0)) % JOKES.size()].replace("\\n", "\n")
-			# Eine Seite liest, wer mitfährt, die andere der Gegenverkehr.
-			_sign(d + side * (70.0 / Planet.RADIUS), f, text, 1.3)
-
-
-## Nächste Gebiete und Kreuzungen in Fahrtrichtung
-func _route_text(way: Highway, phi: float, dir: float) -> String:
-	var rows: Array[String] = []
-	var last := area_at(way.dir_at(phi))
-	var other := highways[1] if way == highways[0] else highways[0]
-	var before := other.side_distance(way.dir_at(phi))
-	for k in range(1, 260):
-		var at := way.dir_at(phi + dir * k * TAU / 400.0)
-		var km := k * 0.5
-		var a := area_at(at)
-		if a != last:
-			last = a
-			rows.append("%s  %d km" % [areas[a].name, maxi(1, roundi(km))])
-		var now := other.side_distance(at)
-		if now * before < 0.0 and absf(now) < 3000.0:
-			rows.append("Junction %s  %d km" % [other.title, maxi(1, roundi(km))])
-		before = now
-		if rows.size() >= 2:
-			break
-	return "\n".join(rows.slice(0, 2))
+func _put_signs(way: Highway, names: PackedStringArray) -> void:
+	var km := way.length() / 1000.0
+	var count := maxi(1, roundi(km / 6.0))
+	for i in count:
+		var part := (i + 0.5) / count
+		var phi := lerpf(way.lo, way.hi, part) * TAU / Highway.SAMPLES
+		_add(way.dir_at(phi), way.alt_at(phi), _make_hanging.bind(way.heading(phi, 1.0),
+			"%s  %d km" % [names[1], maxi(1, roundi(km * (1.0 - part)))], "%s  %d km" % [names[0], maxi(1, roundi(km * part))], Vector2(20.0, 5.0), 15.6))
+	count = maxi(1, roundi(km / 7.0))
+	for i in count:
+		var phi := lerpf(way.lo, way.hi, (i + 0.8) / (count + 0.5)) * TAU / Highway.SAMPLES
+		var d := way.dir_at(phi)
+		var f := way.heading(phi, 1.0)
+		var side := f.cross(d) * (1.0 if i % 2 == 0 else -1.0)
+		var text: String = JOKES[(i * 7 + way.from + way.to) % JOKES.size()].replace("\\n", "\n")
+		# Eine Seite liest, wer mitfährt, die andere der Gegenverkehr.
+		_sign(d + side * (70.0 / Planet.RADIUS), f, text, 1.3)
 
 
 ## Tafel unter dem Glasdach
