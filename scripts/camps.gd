@@ -119,24 +119,28 @@ func _build(t: Thing) -> Node3D:
 		l.position.y = 1.2 if t.kind == &"flare" else 3.6
 		n.add_child(l)
 		# Der Rand des sicheren Lichts liegt als Ring am Boden.
-		var ring := MeshInstance3D.new()
-		var m := ImmediateMesh.new()
-		m.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-		for k in 65:
-			var a := TAU * k / 64.0
-			for r: float in [t.reach - 0.6, t.reach]:
-				var p := n.basis.x * cos(a) * r + n.basis.z * sin(a) * r
-				var d := (t.dir + p / Planet.RADIUS).normalized()
-				var h := maxf(planet.floor_height_at(d * Planet.RADIUS), 0.0) - t.alt + 0.35 - r * r / (2.0 * Planet.RADIUS)
-				m.surface_add_vertex(Vector3(cos(a) * r, h, sin(a) * r))
-		m.surface_end()
-		ring.mesh = m
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mat.albedo_color = Color(l.light_color, 0.6)
-		ring.material_override = mat
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		n.add_child(ring)
+		n.add_child(ring(planet, n.basis, t.dir, t.alt, t.reach, Color(l.light_color, 0.6)))
 	return n
+
+
+## Ring, der dem Gelände folgt
+static func ring(p: Planet, basis: Basis, d: Vector3, alt: float, reach: float, c: Color) -> MeshInstance3D:
+	var out := MeshInstance3D.new()
+	var m := ImmediateMesh.new()
+	m.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for k in 65:
+		var a := TAU * k / 64.0
+		for r: float in [reach - 0.6, reach]:
+			var off := basis.x * cos(a) * r + basis.z * sin(a) * r
+			var h := maxf(p.floor_height_at((d + off / Planet.RADIUS).normalized() * Planet.RADIUS), 0.0) - alt + 0.35 - r * r / (2.0 * Planet.RADIUS)
+			m.surface_add_vertex(Vector3(cos(a) * r, h, sin(a) * r))
+	m.surface_end()
+	out.mesh = m
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = c
+	out.material_override = mat
+	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return out

@@ -13,11 +13,12 @@ const NEAR := &"near"
 const SHIFT := &"shift"
 const WALL := &"wall"
 const TRICK := &"trick"
+const SLAM := &"slam"
 
 const NAMES := {SURF: "SLOPE SURF", LANDING: "PERFECT LANDING", DRIFT: "DRIFT BOOST", NEAR: "NEAR MISS", SHIFT: "PERFECT SHIFT",
-	WALL: "WALL RIDE", TRICK: "AIR TRICK"}
+	WALL: "WALL RIDE", TRICK: "AIR TRICK", SLAM: "SLAM"}
 ## Energie für eine gelungene Technik
-const GAIN := {SURF: 0.16, LANDING: 0.11, DRIFT: 0.15, NEAR: 0.06, SHIFT: 0.05, WALL: 0.14, TRICK: 0.08}
+const GAIN := {SURF: 0.16, LANDING: 0.11, DRIFT: 0.15, NEAR: 0.06, SHIFT: 0.05, WALL: 0.14, TRICK: 0.08, SLAM: 0.09}
 ## Dieselbe Technik direkt hintereinander bringt immer weniger.
 const REPEAT: Array[float] = [1.0, 0.6, 0.4]
 const FRESH := 9.0                ## Sekunden, bis eine Technik wieder voll zählt

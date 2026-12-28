@@ -30,6 +30,9 @@ var _t := 0.0                   ## Uhr des Senders
 var _clock := INF               ## Unterschied der Uhren, schnellstes Paket zählt
 var _heard := 0.0
 var _error := Vector3.ZERO      ## Sprung beim letzten Paket, klingt weich ab
+var shadow := false             ## ist beim Schattenfangen der Jäger
+var leads := false              ## zeigt mir auf der Strecke die Linie, siehe Main
+var seals := 0
 var _want_fwd := Vector3.FORWARD
 var _want_up := Vector3.UP
 
@@ -222,6 +225,7 @@ func dress(look: Dictionary) -> void:
 	_puppet.model.face = look.face
 	_puppet.model.hat = look.hat
 	_puppet.model.craft.skin = look.skin
+	seals = look.get("seals", 0)
 
 
 func place() -> Vector3:
@@ -265,6 +269,11 @@ func update(delta: float, eye: Vector3, me: Runner) -> void:
 	for i in 2:
 		_trails[i].strength = clampf((r.speed - 45.0) / 40.0, 0.0, 1.0) * 0.55 if close else 0.0
 		_trails[i].width = lerpf(0.07, 0.16, clampf(r.speed / 900.0, 0.0, 1.0)) * clampf(away / 60.0, 1.0, 12.0)
+		_trails[i].life = 5.0 if leads else 0.35
+		if leads:
+			# Die Spur bleibt liegen und zeigt den Weg über die Strecke.
+			_trails[i].strength = 0.9
+			_trails[i].width = 0.28
 		if close:
 			_trails[i].trail(r.model.trail_point(i), delta, eye)
 
@@ -272,6 +281,8 @@ func update(delta: float, eye: Vector3, me: Runner) -> void:
 	_label.visible = away < FAR_LABEL
 	_label.position = p + r.up * (2.6 + away * 0.012)
 	_label.text = title + ("  •))" if voice.talking > 0.0 else "")
+	if shadow:
+		_label.text = "SHADOW\n" + _label.text
 	if r.fading:
 		_label.text = "FADING\n" + _label.text
 	if away > 150.0:

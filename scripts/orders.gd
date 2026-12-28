@@ -8,6 +8,7 @@ const GROUND := &"bodenpflicht"
 const EXPRESS := &"express"
 const ASLEEP := &"schlaeft"
 const DRY := &"wasserscheu"
+const SHY := &"lichtscheu"
 
 ## lohn = Aufschlag auf den Grundlohn
 const TRAITS := {
@@ -18,6 +19,7 @@ const TRAITS := {
 	EXPRESS: {name = "Express", hint = "Has a time limit. After that the pay drops", lohn = 0.50, color = Color(1.0, 0.72, 0.25)},
 	ASLEEP: {name = "Asleep", hint = "No sonic boom", lohn = 0.25, color = Color(0.76, 0.66, 1.0)},
 	DRY: {name = "Keep Dry", hint = "Don't ride across water", lohn = 0.20, color = Color(1.0, 0.86, 0.55)},
+	SHY: {name = "Shy of Light", hint = "Sunlight spoils it. Go by night, through shade or a tunnel", lohn = 0.70, color = Color(0.62, 0.52, 0.95)},
 }
 
 ## Was sich ausschließt oder doppelt wäre
@@ -36,6 +38,8 @@ const PARCELS: Array[Dictionary] = [
 	{name = "Anvil", kg = 120, traits = [HEAVY], color = Color(0.36, 0.38, 0.46), dank = "Just put it down over there. Careful!"},
 	{name = "Tower Bell", kg = 180, traits = [HEAVY], color = Color(0.80, 0.58, 0.26), dank = "We heard you coming from miles away."},
 	{name = "Dinosaur Egg", kg = 110, traits = [HEAVY, FRAGILE], color = Color(0.56, 0.78, 0.52), dank = "Did it just move?"},
+	{name = "Undeveloped Film", kg = 4, traits = [SHY], color = Color(0.30, 0.26, 0.42), dank = "Perfectly exposed. As in, not at all."},
+	{name = "Box of Night Moths", kg = 6, traits = [SHY], color = Color(0.46, 0.40, 0.72), dank = "They were humming the whole way, weren't they?"},
 ]
 
 const LOWEST := 50.0            ## Schlechter wird ein Paket nie
@@ -49,7 +53,7 @@ const FULL_LOAD := 250.0        ## Ab so vielen Kilo fährt man so träge wie m�
 
 ## Ein zufälliger Auftrag. extra = höchstens so viele zusätzliche Eigenschaften
 static func make(rng: RandomNumberGenerator, from: int, to: int, meters: float, extra: int, easy := false) -> Dictionary:
-	var pool := PARCELS.filter(func(p: Dictionary) -> bool: return p.traits.size() <= 1 and p.kg < 100) if easy else PARCELS
+	var pool := PARCELS.filter(func(p: Dictionary) -> bool: return (not easy or p.traits.size() <= 1 and p.kg < 100 and not SHY in p.traits) and not (Shade.dawn and SHY in p.traits))
 	var p: Dictionary = pool[rng.randi() % pool.size()]
 	var traits: Array[StringName] = []
 	traits.assign(p.traits)
@@ -57,7 +61,7 @@ static func make(rng: RandomNumberGenerator, from: int, to: int, meters: float, 
 	for i in extra:
 		var t: StringName = keys[rng.randi() % keys.size()]
 		# Ein leichtes Paket wird nicht plötzlich schwer.
-		if t != HEAVY and traits.size() < 3 and not t in traits and fits(t, traits):
+		if t != HEAVY and t != SHY and traits.size() < 3 and not t in traits and fits(t, traits):
 			traits.append(t)
 	var pay := BASE_PAY + PAY_PER_KM * meters / 1000.0
 	var more := 1.0

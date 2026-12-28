@@ -10,7 +10,7 @@ const DARK := Color(0.60, 0.52, 1.0)
 const LOW := Color(1.0, 0.36, 0.16)
 const TINTS := {Skill.SURF: Color(0.36, 0.86, 1.0), Skill.LANDING: Color(1.0, 0.84, 0.26), Skill.DRIFT: Color(1.0, 0.50, 0.20),
 	Skill.NEAR: Color(1.0, 0.42, 0.66), Skill.SHIFT: Color(0.62, 0.95, 0.52),
-	Skill.WALL: Color(0.72, 0.62, 1.0), Skill.TRICK: Color(1.0, 0.62, 0.86)}
+	Skill.WALL: Color(0.72, 0.62, 1.0), Skill.TRICK: Color(1.0, 0.62, 0.86), Skill.SLAM: Color(1.0, 0.70, 0.35)}
 const MEDAL_TINTS: Array[Color] = [PAPER, Color(0.85, 0.55, 0.32), Color(0.82, 0.86, 0.94), Color(1.0, 0.80, 0.22), Color(0.45, 0.95, 1.0)]
 
 var runner: Runner
@@ -19,6 +19,9 @@ var master: Master
 var hud: Hud
 var _shown := 0.5
 var team: Team
+var drills: Drills
+var tag: Tag
+var duo: Duo
 var _pops: Array[Dictionary] = []     ## text, color, age, chain
 var _split := {}                      ## text, color, age
 var _glow := 0.0
@@ -83,6 +86,9 @@ func _draw() -> void:
 	_draw_team()
 	if trial.active():
 		_draw_trial()
+	elif not hud.map_open:
+		_draw_drill()
+	_draw_tag()
 
 
 func _draw_energy() -> void:
@@ -193,6 +199,11 @@ func _draw_trial() -> void:
 			_centered(font, x, 62.0, c.title, 38, PAPER)
 			var best := trial.best(c)
 			_centered(font, x, 98.0, "Best %s" % Trial.clock(best) if best > 0.0 else "Gold %s" % Trial.clock(c.par), 23, SUN)
+		Trial.RUNNING when duo.active():
+			_centered(font, x, 72.0, Trial.clock(trial.time), 50, PAPER)
+			var text := "YOU LIGHT THE WAY" if duo.mine else ("IN THE LIGHT" if duo.lit else "GET BACK TO THE MIRROR")
+			_centered(font, x, 112.0, text if duo.partner >= 0 else "YOU ARE ALONE", 27, SUN if duo.mine or duo.lit else Hud.PINK)
+			_centered(font, x, 144.0, "H  pass the mirror" if duo.mine else "H  take the mirror", 23, PAPER)
 		Trial.RUNNING:
 			_centered(font, x, 72.0, Trial.clock(trial.time), 50, PAPER)
 			if master and master.active():
@@ -210,6 +221,41 @@ func _draw_trial() -> void:
 			_centered(font, x, 108.0, "R  try again", 25, PAPER)
 		Trial.DONE:
 			_draw_result(font)
+
+
+## Übungsplatz: Ansage, laufender Wert und Ergebnis
+func _draw_drill() -> void:
+	var font := get_theme_default_font()
+	var x := size.x * 0.5
+	if drills.on:
+		var kind: Dictionary = Drills.KINDS[drills.spot.kind]
+		var left := maxf(0.0, Drills.TIME - drills.time)
+		_centered(font, x, 62.0, "%s   %d" % [kind.title, ceili(left)], 38, PAPER if left > 5.0 else Hud.PINK)
+		_centered(font, x, 98.0, Drills.text(drills.spot.kind, drills.value) if drills.value > 0.0 else str(kind.hint), 27, MEDAL_TINTS[Drills.medal_for(drills.spot.kind, drills.value)])
+		_centered(font, x, 128.0, drills.aim(drills.spot, drills.value), 21, SUN)
+	elif drills.age < 7.0:
+		var a := clampf((7.0 - drills.age) * 2.0, 0.0, 1.0)
+		_centered(font, x, 62.0, Drills.KINDS[drills.spot.kind].title, 27, Color(PAPER, a))
+		_centered(font, x, 108.0, Drills.text(drills.spot.kind, drills.value), 46, Color(PAPER, a))
+		_centered(font, x, 144.0, Trial.MEDALS[drills.medal] if drills.medal else "No medal yet", 27, Color(MEDAL_TINTS[drills.medal], a))
+		var next := drills.aim(drills.spot, drills.value)
+		_centered(font, x, 174.0, ("NEW BEST    " if drills.better else "Best %s    " % Drills.text(drills.spot.kind, drills.best(drills.spot))) + next, 21, Color(SUN, a))
+		_centered(font, x, 202.0, "R  try again", 20, Color(PAPER, 0.8 * a))
+	elif drills.near:
+		var s := drills.near
+		_centered(font, x, 62.0, Drills.KINDS[s.kind].title, 38, PAPER)
+		_centered(font, x, 96.0, "Ride through the ring on your board. %s" % Drills.KINDS[s.kind].hint, 21, PAPER)
+		_centered(font, x, 126.0, ("Best %s    " % Drills.text(s.kind, drills.best(s)) if drills.best(s) > 0.0 else "") + drills.aim(s, 0.0), 21, SUN)
+
+
+func _draw_tag() -> void:
+	if not tag.on():
+		return
+	var font := get_theme_default_font()
+	var text := "YOU ARE THE SHADOW" if tag.me() else "%s is the Shadow" % tag.title(tag.it)
+	if not tag.me() and hud.net.remotes.has(tag.it):
+		text += "   " + RemotePlayer.distance_text(hud.net.remotes[tag.it].distance_to(runner.position))
+	_centered(font, size.x * 0.5, 240.0, "%s   %d:%02d" % [text, int(tag.left() / 60.0), int(tag.left()) % 60], 26, DARK.lightened(0.2) if tag.me() else PAPER)
 
 
 func _draw_result(font: Font) -> void:

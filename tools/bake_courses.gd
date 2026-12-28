@@ -1,7 +1,7 @@
 extends SceneTree
 ## Sucht für jede Strecke aus CoursePlans den besten Platz bei ihrer Stadt.
 ## Nötig, wenn sich Baupläne, Städte oder die Form des Planeten ändern:
-## godot --headless --path . -s tools/bake_courses.gd
+## godot --headless --path . -s tools/bake_courses.gd [-- all]
 
 var planet := Planet.new()
 var ways: Array[Highway] = []
@@ -19,10 +19,21 @@ func _initialize() -> void:
 	roads.open(ways)
 	var spots := {}
 	var done: Array[Course] = []
+	# Ohne "all" bleiben vorhandene Strecken, wo sie sind.
+	var old := FileAccess.open("res://assets/courses.dat", FileAccess.READ)
+	var kept: Dictionary = {} if "all" in OS.get_cmdline_user_args() or not old else old.get_var()
 	for p: Dictionary in CoursePlans.ALL:
+		if kept.has(p.id):
+			spots[p.id] = kept[p.id]
+			var c := Courses.make(p)
+			c.setup(kept[p.id][0], kept[p.id][1], planet.natural)
+			done.append(c)
+	for p: Dictionary in CoursePlans.ALL:
+		if kept.has(p.id):
+			continue
 		var best := INF
 		var at := []
-		var town: Vector3 = country.towns[p.town].dir if p.town >= 0 else Vector3.DOWN
+		var town: Vector3 = country.towns[p.town].dir if p.town >= 0 else (Vector3.UP if p.has("pole") else Vector3.DOWN)
 		var frame := Country._frame(town, 0.0)
 		for k in 420:
 			var a := k * 2.39996

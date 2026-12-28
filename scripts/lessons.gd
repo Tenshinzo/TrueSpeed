@@ -56,6 +56,9 @@ func update(delta: float) -> void:
 		if main.courier.here >= 0 and g.knows("auftrag") and main.journal.next_tale(main.courier.here):
 			g.show_tip("geschichte", "People here know stories about the Lighthouses, and some sell hats. Both are on the job board. Everything you hear goes into your logbook.",
 				has("tale"), func() -> bool: return main.courier.here >= 0)
+		if main.drills.near:
+			g.show_tip("uebung", "A practice spot. Ride through the ring on your board and you have 30 seconds for one technique. Every new medal pays in materials.",
+				func() -> bool: return main.drills.on, func() -> bool: return main.drills.near != null or main.drills.on)
 		if main.relics.here >= 0:
 			g.show_tip("ruine", "An old stone. Press G to read it. Every ruin holds a piece of the truth.", has("tale"),
 				func() -> bool: return main.relics.here >= 0)

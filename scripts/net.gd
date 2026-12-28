@@ -16,7 +16,7 @@ signal welcomed(place: Dictionary)      ## Startplatz neben dem Host
 
 enum { SOLO, JOINING, GUEST, HOST }
 
-const PROTOCOL := 10                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
+const PROTOCOL := 11                     ## Hochzählen, sobald alte Versionen nicht mehr mitspielen können
 const MAX_PLAYERS := 8
 const PORT := 47800
 const NAME_LENGTH := 18
@@ -34,7 +34,7 @@ var state := SOLO
 var world_name := ""
 var my_name := "Runner"
 var my_color := 0
-var my_look := {hat = -1, face = 0, skin = 0}
+var my_look := {hat = -1, face = 0, skin = 0, seals = 0}
 var players := {}                       ## id -> {name, color}, ohne mich selbst
 var remotes := {}                       ## id -> RemotePlayer
 var muted := {}
@@ -181,7 +181,7 @@ func _refuse(id: int, why: String) -> void:
 
 ## Aussehen aus dem Netz: nur bekannte Nummern
 static func clean_look(raw: Variant) -> Dictionary:
-	var out := {hat = -1, face = 0, skin = 0}
+	var out := {hat = -1, face = 0, skin = 0, seals = 0}
 	if raw is Dictionary:
 		for key: String in out:
 			if raw.get(key) is int:
@@ -189,6 +189,7 @@ static func clean_look(raw: Variant) -> Dictionary:
 	out.hat = clampi(out.hat, -1, Journal.HATS.size() - 1)
 	out.face = clampi(out.face, 0, Journal.FACES.size() - 1)
 	out.skin = clampi(out.skin, 0, Boards.ALL.size() - 1)
+	out.seals = clampi(out.seals, 0, Cities.ALL.size())
 	return out
 
 

@@ -32,6 +32,7 @@ var skins: Array[int] = [0]
 var hat := -1
 var face := 0
 var skin := 0
+var seals := 0                   ## Zahl der eigenen Siegel, gehört dem Zeitlauf und reist mit dem Aussehen
 
 
 func load_file() -> void:
@@ -112,7 +113,7 @@ static func _add(list: Array[int], what: int) -> void:
 
 ## So sehen mich die anderen
 func look() -> Dictionary:
-	return {hat = hat, face = face, skin = skin}
+	return {hat = hat, face = face, skin = skin, seals = seals}
 
 
 func give_hat(i: int) -> void:
@@ -131,6 +132,15 @@ func give_skin(i: int) -> void:
 	_add(skins, i)
 	skin = i
 	store()
+
+
+## Verdientes Gefährt, ohne es gleich anzulegen. false = schon da
+func earn_skin(i: int) -> bool:
+	if i in skins:
+		return false
+	_add(skins, i)
+	store()
+	return true
 
 
 ## Nächstes oder voriges eigenes Stück. what = hat, face oder skin

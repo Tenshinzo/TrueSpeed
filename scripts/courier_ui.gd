@@ -496,14 +496,14 @@ func _show_boards(town: int) -> void:
 		var b: Dictionary = Boards.ALL[i]
 		var own := i in journal.skins
 		var worn := journal.skin == i
-		var button := _button(grid, "%s\n%s" % [b.title, "in use" if worn else "Use it" if own else "%d Coins" % b.price], func() -> void:
-			if own or courier.spend(b.price):
+		var button := _button(grid, "%s\n%s" % [b.title, "in use" if worn else "Use it" if own else str(b.earn) if b.has("earn") else "%d Coins" % b.price], func() -> void:
+			if own or not b.has("earn") and courier.spend(b.price):
 				journal.give_skin(i)
 				told.emit("Ride well", town)
 				_show_boards(town))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_color_override("font_color", b.get("glow", Hud.PAPER))
-		button.disabled = worn or not own and courier.money < b.price
+		button.disabled = worn or not own and (b.has("earn") or courier.money < b.price)
 	_button(_box, "Back", _show_board.bind(town)).grab_focus()
 
 

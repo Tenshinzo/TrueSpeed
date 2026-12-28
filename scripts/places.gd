@@ -248,6 +248,28 @@ func _road_sign(d: Vector3, alt: float, f: Vector3, text: String) -> void:
 	_add(d.normalized(), alt, _make_road_sign.bind(f, text))
 
 
+## Leuchtender Ring am Boden mit einer Tafel dahinter
+func add_ring(d: Vector3, alt: float, reach: float, c: Color, f: Vector3, text: String) -> void:
+	_add(d, alt, func(_center: PackedFloat64Array) -> Node3D:
+		var n := Node3D.new()
+		n.basis = Basis(f.cross(d), d, -f)
+		n.add_child(Camps.ring(planet, n.basis, d, alt, reach, c))
+		# Niedriger Lichtvorhang, damit man den Ring auch hinter hohem Gras sieht
+		var veil := CylinderMesh.new()
+		veil.top_radius = reach
+		veil.bottom_radius = reach
+		veil.height = 7.0
+		veil.cap_top = false
+		veil.cap_bottom = false
+		veil.material = Duo._glow(c, 0.22)
+		var m := MeshInstance3D.new()
+		m.mesh = veil
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(m)
+		return n)
+	_road_sign(d + (f.cross(d) * (reach + 10.0)) / Planet.RADIUS, planet.height((d + (f.cross(d) * (reach + 10.0)) / Planet.RADIUS).normalized() * Planet.RADIUS), f, text)
+
+
 ## Tafel rechts neben der Fahrbahn
 func _make_road_sign(center: PackedFloat64Array, f: Vector3, text: String) -> Node3D:
 	var up := Vector3(center[0], center[1], center[2]).normalized()

@@ -19,6 +19,7 @@ signal bounced(impact: float)               ## Aufschlag während des Sturzes
 signal bumped(impact: float)                ## abgeprallt, ohne zu stürzen
 signal recovered                            ## wieder auf den Beinen
 signal wall_changed(on: bool)              ## Wandfahrt beginnt oder endet
+signal slammed(drop: float)              ## Stampfer trifft auf, aus so vielen Metern Höhe
 signal tunnel_denied                        ## im Tunnel weder fliegen noch springen
 
 const MACH := 343.0
@@ -79,6 +80,9 @@ var skill := Skill.new()
 var highways: Array[Highway] = []
 var roads: Roads
 
+var double_jump := false           ## durch das erste Siegel gelernt
+var slam := false                  ## durch das zweite Siegel gelernt
+var slamming := false              ## stürzt gerade gezielt auf den Boden
 var move_input := Vector2.ZERO       ## x = rechts, y = vor
 var jump_held := false
 var dive_held := false
@@ -129,6 +133,8 @@ var model: RunnerModel
 ## Lufttricks nach Richtung: keine, links, rechts, vor, zurück
 const TRICKS: Array[String] = ["", "BARREL ROLL", "SPIN LEFT", "SPIN RIGHT", "FRONT FLIP", "BACK FLIP"]
 const TRICK_TIME := 0.62
+const SLAM_HEIGHT := 5.0
+const SLAM_FALL := 120.0             ## Sinkrate beim Stampfer in m/s
 const WALL_FALL := 5.5               ## an der Wand zieht es nur schwach nach unten
 
 var _wall: Course
@@ -139,6 +145,8 @@ var _wall_v := 0.0
 var _wall_time := 0.0
 var _wall_block := 0.0
 var _jump_buffer := 0.0
+var _second := false                 ## zweiter Sprung schon verbraucht
+var _slam_from := 0.0
 var _boom_armed := true
 var _was_below := true
 var _rail: Highway
@@ -225,6 +233,14 @@ func kick(rise: float) -> void:
 
 func press_jump() -> void:
 	_jump_buffer = 0.15
+
+
+## Stampfer: aus der Luft gezielt nach unten. Je höher und je steiler der Hang, desto mehr Schub.
+func press_slam() -> void:
+	if slam and airborne and not slamming and not on_trial and gear in [BOARD, BIKE] and height_above() > SLAM_HEIGHT:
+		slamming = true
+		trick = 0
+		_slam_from = alt
 
 
 func place(d: Vector3, heading: Vector3) -> void:
@@ -396,6 +412,9 @@ func _step(dt: float) -> void:
 	if on_rail:
 		_rail_step(dt)
 		return
+	if not airborne:
+		_second = false
+		slamming = false
 	_drive(dt)
 	_wall_block = maxf(0.0, _wall_block - dt)
 	if wall_side:
@@ -679,11 +698,18 @@ func _air_step(dt: float) -> void:
 	air_time += dt
 	if _catch_wall():
 		return
-	_trick_step(dt)
+	if _jump_buffer > 0.0 and double_jump and not _second and not slamming and not on_trial and not drift_held and trick == 0 \
+			and air_time > 0.12 and height_above() > 2.0:
+		_second = true
+		_hop(16.0 + speed * 0.08)
+	if not slamming:
+		_trick_step(dt)
 	var g := _weight() + minf(height_above() * 0.05, 150.0)
 	if dive_held:
 		g += 90.0 + speed * 0.2
 	climb = maxf(climb - g * dt, -clampf(60.0 + height_above() * 0.7, 140.0, 900.0))
+	if slamming:
+		climb = minf(climb, -SLAM_FALL)
 	alt += climb * dt
 	if gear == RUN:
 		if alt <= floor_height:
@@ -694,6 +720,11 @@ func _air_step(dt: float) -> void:
 	var track := _track_height()
 	if alt > maxf(track.x, floor_height):
 		return
+	if slamming:
+		_stamp(track.y)
+		alt = maxf(track.x, floor_height)
+		climb = track.y
+		return
 	if _too_steep(track.y):
 		alt = floor_height + 0.6
 		crash(planet.normal(position, maxf(2.0, speed * 0.02)))
@@ -701,6 +732,19 @@ func _air_step(dt: float) -> void:
 	_touch_down(maxf(track.y - climb, 0.0))
 	alt = maxf(track.x, floor_height)
 	climb = track.y
+
+
+## Der Stampfer trifft auf: Die Wucht geht bergab in Tempo über, auf flachem Boden nur ein Teil davon.
+func _stamp(slope: float) -> void:
+	var drop := maxf(_slam_from - floor_height, 0.0)
+	var steep := clampf(-slope / maxf(speed, 10.0), 0.0, 0.5)
+	landing_impact = minf(slope - climb, 60.0)
+	landing = PLAIN
+	touch(-landing_impact)
+	boost(5.0 + minf(drop * 0.08, 8.0) + steep * 40.0)
+	skill.score(Skill.SLAM, clampf(0.4 + drop * 0.012 + steep, 0.4, 1.4))
+	slammed.emit(drop)
+	_land()
 
 
 ## Aufsetzen: fall = Tempo quer zum Boden. Was die Flugbahn nicht mitbringt, frisst die Federung.
@@ -768,7 +812,9 @@ func _catch_wall() -> bool:
 		_wall = c
 		_wall_s = at.s
 		_wall_u = at.u
-		_wall_h = h
+		# Sinkt man im selben Augenblick unter die Bahn, beginnt die Wandfahrt auf ihr.
+		_wall_h = h + maxf(floor_height - alt, 0.0)
+		alt = maxf(alt, floor_height)
 		_wall_v = clampf(climb * 0.45, 4.0 if h < 3.0 else -2.0, 9.0)
 		_wall_time = 0.0
 		airborne = false

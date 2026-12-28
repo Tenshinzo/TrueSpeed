@@ -89,6 +89,23 @@ const ALL: Array[Dictionary] = [
 		["pipe", 420, 50, 12.0], ["dark", 420], ["straight", 60], ["jump", 12.0, 60, 200], ["straight", 60], ["gate"],
 		["turn", -106, 170, 30], ["hills", 560, 2, 24.0], ["dark", 700], ["straight", 130],
 	]},
+	# Strecke der Basis, hier treten Freunde gegeneinander an.
+	{id = "base", title = "Home Run", town = -1, pole = true, par = 36.0, plan = [
+		["straight", 160], ["hills", 520, 2, 20.0], ["gate"],
+		["turn", 104, 170, 30], ["straight", 60], ["jump", 10.0, 50, 180], ["straight", 70], ["gate"],
+		["turn", -128, 150, 32], ["straight", 60], ["wall", 160, 1, -1], ["straight", 80], ["gate"],
+		["turn", 110, 170, 30], ["slalom", 300, 3], ["pipe", 320, 40, 12.0], ["gate"],
+		["turn", 96, 170, 30], ["hills", 520, 2, 22.0], ["straight", 60],
+	]},
+	# Nur zu zweit: durchgehend dunkel, siehe Duo.
+	{id = "duo", title = "Twin Lights", town = 0, par = 50.0, plan = [
+		["wide", 17.0], ["straight", 200], ["turn", 60, 280, 20], ["dark", 280], ["hills", 520, 2, 16.0], ["dark", 520], ["gate"],
+		["turn", -80, 260, 22], ["dark", 360], ["straight", 160], ["dark", 160], ["slalom", 320, 3], ["dark", 320], ["gate"],
+		["turn", 74, 280, 20], ["dark", 360], ["hills", 520, 2, 18.0], ["dark", 520], ["gate"],
+		["turn", -66, 280, 20], ["dark", 320], ["straight", 160], ["dark", 160], ["gate"],
+		["turn", 90, 240, 24], ["dark", 376], ["hills", 780, 3, 20.0], ["dark", 780], ["gate"],
+		["turn", -96, 230, 24], ["dark", 384], ["slalom", 320, 3], ["dark", 320], ["hills", 520, 2, 18.0], ["dark", 520], ["straight", 200],
+	]},
 	# Meisterprüfung am Südpol: je Abschnitt die Technik einer Stadt, dann durch die Schattenwelle. Siehe Master.
 	{id = "master", title = "The Master Trial", town = -1, par = 88.0, plan = [
 		["straight", 160], ["hills", 1100, 4, 23.0], ["jump", 11.0, 55, 180], ["straight", 60], ["gate"],

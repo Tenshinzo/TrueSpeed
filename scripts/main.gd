@@ -41,6 +41,9 @@ var motes := Motes.new()
 var intro := Intro.new()
 var clicks := Clicks.new()
 var lessons := Lessons.new()
+var drills := Drills.new()
+var tag := Tag.new()
+var duo := Duo.new()
 var _first_start := false
 var _moved := Vector3.ZERO       ## Verschiebung des Ursprungs seit dem letzten Bild
 var _eye := Vector3.ZERO         ## Kamera im letzten Bild
@@ -108,6 +111,15 @@ func _ready() -> void:
 	else:
 		_home = cities.start
 		_home_heading = _toward_city(_home)
+	drills.planet = planet
+	drills.country = country
+	drills.courses = courses
+	drills.runner = runner
+	drills.trial = trial
+	if bot.is_valid():
+		drills.save_path = ""
+	drills.setup(places)
+	add_child(drills)
 	add_child(world)
 	world.setup(daylight, cities)
 	for c in courses.list:
@@ -162,6 +174,7 @@ func _ready() -> void:
 	_build_fade()
 	_build_team()
 	_build_master()
+	_build_extras()
 	hud.guide.cam = cam
 	lessons.setup(self)
 	if not bot.is_valid():
@@ -294,6 +307,7 @@ func go_back() -> void:
 func _spawn(place: String) -> void:
 	trial.leave()
 	tour.stop()
+	drills.stop()
 	var d := cities.arrival(place)
 	runner.place(d, _toward_city(d))
 	runner.skill.reset(1.0)
@@ -349,6 +363,8 @@ func restart() -> void:
 func start_trial(c: Course) -> void:
 	# Mitspieler starten nebeneinander statt ineinander.
 	trial.place(c, randf_range(-7.0, 7.0) if net.active() else 0.0)
+	if c == duo.course:
+		runner.skill.energy = 1.0
 	_settle()
 	if bot.is_valid() and not net.active():
 		daylight.start_at(runner.up, 0.3)
@@ -427,7 +443,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		auto_run = not auto_run
 		hud.toast("Auto ride: " + ("on" if auto_run else "off"))
 	elif event.is_action_pressed("help"):
-		team.help()
+		if duo.active():
+			duo.swap()
+		else:
+			team.help()
+	elif event.is_action_pressed("slam"):
+		runner.press_slam()
 	elif event.is_action_pressed("tool_1"):
 		use_tool(Goods.TOOLS[0])
 	elif event.is_action_pressed("tool_2"):
@@ -439,6 +460,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("restart"):
 		if trial.active():
 			start_trial(trial.course)
+		elif drills.on or drills.age < 12.0:
+			drills.again()
+			_settle()
 		else:
 			go_back()
 
@@ -514,9 +538,13 @@ func _process(delta: float) -> void:
 	camps.update(delta)
 	relics.update(delta)
 	team.update(delta)
+	tag.update(delta)
 	sounds.others(net.remotes.values(), cam.position)
 	trial.update(delta)
 	master.update(delta)
+	duo.update(delta)
+	drills.update(delta)
+	_show_leaders()
 	music.finale = mini(master.done, 4) if master.active() and trial.state == Trial.RUNNING else -1
 	ghosts.update(delta)
 	tour.update(delta)
@@ -589,6 +617,7 @@ func _build_world() -> void:
 			pack.home()
 		fade.drop.erase("bag")
 		camps.refresh()
+		tag.change("tag/it", world.data.get("tag/it", 0))
 		_show_ways()
 		_set_dawn()
 		hud.funds.refresh()
@@ -608,6 +637,7 @@ func _build_world() -> void:
 ## Im Ziel: Der Anker brennt für alle, das Siegel gibt es nur für die eigene Leistung.
 func _on_finished(_time: float, _medal: int, _record: bool) -> void:
 	var c := trial.course
+	_check_gold()
 	var city := Cities.city_of(c)
 	if city < 0:
 		return
@@ -616,8 +646,11 @@ func _on_finished(_time: float, _medal: int, _record: bool) -> void:
 	var id: String = Cities.ALL[city].id
 	if not trial.has_seal(id) and cities.anchors(city).all(trial.done):
 		trial.earn_seal(id)
+		_count_seals()
+		var moves: Array[String] = ["", "New move: Double Jump. Press Space again in the air", "New move: Slam. Press X high in the air and aim for a downhill"]
+		var learned := moves[journal.seals] if journal.seals < moves.size() else "You earned it yourself. It stays with you in every world."
 		get_tree().create_timer(9.0 if not cities.anchor_lit(c) or world.guest else 2.5).timeout.connect(func() -> void:
-			hud.city.banner("SEAL OF %s" % cities.title(city).to_upper(), "You earned it yourself. It stays with you in every world.")
+			hud.city.banner("SEAL OF %s" % cities.title(city).to_upper(), learned)
 			sounds.finish(4))
 
 
@@ -627,6 +660,8 @@ func _on_world(key: String, value: Variant) -> void:
 	match part[0]:
 		"put":
 			camps.change(key, value)
+		"tag":
+			tag.change(key, value)
 		"store":
 			hud.deliveries.refresh()
 			if hud.deliveries.panel_open:
@@ -710,6 +745,8 @@ func _watch_light(delta: float) -> void:
 		_light_wait = 0.1
 		var before := _light
 		var own := master.light()
+		if is_nan(own):
+			own = duo.light()
 		_light = shade.light(runner.up, runner.alt, daylight.sun_lon) if is_nan(own) else own
 		if _light > 0.6:
 			if _gloom > 3.0:
@@ -1047,6 +1084,8 @@ func _build_master() -> void:
 
 ## Warum eine Strecke noch zu ist, "" = offen
 func trial_block(c: Course) -> String:
+	if c == duo.course:
+		return "" if duo.ready_for_two() else "Needs a friend next to you or at the start"
 	if master.course != c:
 		return ""
 	var seals := 0
@@ -1073,6 +1112,94 @@ func _on_mastered(_time: float, _medal: int, _record: bool) -> void:
 func _set_dawn() -> void:
 	Shade.dawn = world.has("dawn")
 	hud.show_dawn(Shade.dawn)
+
+
+# --- Siegel, Übungen, Schattenfangen und Duo-Strecke -------------------------------
+
+func _build_extras() -> void:
+	_count_seals()
+	_check_gold(true)
+	hud.drills = drills
+	hud.menu.drills = drills
+	hud.skill.drills = drills
+	hud.skill.tag = tag
+	hud.skill.duo = duo
+	hud.menu.tag = tag
+	hud.menu.played.connect(func() -> void: hud.open_menu(false))
+	hud.menu.spot_picked.connect(func(d: Vector3) -> void:
+		hud.goal = d
+		hud.open_menu(false))
+	drills.begun.connect(func(_s: Drills.Spot) -> void: sounds.gate(0))
+	drills.finished.connect(_on_drilled)
+	runner.slammed.connect(func(drop: float) -> void:
+		sounds.thud(30.0)
+		cam.bump(clampf(0.3 + drop * 0.006, 0.3, 0.9))
+		_burst())
+	tag.net = net
+	tag.world = world
+	tag.runner = runner
+	add_child(tag)
+	world.catch = tag.pass_on
+	tag.told.connect(func(text: String, good: bool) -> void: hud.toast(text, Hud.ONTO if good else Hud.PINK))
+	tag.caught.connect(func() -> void: sounds.dim())
+	tag.over.connect(func(who: String) -> void:
+		sounds.triumph()
+		hud.city.banner("%s WINS" % who.to_upper(), "Nobody was the Shadow for a shorter time."))
+	add_child(duo)
+	duo.setup(net, runner, trial, courses)
+	duo.swapped.connect(func(mine: bool) -> void:
+		sounds.technique(&"shift", 3)
+		hud.toast("YOU HOLD THE MIRROR" if mine else "YOUR FRIEND HOLDS THE MIRROR", Hud.CYAN))
+	duo.together.connect(func(_first: bool) -> void:
+		sounds.triumph()
+		if journal.earn_skin(Boards.MIRROR):
+			hud.city.banner("TWO RUNNERS, ONE LIGHT", "The Mirror board is yours. You find it on the Character page.")
+		else:
+			hud.toast("TOGETHER TO THE END", Hud.ONTO))
+
+
+## Mit den ersten beiden Siegeln lernt man neue Bewegungen. Im Zeitlauf sind sie aus, damit alle gleich fahren.
+func _count_seals() -> void:
+	var n := 0
+	for city in Cities.ALL:
+		n += int(trial.has_seal(city.id))
+	journal.seals = n
+	runner.double_jump = n >= 1
+	runner.slam = n >= 2
+	journal.changed.emit()
+
+
+## Gold auf allen Strecken einer Stadt oder auf der Strecke der Basis: ein Stück, das niemand verkauft
+func _check_gold(quiet := false) -> void:
+	var won := {}
+	for i in Cities.ALL.size():
+		won[Boards.CITY + i] = cities.anchors(i)
+	won[Boards.POLAR] = courses.list.filter(func(c: Course) -> bool: return c.id == "base")
+	for skin: int in won:
+		if won[skin].is_empty() or won[skin].any(func(c: Course) -> bool: return not trial.done(c) or Trial.medal_for(c, trial.best(c)) < Trial.GOLD):
+			continue
+		if journal.earn_skin(skin) and not quiet:
+			hud.city.banner("BOARD UNLOCKED: %s" % str(Boards.ALL[skin].title).to_upper(), "%s. You find it on the Character page." % Boards.ALL[skin].earn)
+			sounds.finish(4)
+
+
+func _on_drilled(s: Drills.Spot, _value: float, medal: int, _better: bool) -> void:
+	sounds.finish(medal)
+	var prize := drills.prize(s, medal)
+	if prize[0] > 0:
+		var good := Goods.of_town(planet, s.dir, s.town)
+		pack.add(good, prize[0], true)
+		hud.toast("%s: %d x %s" % [Trial.MEDALS[medal], prize[0], Goods.title(good)], SkillUi.MEDAL_TINTS[medal])
+	if prize[1] > 0:
+		courier.earn(prize[1])
+		hud.toast("MASTER: %d Coins" % prize[1], SkillUi.MEDAL_TINTS[medal])
+
+
+## Wer ein Siegel hat und auf derselben Strecke fährt, zieht für die anderen eine Lichtspur.
+func _show_leaders() -> void:
+	for r: RemotePlayer in net.remotes.values():
+		var at := trial.course.locate(r.dir) if trial.active() and r.known and r.seals > 0 else null
+		r.leads = at != null and at.over < 30.0
 
 
 func _build_team() -> void:
@@ -1189,16 +1316,21 @@ func _on_landed(air: float) -> void:
 			_sparks.restart()
 		Runner.HARD:
 			cam.bump(0.75)
-			_thump.position = planet.at_altitude(runner.position, runner.floor_height + 0.2) + runner.fwd * minf(runner.speed * 0.05, 8.0)
-			_thump.direction = runner.up
-			_thump.gravity = -runner.up * 14.0
-			_thump.color = _dust.color
-			_thump.restart()
+			_burst()
 			hud.toast("HARD LANDING", Hud.PINK)
 		_:
 			cam.bump(clampf(runner.landing_impact * 0.012, 0.03, 0.4))
 	if kind == Runner.PLAIN and air > 1.2 and not trial.active():
 		hud.toast(("%.1f seconds in the air" % air))
+
+
+## Staubwolke unter dem Runner
+func _burst() -> void:
+	_thump.position = planet.at_altitude(runner.position, runner.floor_height + 0.2) + runner.fwd * minf(runner.speed * 0.05, 8.0)
+	_thump.direction = runner.up
+	_thump.gravity = -runner.up * 14.0
+	_thump.color = _dust.color
+	_thump.restart()
 
 
 func _on_gear(from: int, to: int, perfect: bool) -> void:

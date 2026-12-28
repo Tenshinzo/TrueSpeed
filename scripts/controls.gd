@@ -12,6 +12,7 @@ static func setup() -> void:
 	_add("jump", [KEY_SPACE], [JOY_BUTTON_A])
 	_add("drift", [KEY_SHIFT], [], JOY_AXIS_TRIGGER_LEFT, 1.0, [MOUSE_BUTTON_LEFT])
 	_add("dive", [KEY_CTRL, KEY_C], [JOY_BUTTON_B], -1, 0.0, [MOUSE_BUTTON_RIGHT])
+	_add("slam", [KEY_X], [JOY_BUTTON_RIGHT_STICK])
 	_add("auto_run", [KEY_F], [JOY_BUTTON_Y])
 	_add("map", [KEY_M], [JOY_BUTTON_BACK])
 	_add("chat", [KEY_ENTER, KEY_KP_ENTER, KEY_T], [])

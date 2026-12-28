@@ -2,7 +2,8 @@ name: Veröffentlichen
 
 # Veröffentlicht von selbst: Liegt zu config/version eine Datei releases/<Version>.md und gibt es den Tag
 # noch nicht, wird gebaut und ein Release mit diesem Text angelegt. Das Spiel sucht dort nach Updates.
-# Ohne diese Datei wird auf main nur probeweise gebaut. Ein Tag von Hand wie v0.4.0 geht weiterhin.
+# Vorher muss das fertige Spiel auf einem echten Windows starten.
+# Ohne diese Datei wird auf main nur probeweise gebaut, auf anderen Zweigen mit [windows] in der Nachricht. Ein Tag von Hand wie v0.4.0 geht weiterhin.
 on:
   push:
     branches: [main, "claude/**"]
@@ -25,6 +26,7 @@ jobs:
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           version=$(sed -n 's/^config\/version="\([0-9][0-9.]*\)"$/\1/p' project.godot)
           test -n "$version"
@@ -38,7 +40,7 @@ jobs:
             tag="v$version"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if [ -n "$tag" ] || [ "$GITHUB_REF_NAME" = main ]; then echo "build=yes" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "$tag" ] || [ "$GITHUB_REF_NAME" = main ] || [[ "$MESSAGE" == *"[windows]"* ]]; then echo "build=yes" >> "$GITHUB_OUTPUT"; fi
 
   windows:
     needs: plan
@@ -78,8 +80,42 @@ jobs:
           echo "$log"
           grep -q "^Fehler 0 " <<< "$log"
           ! grep -q "SCRIPT ERROR" <<< "$log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrueSpeed-Windows
+          path: build/TrueSpeed-Windows.zip
+          compression-level: 0
+
+  # Die ausgelieferte exe auf Windows: erst ohne Bild, dann mit Fenster wie beim allerersten Start.
+  start:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: TrueSpeed-Windows
+      - name: Auspacken und starten
+        shell: pwsh
+        run: ./tools/windows_start.ps1 TrueSpeed-Windows.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-Start
+          path: start/
+
+  publish:
+    needs: [plan, start]
+    if: needs.plan.outputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: TrueSpeed-Windows
+          path: build
       - name: Release anlegen
-        if: needs.plan.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}

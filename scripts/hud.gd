@@ -30,6 +30,7 @@ var skill := SkillUi.new()
 var trial: Trial
 var cities: Cities
 var camps: Camps
+var drills: Drills
 var city := CityUi.new()
 
 var _speed := Label.new()
@@ -358,6 +359,10 @@ func _draw_mini() -> void:
 		var p := _inside_mini(t.dir)
 		if p.is_finite():
 			_dot(_mini_mark, p, Beacon.FIRE if t.reach > 0.0 else PAPER, 5.0)
+	for s in drills.spots:
+		var p := _inside_mini(s.dir)
+		if p.is_finite():
+			_dot(_mini_mark, p, SkillUi.MEDAL_TINTS[Drills.medal_for(s.kind, drills.best(s))] if drills.best(s) > 0.0 else ONTO, 5.0)
 	for c in runner.courses.list:
 		if c.middle.angle_to(runner.up) < _reach + 0.12:
 			_mini_line(c.trace, 1, INK, 7.0)
@@ -633,6 +638,11 @@ func _draw_globe_mark() -> void:
 			var title: String = deliveries.courier.town_name(i)
 			_globe_mark.draw_string_outline(font, p + Vector2(13, 6), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 7, INK)
 			_globe_mark.draw_string(font, p + Vector2(13, 6), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, ONTO.lightened(0.5))
+	if _zoom > 1.8:
+		for s in drills.spots:
+			var p := _to_globe(s.dir)
+			if p.is_finite():
+				_dot(_globe_mark, p, SkillUi.MEDAL_TINTS[Drills.medal_for(s.kind, drills.best(s))] if drills.best(s) > 0.0 else ONTO, 5.0)
 	for h in cities.havens():
 		var mid := Vector3(h.x, h.y, h.z)
 		var ring := PackedVector3Array()

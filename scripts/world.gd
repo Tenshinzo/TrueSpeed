@@ -18,7 +18,7 @@ signal replaced                                 ## andere Welt: alles neu anzeig
 
 const SAVE := "user://world.cfg"
 const EVERY := 30.0
-const GUEST_WISHES: Array[StringName] = [&"anchor", &"store", &"put", &"donate", &"haul", &"dawn"]
+const GUEST_WISHES: Array[StringName] = [&"anchor", &"store", &"put", &"donate", &"haul", &"dawn", &"tag"]
 ## Das dürfen nur Freunde des Hosts
 const FRIEND_WISHES: Array[StringName] = [&"take", &"craft", &"fund"]
 const MOST_PUT := 40
@@ -42,6 +42,7 @@ var clock := 0.0                 ## Spielzeit dieser Welt in Sekunden
 var rights := {}                 ## Kennung eines Spielers -> Name, nur beim Host
 var trusted := true              ## Darf ich hier bauen und aus dem Lager nehmen?
 var grant := Callable()          ## (Spieler, Ware, Anzahl): Ware aushändigen
+var catch := Callable()          ## (Fänger, Gefangener): Schattenfangen, siehe Tag
 var fresh := true                ## diese Welt wurde gerade erst angelegt
 var wish := Callable()           ## (kind, args) an den Host
 var spread := Callable()         ## (key, value) an alle Gäste
@@ -83,6 +84,9 @@ func decide(kind: StringName, args: Array, who: String, from := 0) -> void:
 		&"dawn":
 			if cities.count_lit() == Cities.ALL.size() and not has("dawn"):
 				put("dawn", who)
+		&"tag":
+			if args.size() == 1 and args[0] is int and catch.is_valid():
+				catch.call(from if from else 1, args[0])
 		&"fund":
 			_decide_fund(args, who)
 		&"anchor":
@@ -404,6 +408,10 @@ func load_own() -> void:
 	if save_path and f.load(save_path) == OK:
 		fresh = false
 		data = clean(f.get_value("world", "data", {}))
+		# Ein Spiel, das beim Speichern noch lief, ist vorbei.
+		for key: String in data.keys():
+			if key.begins_with("tag/"):
+				data.erase(key)
 		where = str(f.get_value("world", "where", "base"))
 		clock = float(f.get_value("world", "clock", 0.0))
 		rights = f.get_value("world", "rights", {})

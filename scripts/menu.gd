@@ -17,6 +17,8 @@ signal closed
 signal visit(id: int)
 signal color_picked(c: Color)
 signal trial_picked(c: Course)
+signal spot_picked(d: Vector3)
+signal played                            ## ein Spiel hat begonnen, das Menü kann zu
 signal way_picked(c: Course)              ## Weg zum Start einer Strecke zeigen
 signal new_world(pace: int)
 
@@ -28,7 +30,8 @@ const HELP := [
 	["S and drift key", "Emergency stop. S alone brakes gently and never harms a package"],
 	["E or mouse wheel", "Shift up"],
 	["Q", "Shift down"],
-	["Space", "Jump, push off a wall, climb in flight"],
+	["Space", "Jump, push off a wall, climb in flight. Again in the air: Double Jump (1 Seal)"],
+	["X", "In the air: Slam (2 Seals)"],
 	["Ctrl or right mouse button", "Downhill: surf the slope. In the air: land sooner. In flight: descend"],
 	["F", "Auto ride"],
 	["M", "World map, right click there sets a waypoint. Highways are built there too"],
@@ -47,6 +50,8 @@ var net: Net
 var mic: Mic
 var updater: Updater
 var trial: Trial
+var drills: Drills
+var tag: Tag
 var world: World
 var cities: Cities
 var ride_block := Callable()             ## Strecke -> Grund, warum man nicht hinspringen darf, sonst leer
@@ -529,6 +534,16 @@ func _show_people() -> void:
 		return
 	if net.players.is_empty():
 		_text(_people, "Nobody is here yet.", 19, 0.7)
+	elif net.state == Net.HOST:
+		var play := _row(_people)
+		_text(play, "Shadow Tag: one of you is the Shadow and hunts the others for three minutes", 19, 0.75).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_button(play, "Stop the game" if tag.on() else "Play", func() -> void:
+			if tag.on():
+				tag.stop()
+				_show_people()
+			else:
+				tag.begin()
+				played.emit(), 160)
 	for id: int in net.players:
 		var row := _row(_people)
 		var r: RemotePlayer = net.remotes[id]
@@ -601,6 +616,14 @@ func _show_tracks() -> void:
 	for c in trial.courses.list:
 		if Cities.city_of(c) < 0:
 			_track_row(c, "")
+	_text(_tracks, "Practice spots", 26)
+	for s in drills.spots:
+		var row := _row(_tracks)
+		_text(row, "    %s, %s" % [Drills.KINDS[s.kind].title, drills.country.towns[s.town].name], SIZE).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var best := drills.best(s)
+		_text(row, Drills.text(s.kind, best) + "  " + Trial.MEDALS[Drills.medal_for(s.kind, best)].capitalize() if best > 0.0 else "Bronze at " + Drills.text(s.kind, Drills.KINDS[s.kind].limits[0]), 20) \
+			.add_theme_color_override("font_color", SkillUi.MEDAL_TINTS[Drills.medal_for(s.kind, best)])
+		_button(row, "Show the way", func() -> void: spot_picked.emit(s.dir), 160)
 
 
 func _track_row(c: Course, note: String) -> void:

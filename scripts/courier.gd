@@ -26,6 +26,7 @@ const SPILL_DRIFT := 3.5
 const WATER_HURT := 2.5
 const SWIM_HURT := 15.0
 const BOOM_HURT := 15.0
+const SUN_HURT := 0.4                      ## Lichtscheues in der Sonne, pro Sekunde
 
 var planet: Planet
 var country: Country
@@ -229,6 +230,9 @@ func update(delta: float) -> void:
 		_hurt_all(Orders.SPILLS, SPILL_BRAKE * delta, "Braked too hard")
 	elif runner.drifting() and absf(runner.slip) > 0.25:
 		_hurt_all(Orders.SPILLS, SPILL_DRIFT * delta, "Spilled while drifting")
+	# In den Orten und im Tunnel zählt das Licht nicht, sonst wäre schon das Aufladen ein Schaden.
+	if runner.skill.light > 0.6 and not runner.on_rail and not _was_near and not Shade.dawn:
+		_hurt_all(Orders.SHY, SUN_HURT * delta, "Too much sunlight")
 	_climb = runner.climb
 	_tell(delta)
 	_look_around()
