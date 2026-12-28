@@ -10,6 +10,21 @@ class_name CoursePlans
 ## ["wide", halbe Breite]                  gilt ab hier
 ## ["dark", Länge]                         das letzte Stück liegt im Schatten
 
+## Der alte Bunker der Runner, die Einführung (siehe Bunker). Er zählt nicht zu den Strecken: keine Zeit, kein Anker.
+## Jedes Tor ist eine Tür, dahinter beginnt der nächste Abschnitt.
+const BUNKER := {id = "bunker", title = "Runner Bunker", town = -1, pole = true, par = 200.0, lit = true, plan = [
+	["straight", 12], ["gate"],
+	["straight", 260], ["gate"],
+	["turn", 62, 150, 20], ["straight", 30], ["turn", -62, 150, 20], ["straight", 60], ["gate"],
+	["straight", 200], ["gate"],
+	["straight", 70], ["turn", 150, 105, 22], ["straight", 110], ["gate"],
+	["straight", 80], ["jump", 8.0, 40, 150], ["straight", 60], ["gate"],
+	["hills", 640, 2, 20.0], ["straight", 60], ["gate"],
+	["straight", 60], ["wall", 130, 1, 1], ["straight", 60], ["gate"],
+	["straight", 260], ["dark", 210], ["straight", 60], ["gate"],
+	["straight", 980],
+]}
+
 const ALL: Array[Dictionary] = [
 	{id = "windford_1", title = "First Light", town = 0, par = 49.0, plan = [
 		["straight", 160], ["hills", 780, 3, 22.0], ["gate"],

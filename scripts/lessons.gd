@@ -66,7 +66,7 @@ func update(delta: float) -> void:
 		g.show_tip("highway", "You can build Highways between the cities. Open the map with M and pick a line on the right to give coins and materials. Friends can pay too.",
 			has("fund"))
 	if main.tour.here:
-		g.show_tip("weltrunde", "The world round starts here: land at all five Lighthouses, once around the planet. Under ten minutes is gold. Fly west and the sun stays with you.",
+		g.show_tip("weltrunde", "The world round starts here: land at all five Lighthouses, once around the planet. Under thirteen minutes is gold. Fly west and the sun stays with you.",
 			func() -> bool: return main.tour.on, func() -> bool: return main.tour.here or main.tour.on)
 	if main.cities.next_city() < 0 and not main.world.has("dawn"):
 		g.show_tip("finale", "All five Lighthouses burn. The Master Trial waits at the South Pole, where the sun never rises. Earn every Seal, fill your energy and follow the marker.",

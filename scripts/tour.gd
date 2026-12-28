@@ -9,11 +9,11 @@ signal finished(time: float, record: bool)
 signal given_up
 
 const SAVE := "user://trials.cfg"
-## Reihenfolge nach Westen: Wellsdale, Starmeadow, Cranestead, Stonebridge, über die Rückseite nach Lindenwell und heim
-const ROUTE: Array[int] = [4, 2, 0, 1, 3]
+## Reihenfolge nach Westen: von Wellsdale über Lindenwell, Cranestead, Stonebridge und Starmeadow wieder heim
+const ROUTE: Array[int] = [1, 2, 0, 4, 3]
 const HOME := 3                  ## Stadt, an der sie beginnt
 const STOP := 260.0              ## so nah am Turm zählt eine Landung
-const GOLD := 600.0
+const GOLD := 780.0
 const PRIZE := 600
 
 var cities: Cities
@@ -29,7 +29,7 @@ var save_path := SAVE
 func load_file() -> void:
 	var f := ConfigFile.new()
 	if save_path and f.load(save_path) == OK:
-		best = float(f.get_value("tour", "best", 0.0))
+		best = float(f.get_value("tour", "best_wide", 0.0))
 
 
 func open() -> bool:
@@ -72,7 +72,7 @@ func update(delta: float) -> void:
 		var f := ConfigFile.new()
 		if save_path:
 			f.load(save_path)
-			f.set_value("tour", "best", best)
+			f.set_value("tour", "best_wide", best)
 			f.save(save_path)
 	finished.emit(time, record)
 

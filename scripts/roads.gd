@@ -5,11 +5,11 @@ extends RefCounted
 
 ## from und to = Städte im Country, bow = Bogen zur Seite
 const LINKS: Array[Dictionary] = [
-	{id = "first", title = "Crane Line", from = 4, to = 7, bow = -0.08},
-	{id = "west", title = "Stone Line", from = 5, to = 7, bow = -0.12},
-	{id = "south", title = "Harbour Line", from = 7, to = 10, bow = -0.10},
-	{id = "east", title = "Linden Line", from = 4, to = 10, bow = 0.08},
-	{id = "star", title = "Star Line", from = 10, to = 17, bow = 0.02},
+	{id = "first", title = "Crane Line", from = 4, to = 7, bow = 0.04},
+	{id = "west", title = "Stone Line", from = 5, to = 7, bow = 0.1},
+	{id = "south", title = "Harbour Line", from = 7, to = 10, bow = -0.18},
+	{id = "east", title = "Linden Line", from = 4, to = 10, bow = 0.04},
+	{id = "star", title = "Star Line", from = 10, to = 17, bow = 0.18},
 ]
 const BUILD_TIME := 240.0       ## Sekunden Spielzeit
 const BEND := 700.0             ## Halbmesser des Bogens zwischen Zufahrt und Autobahn
@@ -52,7 +52,7 @@ static func number(id: String) -> int:
 
 ## Baukosten nach Länge. Jeder feste Mitspieler macht es etwas teurer, weil auch mehr Hände helfen.
 func cost(i: int, friends: int, cut := 0) -> Dictionary:
-	var k := links[i].length() / 25000.0 * (1.0 - cut / 100.0) * (1.0 + 0.2 * mini(friends, 5))
+	var k := links[i].length() / 45000.0 * (1.0 - cut / 100.0) * (1.0 + 0.2 * mini(friends, 5))
 	return {Goods.STONE: roundi(30 * k), Goods.ORE: roundi(20 * k), Goods.GLASS: roundi(10 * k),
 		Goods.SHARD: maxi(1, roundi(5 * k)), Goods.COINS: roundi(90 * k) * 10}
 
@@ -104,7 +104,7 @@ func _end_points(way: Highway) -> void:
 	for last: bool in [false, true]:
 		var best := INF
 		var where := 0.0
-		for k in 23:
+		for k in 45:
 			var phi := (1700.0 + k * 150.0) / Planet.RADIUS
 			if last:
 				phi = way.span - phi

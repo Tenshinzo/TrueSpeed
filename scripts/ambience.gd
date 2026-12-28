@@ -67,7 +67,7 @@ func update(r: Runner, light: float, dusk: float, fading: float, delta: float) -
 		# Das Dröhnen im Schatten bleibt auch in schneller Fahrt.
 		var want := _goal[i] * (slow if i < 5 else 0.55 + 0.45 * slow)
 		_now[i] = move_toward(_now[i], want, delta * 0.5)
-		_players[i].volume_db = linear_to_db(maxf(_now[i], 0.0001)) + LOUD[i]
+		Sounds.loud(_players[i], linear_to_db(maxf(_now[i], 0.0001)) + LOUD[i])
 	for k in _reverbs.size():
 		var fx := _reverbs[k]
 		fx.wet = move_toward(fx.wet, hall * (0.30 if k == 0 else 0.16), delta * 0.4)

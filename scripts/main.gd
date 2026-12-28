@@ -39,6 +39,7 @@ var graphics := Graphics.new()
 var benchmark := Benchmark.new()
 var motes := Motes.new()
 var intro := Intro.new()
+var bunker := Bunker.new()
 var clicks := Clicks.new()
 var lessons := Lessons.new()
 var drills := Drills.new()
@@ -124,6 +125,8 @@ func _ready() -> void:
 	world.setup(daylight, cities)
 	for c in courses.list:
 		CourseModel.put(c, places)
+	if courses.bunker:
+		CourseModel.put(courses.bunker, places)
 	add_child(places)
 	add_child(finds)
 	add_child(camps)
@@ -195,6 +198,20 @@ func _ready() -> void:
 	hud._globe_back.visibility_changed.connect(func() -> void: clicks.swing(hud.map_open))
 	intro.finished.connect(_on_intro_over)
 	hud.menu.intro_picked.connect(_play_intro)
+	add_child(bunker)
+	bunker.setup(self)
+	bunker.finished.connect(_on_bunker_over)
+	hud.menu.may_visit = bunker.open_for_friends
+	hud.menu.in_lesson = func() -> bool: return bunker.on
+	hud.menu.lesson_picked.connect(func(play: bool) -> void:
+		hud.open_menu(false)
+		if play:
+			_learn()
+		elif bunker.on:
+			bunker.skip()
+		else:
+			hud.guide.learn(Bunker.KNOWN)
+			hud.toast("Tutorial skipped, you can join other worlds now"))
 
 	planet.shifted.connect(_on_shifted)
 	runner.stepped.connect(sounds.step)
@@ -236,6 +253,8 @@ func _ready() -> void:
 			_test_pc.call_deferred()
 		elif not hud.guide.knows("intro") and DisplayServer.get_name() != "headless":
 			_play_intro.call_deferred()
+		elif not hud.guide.knows(Bunker.KNOWN) and DisplayServer.get_name() != "headless":
+			_learn.call_deferred()
 
 
 # --- Vorgeschichte ----------------------------------------------------------------
@@ -254,6 +273,31 @@ func _on_intro_over() -> void:
 	hud.guide.learn("intro")
 	hud.visible = true
 	music.hush(false)
+	if hud.guide.knows(Bunker.KNOWN):
+		hud.toast("STAY IN THE LIGHT", Beacon.FIRE)
+	else:
+		_learn()
+
+
+# --- Einführung im Bunker -----------------------------------------------------------
+
+func _learn() -> void:
+	if net.active():
+		hud.toast("Leave the world first, the tutorial is for you alone", Hud.PINK)
+	elif courier.parcels:
+		hud.toast("Deliver your cargo first", Hud.PINK)
+	elif hud.guide.knows(Bunker.KNOWN) and _light < 0.9:
+		hud.toast("Only from a bright place", Hud.PINK)
+	else:
+		bunker.begin(world.fresh and not hud.guide.knows(Bunker.KNOWN))
+
+
+func _on_bunker_over(skipped: bool, fresh: bool) -> void:
+	courier._refresh()
+	if fresh:
+		daylight.start_at(country.towns[Cities.ALL[0].town].dir, 0.12)
+	if skipped or shade.light(runner.up, runner.alt, daylight.sun_lon) < 0.5:
+		_spawn("base" if fresh else world.where)
 	hud.toast("STAY IN THE LIGHT", Beacon.FIRE)
 
 
@@ -295,7 +339,9 @@ func particle_share(part: float) -> void:
 
 ## Taste R abseits der Strecken. Kein Fluchtweg aus der Nacht: Es geht nur aus dem Licht und ohne Ladung.
 func go_back() -> void:
-	if _light < 0.9 or fade.state != Fade.AWAKE:
+	if bunker.on:
+		bunker.retry()
+	elif _light < 0.9 or fade.state != Fade.AWAKE:
 		hud.toast("You can only go back from a bright place", Hud.PINK)
 	elif courier.parcels:
 		hud.toast("Not while you're carrying cargo", Hud.PINK)
@@ -319,6 +365,8 @@ func _spawn(place: String) -> void:
 
 ## Neue Welt: In der ersten Stadt ist es früher Morgen.
 func _new_world(pace: int) -> void:
+	if bunker.on:
+		bunker.leave()
 	daylight.start_at(country.towns[Cities.ALL[0].town].dir, 0.12)
 	pack.clear()
 	world.begin(pace)
@@ -333,6 +381,8 @@ func _toward_city(d: Vector3) -> Vector3:
 
 ## Darf man von hier auf diese Strecke springen? Leer = ja, sonst der Grund.
 func ride_block(c: Course) -> String:
+	if bunker.on:
+		return "Finish or skip the tutorial first"
 	if trial_block(c):
 		return trial_block(c)
 	if runner.up.distance_to(c.dir) * Planet.RADIUS < 5000.0 and fade.state == Fade.AWAKE:
@@ -483,7 +533,7 @@ func _process(delta: float) -> void:
 	if hud.menu.visible or intro.running:
 		music.calm_down(delta)
 	# Allein hält das offene Menü die Welt an, mit Mitspielern läuft sie weiter.
-	var halted := not bot.is_valid() and net.state == Net.SOLO and (hud.menu.visible or hud.map_open or intro.running)
+	var halted := not bot.is_valid() and net.state == Net.SOLO and (hud.menu.visible or hud.map_open or intro.running or bunker.card.visible)
 	sounds.hush(halted)
 	ambience.hush(halted)
 	if halted:
@@ -496,6 +546,7 @@ func _process(delta: float) -> void:
 	_ceiling_wait -= delta
 	var before := runner.up
 	runner.advance(delta)
+	bunker.guard(delta)
 	if runner.position.length() > RECENTER:
 		planet.recenter(runner.position)
 	places.update(runner.up, delta)
@@ -508,6 +559,7 @@ func _process(delta: float) -> void:
 		for e: MotionBlur in cam.compositor.compositor_effects:
 			e.feed(cam, foot, planet.normal(runner.position), runner.fwd, runner.height_above(), _moved, delta)
 	motes.update(cam.position, runner, cam.position - _eye + _moved, _light, 1.0 - smoothstep(-0.05, 0.12, daylight.sun_dir.dot(runner.up)), delta)
+	motes.visible = not bunker.indoors()
 	_eye = cam.position
 	_moved = Vector3.ZERO
 	var eye := planet.altitude(cam.position)
@@ -515,6 +567,7 @@ func _process(delta: float) -> void:
 	for way in planet.highways:
 		way.show_seabed(eye < -0.5 or runner.on_rail)
 	_watch_light(delta)
+	daylight.still = bunker.on
 	daylight.update(runner.up, (runner.up - before) * Planet.RADIUS, runner.alt, eye, delta)
 	lamps.update(cam.global_position, smoothstep(0.10, -0.10, daylight.sun_dir.dot(runner.up)), delta)
 	runner.model.energy = runner.skill.energy
@@ -527,11 +580,13 @@ func _process(delta: float) -> void:
 	_dark = move_toward(_dark, 1.0 - _light if runner.skill.night else (1.0 - _light) * 0.6, delta * 0.4)
 	music.panic = smoothstep(0.3, 0.05, runner.skill.energy) * (1.0 - _light)
 	music.update(runner.speed, runner.skill.flow, _dark, delta)
-	fade.paused = master.active()
+	bunker.update(delta)
+	fade.paused = master.active() or bunker.on
 	fade.update(delta)
 	world.update(delta)
 	_guide_goal(delta)
-	lessons.update(delta)
+	if not bunker.on:
+		lessons.update(delta)
 	net.update(delta, cam.position)
 	courier.update(delta)
 	finds.sun_lon = daylight.sun_lon

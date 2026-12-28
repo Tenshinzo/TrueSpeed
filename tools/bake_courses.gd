@@ -19,28 +19,42 @@ func _initialize() -> void:
 	roads.open(ways)
 	var spots := {}
 	var done: Array[Course] = []
-	# Ohne "all" bleiben vorhandene Strecken, wo sie sind.
+	# Ohne "all" bleiben vorhandene Strecken, wo sie sind. Mit ihrer id setzt man einzelne neu.
 	var old := FileAccess.open("res://assets/courses.dat", FileAccess.READ)
 	var kept: Dictionary = {} if "all" in OS.get_cmdline_user_args() or not old else old.get_var()
-	for p: Dictionary in CoursePlans.ALL:
+	for id in OS.get_cmdline_user_args():
+		kept.erase(id)
+	var plans: Array[Dictionary] = [CoursePlans.BUNKER]
+	plans.append_array(CoursePlans.ALL)
+	for p in plans:
 		if kept.has(p.id):
 			spots[p.id] = kept[p.id]
 			var c := Courses.make(p)
 			c.setup(kept[p.id][0], kept[p.id][1], planet.natural)
 			done.append(c)
-	for p: Dictionary in CoursePlans.ALL:
+	for p in plans:
 		if kept.has(p.id):
 			continue
 		var best := INF
 		var at := []
 		var town: Vector3 = country.towns[p.town].dir if p.town >= 0 else (Vector3.UP if p.has("pole") else Vector3.DOWN)
 		var frame := Country._frame(town, 0.0)
-		for k in 420:
+		for k in 700:
 			var a := k * 2.39996
-			var r := lerpf(420.0, 1900.0, fmod(k * 0.618, 1.0))
+			var r := lerpf(420.0, 2600.0, fmod(k * 0.618, 1.0))
 			var d := (town + (frame.x * cos(a) + frame.z * sin(a)) * (r / Planet.RADIUS)).normalized()
 			var h := frame.x.rotated(town, k * 1.37)
 			var c := Courses.make(p)
+			if p.id == "bunker":
+				# Rückwärts gerechnet: Das Ende liegt kurz vor der Basis und zeigt auf sie.
+				c.dir = town
+				c.ahead = h
+				c.side = h.cross(town)
+				c._lay_out()
+				var end := c.dir_of(c.pos[-1])
+				var out := (end - c.dir_of(c.pos[-9])).normalized()
+				d = (town * 2.0 - out * (lerpf(260.0, 520.0, fmod(k * 0.618, 1.0)) / Planet.RADIUS) - end).normalized()
+				c = Courses.make(p)
 			c.dir = d
 			c.ahead = (h - d * h.dot(d)).normalized()
 			c.side = c.ahead.cross(d)
@@ -70,6 +84,22 @@ func _initialize() -> void:
 
 func _cost(c: Course, done: Array[Course], town: Vector3, best: float) -> float:
 	var sum := c.dir_of(c.pos[-1]).distance_to(town) * Planet.RADIUS * 0.15
+	if c.id == "bunker":
+		# Er endet kurz vor der Basis und zeigt auf sie, sonst hält er Abstand.
+		var out := c.dir_of(c.pos[-1])
+		var far := out.distance_to(town) * Planet.RADIUS
+		var way := (out - c.dir_of(c.pos[-20])).normalized()
+		if far < 200.0 or far > 650.0 or way.dot((town - out).normalized()) < 0.8:
+			return INF
+	elif c.id == "base":
+		# Die Strecke der Basis liegt ganz auf einer Seite, statt sie einzukreisen.
+		var away := (c.dir_of(c.pos[c.pos.size() / 2]) - town).normalized()
+		for i in range(0, c.pos.size(), 12):
+			var d := c.dir_of(c.pos[i])
+			if d.distance_to(town) * Planet.RADIUS < 330.0 or (d - town).normalized().dot(away) < 0.3:
+				return INF
+	var low := INF
+	var top := -INF
 	var last := NAN
 	for i in range(0, c.pos.size(), 8):
 		var d := c.dir_of(c.pos[i])
@@ -82,6 +112,8 @@ func _cost(c: Course, done: Array[Course], town: Vector3, best: float) -> float:
 		if not is_nan(last):
 			sum += absf(h - last) * 6.0 + maxf(absf(h - last) - 6.0, 0.0) * 30.0
 		last = h
+		low = minf(low, h)
+		top = maxf(top, h)
 		if sum > best:
 			return INF
 	for i in range(0, c.pos.size(), 14):
@@ -94,4 +126,5 @@ func _cost(c: Course, done: Array[Course], town: Vector3, best: float) -> float:
 				return INF
 		if not country.lanes_near(d, 30.0).is_empty():
 			sum += 120.0
-	return sum
+	# Viel Höhenunterschied macht aus Kurven Hänge, von denen man abrutscht.
+	return sum + maxf(top - low - 40.0, 0.0) * 40.0

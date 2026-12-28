@@ -55,7 +55,8 @@ var hole := PackedByteArray()    ## 1 = hier fehlt die Fahrbahn
 const WALL_OUT := 1.2           ## so weit steht die Wand neben dem Rand
 const WALL_TOP := 12.0
 var wall := PackedInt32Array()   ## Fahrwand: -1 links, 1 rechts, 0 keine
-var dark := PackedByteArray()    ## 1 = Schattenabschnitt
+var lit := false                 ## ganz überbaut, aber beleuchtet: der Bunker
+var dark := PackedByteArray()    ## 1 = Schattenabschnitt, 2 = beleuchtetes Gewölbe
 var _grid := {}
 
 
@@ -155,6 +156,10 @@ func _lay_out() -> void:
 	_smooth(bowl, 9)
 	finish = (pos.size() - 1) * STEP
 	gates.append(finish)
+	if lit:
+		for i in pos.size():
+			if dark[i] == 0:
+				dark[i] = 2
 	_run(width, RUN_OUT, 0.0, func(_x: float) -> float: return 0.0)
 	length = (pos.size() - 1) * STEP
 
@@ -318,6 +323,11 @@ func dark_at(at: Spot) -> bool:
 	return dark[at.i] == 1
 
 
+## Decke über der Bahn, egal ob mit Licht oder ohne
+func roofed_at(at: Spot) -> bool:
+	return dark[at.i] > 0
+
+
 ## Gelände rund um die Bahn: darunter etwas tiefer, daneben eine Böschung bis zur alten Höhe h
 func bend(d: Vector3, h: float) -> float:
 	var at := locate(d)
@@ -327,7 +337,9 @@ func bend(d: Vector3, h: float) -> float:
 	if at.over <= 0.0:
 		return top - SINK * (1.0 if open_at(at) else smoothstep(0.0, 1.6, at.half - absf(at.u)) * 0.9 + 0.1)
 	var wide := clampf(absf(top - h) * 1.8, 14.0, SHOULDER)
-	return lerpf(top - SINK * 0.1, h, smoothstep(0.0, wide, at.over))
+	# Im Bunker bleibt der Fels hinter den Wänden.
+	var free := 17.0 if lit else 0.0
+	return lerpf(top - SINK * (1.0 if lit else 0.1), h, smoothstep(free, maxf(wide, free + 14.0), at.over))
 
 
 ## Fahrbahnhöhe, NAN wenn hier keine Bahn liegt

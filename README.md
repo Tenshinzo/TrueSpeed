@@ -37,7 +37,8 @@ Esc, page **World**, then **Ride**. The clock starts at the first arch, R starts
 
 ## Light up the cities
 
-- You start at the base on the north pole, where it never gets dark. The marker leads to the first city, Stonebridge.
+- The first ride leads out of the old Runner Bunker: ten halls, each teaches one move. Skip it or repeat it in the menu, page **Game**. You can play with others once it's finished or skipped.
+- The way out ends at the base on the north pole, where it never gets dark. The marker leads to the first city, Stonebridge.
 - Two tracks end at Light Anchors there. Finish both, at any speed: the Lighthouse goes on and the city stays bright at night.
 - What burns, burns for everyone in the world. The city's Seal is personal: you only get it for tracks you finished yourself.
 - The world is saved on the host's PC (`user://world.cfg`). Guests see it while they visit and return to their own world.

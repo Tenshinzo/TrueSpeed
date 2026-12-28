@@ -13,6 +13,7 @@ signal test_picked                       ## Leistungstest starten
 signal guide_toggled(on: bool)
 signal guide_reset
 signal intro_picked
+signal lesson_picked(play: bool)      ## Einführung spielen oder überspringen
 signal closed
 signal visit(id: int)
 signal color_picked(c: Color)
@@ -62,6 +63,11 @@ var describe := Callable()               ## liefert die Lage im Spiel als Zeilen
 
 var _config := ConfigFile.new()
 var _resume: Button
+var _skip: Button
+var _go_on: Button
+var _first := VBoxContainer.new()         ## statt der Weltenliste, solange die Einführung offen ist
+var may_visit := func() -> bool: return true
+var in_lesson := func() -> bool: return false
 var _tabs := TabContainer.new()
 var _me: HBoxContainer                  ## Zeile auf der Spielerseite: als wer man auftritt
 var _who := Label.new()
@@ -160,6 +166,9 @@ func _ready() -> void:
 	_check(game, "infotexte", "Tips in new situations", true, func(on: bool) -> void: guide_toggled.emit(on))
 	_button(game, "Show all tips again", func() -> void: guide_reset.emit(), 420).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_button(game, "Watch the intro", func() -> void: intro_picked.emit(), 420).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var learn := _row(game)
+	_button(learn, "Play the tutorial", func() -> void: lesson_picked.emit(true), 420)
+	_skip = _button(learn, "Skip the tutorial", func() -> void: lesson_picked.emit(false), 300)
 	var help := GridContainer.new()
 	help.columns = 2
 	help.add_theme_constant_override("h_separation", 28)
@@ -198,6 +207,7 @@ func open(on: bool) -> void:
 		_fill_devices()
 		_show_details()
 		_show_tracks()
+		_refresh()
 	else:
 		_test.button_pressed = false
 		_store_profile()
@@ -229,6 +239,17 @@ func _build_players(page: VBoxContainer) -> void:
 	_button(me, "Change name and color", func() -> void: _ask_name(Callable()), 280)
 	_store_profile()
 
+	page.add_child(_first)
+	_first.add_theme_constant_override("separation", 14)
+	_text(_first, "First things first", 26)
+	_wrapped(_text(_first, "Finish the tutorial once, then you can open your world to friends or join theirs. It takes a few minutes. You can also skip it.", SIZE, 0.85))
+	var pick := _row(_first)
+	_go_on = _button(pick, "Play the tutorial", func() -> void:
+		if in_lesson.call():
+			closed.emit()
+		else:
+			lesson_picked.emit(true), 300)
+	_button(pick, "Skip the tutorial", func() -> void: lesson_picked.emit(false), 300)
 	page.add_child(_lobby)
 	_lobby.add_theme_constant_override("separation", 10)
 	page.add_child(_room)
@@ -483,7 +504,11 @@ func _join(s: Dictionary) -> void:
 
 
 func _refresh() -> void:
-	_lobby.visible = net.state == Net.SOLO
+	var ready_for_it: bool = may_visit.call()
+	_first.visible = net.state == Net.SOLO and not ready_for_it
+	_go_on.text = "Back to the tutorial" if in_lesson.call() else "Play the tutorial"
+	_skip.visible = not ready_for_it
+	_lobby.visible = net.state == Net.SOLO and ready_for_it
 	_name_changed()
 	_room.visible = net.state != Net.SOLO
 	match net.state:

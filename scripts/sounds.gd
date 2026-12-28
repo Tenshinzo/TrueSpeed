@@ -39,6 +39,8 @@ var _changes: Array[Shot] = []    ## Umbau zu Board, Bike und Düse
 var _fold := Shot.new()
 var _glow := Shot.new()
 var _spark := AudioStreamPlayer.new()
+var _spark_db := -80.0
+var _wind_db := -80.0
 var _load := 0.0
 var ground := 0
 var _land := Shot.new()
@@ -205,23 +207,25 @@ func update(r: Runner, delta: float) -> void:
 	# Unter Last kräftiger, beim Rollen leiser
 	_load = lerpf(_load, 1.0 if r.on_rail else clampf(r.move_input.y, 0.0, 1.0), 1.0 - exp(-5.0 * delta))
 	var full := smoothstep(0.55, 1.0, r.skill.energy) * smoothstep(0.35, 0.9, rev) if r.gear != Runner.RUN and not r.swimming else 0.0
-	_spark.volume_db = lerpf(_spark.volume_db, linear_to_db(maxf(full * SPARK, 0.0001)) - _duck * 11.0, 1.0 - exp(-4.0 * delta))
+	_spark_db = lerpf(_spark_db, linear_to_db(maxf(full * SPARK, 0.0001)) - _duck * 11.0, 1.0 - exp(-4.0 * delta))
+	loud(_spark, _spark_db)
 	_spark.pitch_scale = lerpf(0.75, 1.12, minf(rev, 1.0))
 	for g in 4:
 		_mix[g] = move_toward(_mix[g], goals[g], delta * 2.6)
-		_loops[g].volume_db = linear_to_db(maxf(sin(_mix[g] * PI * 0.5) * (0.55 + 0.45 * minf(rev, 1.0)), 0.0001)) + LOOP_DB[g] + lerpf(-3.5, 0.5, _load) - _duck * 11.0
+		loud(_loops[g], linear_to_db(maxf(sin(_mix[g] * PI * 0.5) * (0.55 + 0.45 * minf(rev, 1.0)), 0.0001)) + LOOP_DB[g] + lerpf(-3.5, 0.5, _load) - _duck * 11.0)
 		if goals[g] > 0.0:
 			_loops[g].pitch_scale = lerpf(_loops[g].pitch_scale, lerpf(0.7, 1.3, rev), 1.0 - exp(-6.0 * delta))
 	_rail_mix = move_toward(_rail_mix, 1.0 if r.on_rail else 0.0, delta * 2.0)
-	_rail.volume_db = linear_to_db(maxf(_rail_mix, 0.0001)) - 5.0
+	loud(_rail, linear_to_db(maxf(_rail_mix, 0.0001)) - 5.0)
 	_skid_mix = move_toward(_skid_mix, _skid_goal, delta * 6.0)
-	_skid.volume_db = linear_to_db(maxf(_skid_mix, 0.0001)) - 7.0 + _charge * 3.0
+	loud(_skid, linear_to_db(maxf(_skid_mix, 0.0001)) - 7.0 + _charge * 3.0)
 	# Je voller der Drift geladen ist, desto heller klingt er.
 	_charge = lerpf(_charge, r.skill.charge, 1.0 - exp(-10.0 * delta))
 	_skid.pitch_scale = 0.9 + _charge * 0.7
 	# Fahrtwind steigt nur wenig an, sonst addiert er sich zum Antrieb.
 	var k := pow(clampf(r.speed / 700.0, 0.0, 1.0), 0.5)
-	_wind.volume_db = lerpf(_wind.volume_db, linear_to_db(0.0005 + k * 0.42) - _duck * 6.0, 1.0 - exp(-5.0 * delta))
+	_wind_db = lerpf(_wind_db, linear_to_db(0.0005 + k * 0.42) - _duck * 6.0, 1.0 - exp(-5.0 * delta))
+	loud(_wind, _wind_db)
 	_wind.pitch_scale = lerpf(0.7, 1.9, k)
 
 
@@ -561,6 +565,15 @@ static func _charging() -> PackedFloat32Array:
 
 
 ## Tiefpassgefiltertes Rauschen, mit high > 0 zusätzlich ohne Bässe
+## Setzt eine Lautstärke nur, wenn man den Unterschied hören könnte. Jedes Setzen legt in der Engine ein neues
+## Paket für den Tonfaden an; bei vielen hundert Bildern je Sekunde kann sie es wegräumen, während er noch liest.
+static func loud(p: Node, db: float) -> void:
+	if db < -58.0:
+		db = -80.0
+	if absf(p.volume_db - db) > 0.15:
+		p.volume_db = db
+
+
 static func _noise(length: float, cutoff: float, high := 0.004) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	out.resize(int(length * RATE))

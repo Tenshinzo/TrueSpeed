@@ -58,6 +58,7 @@ var _trail := PackedVector3Array()
 var _trail_wait := 0.0
 var _area_label := Label.new()
 var fps := Label.new()
+var blocked := func() -> bool: return false      ## offenes Erklärfenster
 var _area_tween: Tween
 
 
@@ -184,7 +185,9 @@ func update(delta: float) -> void:
 	guide.update(delta)
 	skill.update(delta)
 	city.update(delta)
-	_hint.visible = guide.showing().is_empty()
+	_hint.visible = guide.showing().is_empty() and not guide.hushed
+	city.visible = not guide.hushed
+	deliveries.show_strip(not guide.hushed)
 	_mini_mark.queue_redraw()
 	_mic_mark.queue_redraw()
 	if map_open:
@@ -205,7 +208,7 @@ func clear_trail() -> void:
 
 ## true, solange Menü, Karte oder Chatzeile offen sind. Die Welt läuft dabei weiter.
 func busy() -> bool:
-	return menu.visible or map_open or chat.typing or deliveries.panel_open
+	return menu.visible or map_open or chat.typing or deliveries.panel_open or blocked.call()
 
 
 func _check_area() -> void:
@@ -727,6 +730,11 @@ func _describe() -> PackedStringArray:
 
 # --- Menü und Chat ------------------------------------------------------------------
 
+## Der Zeiger ist nur zu sehen, solange etwas offen ist.
+func sort_mouse() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if busy() and not chat.typing else Input.MOUSE_MODE_CAPTURED
+
+
 func open_menu(on: bool) -> void:
 	if on and map_open:
 		set_map(false)
@@ -734,7 +742,7 @@ func open_menu(on: bool) -> void:
 		chat.close()
 		deliveries.close()
 	menu.open(on)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+	sort_mouse()
 
 
 func _unhandled_input(event: InputEvent) -> void:

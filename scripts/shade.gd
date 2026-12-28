@@ -124,8 +124,8 @@ func light(up: Vector3, alt: float, sun_lon: float) -> float:
 	if planet.courses:
 		for c: Course in planet.courses.near(up * Planet.RADIUS):
 			var at := c.locate(up)
-			if at and at.over < 6.0 and c.dark_at(at) and alt < c.surface(at) + Course.ROOF:
-				return 0.0
+			if at and at.over < 6.0 and c.roofed_at(at) and alt < c.surface(at) + Course.ROOF:
+				return 0.0 if c.dark_at(at) else 1.0
 	if haven(up) or camps and camps.lit(up, alt):
 		return 1.0
 	var day := daylight(up, sun_lon)

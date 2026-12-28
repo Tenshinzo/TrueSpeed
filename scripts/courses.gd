@@ -6,6 +6,7 @@ extends RefCounted
 const CELL := 4096.0
 
 var list: Array[Course] = []
+var bunker: Course                ## steht nicht in der Liste, sein Boden gilt aber genauso
 var _grid := {}
 
 
@@ -17,6 +18,10 @@ func setup(planet: Planet) -> void:
 	for p: Dictionary in CoursePlans.ALL:
 		if spots.has(p.id):
 			add(make(p), spots[p.id][0], spots[p.id][1], planet.natural)
+	if spots.has(CoursePlans.BUNKER.id):
+		bunker = make(CoursePlans.BUNKER)
+		add(bunker, spots.bunker[0], spots.bunker[1], planet.natural)
+		list.erase(bunker)
 
 
 static func make(p: Dictionary) -> Course:
@@ -26,6 +31,7 @@ static func make(p: Dictionary) -> Course:
 	c.town = p.town
 	c.plan = p.plan
 	c.par = p.par
+	c.lit = p.get("lit", false)
 	return c
 
 
@@ -72,11 +78,11 @@ func covers(q: Vector3, margin: float) -> bool:
 	return false
 
 
-## true unter dem Gewölbe eines dunklen Abschnitts
+## true unter einem Gewölbe
 func roofed(q: Vector3) -> bool:
 	for c: Course in near(q):
 		var at := c.locate(q / Planet.RADIUS)
-		if at and at.over < 7.0 and c.dark_at(at):
+		if at and at.over < 7.0 and c.roofed_at(at):
 			return true
 	return false
 

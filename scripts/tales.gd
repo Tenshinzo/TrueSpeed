@@ -42,7 +42,7 @@ const TOWNS: Array[Array] = [
 		"It is the emptiness humming. Pipes do that when nothing goes through. {ruin}"],
 	["Every ship here has a second lantern for the south. Nobody lights it. It is only for luck.",
 		"The captains had a rule: never sail south without light to give away. When did we stop bringing any?"],
-	["We are the last town before the long night. It is not angry, stranger. It gathers here because it has nowhere else to be.",
+	["We are the last Lighthouse before the long night. It is not angry, stranger. It gathers here because it has nowhere else to be.",
 		"Five Lighthouses, and not one of them ever pointed south. In all those years nobody brought it a single spark. Maybe you will."],
 ]
 

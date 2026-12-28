@@ -9,6 +9,7 @@ var waves := 400.0                ## So weit bewegt sich das Meer wirklich
 var sight := 10000.0              ## Sichtweite aus den Grafikeinstellungen
 var sun_dir := Vector3.UP
 var sun_lon := 0.0
+var still := false                ## im Bunker bleibt die Zeit stehen
 var sun: DirectionalLight3D
 var env := Environment.new()
 var _sky := ShaderMaterial.new()
@@ -117,7 +118,8 @@ func start_at(up: Vector3, part: float) -> void:
 
 ## eye = Höhe der Kamera, unter null ist sie im Meer
 func update(up: Vector3, move: Vector3, alt: float, eye: float, delta: float) -> void:
-	sun_lon -= TAU / Daylight.day * delta
+	if not still:
+		sun_lon -= TAU / Daylight.day * delta
 	sun_lon = wrapf(sun_lon, -PI, PI)
 	sun_dir = Shade.sun_at(up, sun_lon)
 	var e := sun_dir.dot(up)

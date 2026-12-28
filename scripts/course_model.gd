@@ -28,15 +28,16 @@ static func put(c: Course, places: Places) -> void:
 		var mid := (i + to) / 2 * Course.STEP
 		places._add(c.dir_at(mid), c.alt_at(mid), _make_deck.bind(c, i, to))
 		i = to
-	_put_arch(c, places, c.start, c.title.to_upper(), true)
-	for k in c.gates.size():
-		_put_arch(c, places, c.gates[k], "FINISH" if k == c.gates.size() - 1 else "", k == c.gates.size() - 1)
+	if not c.lit:
+		_put_arch(c, places, c.start, c.title.to_upper(), true)
+		for k in c.gates.size():
+			_put_arch(c, places, c.gates[k], "FINISH" if k == c.gates.size() - 1 else "", k == c.gates.size() - 1)
 	var from := -1
 	for k in c.dark.size():
-		var is_dark := c.dark[k] == 1
+		var is_dark := c.dark[k] > 0
 		if is_dark and from < 0:
 			from = k
-		elif from >= 0 and (not is_dark or k - from >= PART):
+		elif from >= 0 and (c.dark[k] != c.dark[from] or k - from >= PART or k == c.dark.size() - 1):
 			var mid := (from + k) / 2 * Course.STEP
 			places._add(c.dir_at(mid), c.alt_at(mid), _make_vault.bind(c, from, k))
 			from = k if is_dark else -1
@@ -80,7 +81,7 @@ static func _make_deck(center: PackedFloat64Array, c: Course, from: int, to: int
 			at.u = (2.0 * k / ACROSS - 1.0) * at.half
 			var d := c.dir_of(c.pos[i] + side * at.u)
 			var h := c.surface(at) - (SKIRT if skirt else 0.0)
-			st.set_color(Color(lip, warm, c.dark[i]))
+			st.set_color(Color(lip, warm, 1.0 if c.dark[i] == 1 else 0.0, 0.0 if c.dark[i] == 2 else 1.0))
 			st.set_uv(Vector2(at.u, i * Course.STEP))
 			st.set_uv2(Vector2(at.half, 1.0 if skirt else 0.0))
 			st.add_vertex((d * Planet.RADIUS - cv) + d * h)
@@ -150,16 +151,21 @@ static func _make_vault(center: PackedFloat64Array, c: Course, from: int, to: in
 	for i in range(from, to + 1):
 		var a := c.yaw[i]
 		var side := Vector2(cos(a), sin(a))
-		var w := c.half[i] + 1.5
+		# Neben einer Fahrwand rückt das Gewölbe nach außen.
+		var walled := 0.0
+		for k in range(maxi(0, i - 6), mini(c.wall.size(), i + 7)):
+			if c.wall[k]:
+				walled = maxf(walled, 1.0 - absf(k - i) / 7.0)
+		var w := c.half[i] + 1.5 + (13.0 if c.lit else 5.0) * walled
 		for shell in 2:
 			for j in SIDES + 1:
 				var k := PI * j / SIDES
 				var thick := (0.0 if shell == 0 else 5.5 + 2.5 * sin(i * 1.7 + j * 2.3) + 1.5 * sin(i * 0.6 - j * 1.1))
 				var u := -cos(k) * (w + thick)
 				var d := c.dir_of(c.pos[i] + side * u)
-				var h := c.alt[i] - 7.0 + sin(k) * (Course.ROOF + 4.0 + thick)
+				var h := c.alt[i] - (16.0 if c.lit else 7.0) + sin(k) * (Course.ROOF + (13.0 + 6.0 * walled if c.lit else 4.0) + thick)
 				st.set_uv(Vector2(float(j) / SIDES, i * Course.STEP))
-				st.set_uv2(Vector2(shell, 0))
+				st.set_uv2(Vector2(shell, 1.0 if c.dark[mini(from + 1, c.dark.size() - 1)] == 2 else 0.0))
 				st.add_vertex((d * Planet.RADIUS - cv) + d * h)
 	var row := (SIDES + 1) * 2
 	for r in to - from:
@@ -178,7 +184,39 @@ static func _make_vault(center: PackedFloat64Array, c: Course, from: int, to: in
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()
 	node.material_override = _rock
+	if c.lit:
+		# Die Sonne leuchtet dem Runner hier trotzdem, sonst stünde er blau vor hellen Wänden.
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_pit(node, cv, c, from, to)
 	return node
+
+
+## Boden unter den Lücken des Bunkers, sonst sähe man dort den Schnee
+static func _pit(node: Node3D, cv: Vector3, c: Course, from: int, to: int) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 0
+	for i in range(from, to):
+		if not c.hole[i]:
+			continue
+		var ends: Array[Vector3] = []
+		for k: int in [i, i + 1]:
+			var side := Vector2(cos(c.yaw[k]), sin(c.yaw[k])) * (c.half[k] + 16.0)
+			for x: float in [-1.0, 1.0]:
+				var d := c.dir_of(c.pos[k] + side * x)
+				ends.append((d * Planet.RADIUS - cv) + d * (c.alt[k] + 0.2))
+		for x: int in [0, 2, 1, 1, 2, 3]:
+			st.add_vertex(ends[x])
+		n += 1
+	if n:
+		var m := MeshInstance3D.new()
+		m.mesh = st.commit()
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.albedo_color = Color(0.07, 0.07, 0.10)
+		m.material_override = mat
+		node.add_child(m)
 
 
 static func _make_front(cv: Vector3, c: Course, i: int) -> MeshInstance3D:

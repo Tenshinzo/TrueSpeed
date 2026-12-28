@@ -92,7 +92,7 @@ func update(speed: float, flow: float, dark: float, delta: float) -> void:
 	var voices := AudioServer.get_bus_index(&"Stimmen")
 	var talk := voices >= 0 and AudioServer.get_bus_peak_volume_left_db(voices, 0) > -42.0
 	_duck = move_toward(_duck, 1.0 if talk else 0.0, delta * (5.0 if talk else 0.8))
-	_player.volume_db = BASE_DB - 9.0 * _duck
+	Sounds.loud(_player, BASE_DB - 9.0 * _duck)
 	for i in goal.size():
 		# Schichten kommen zügig und gehen langsam, damit nichts flattert.
 		_level[i] = move_toward(_level[i], goal[i], delta * (1.2 if goal[i] > _level[i] else 0.45))

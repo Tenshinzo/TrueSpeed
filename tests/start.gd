@@ -40,6 +40,37 @@ func _run() -> void:
 	_ok(_main.daylight.sun_lon != sun, "danach geht es weiter")
 	_main.go_back()
 	_ok(_main.cities.haven_name(r.up) == "base", "R bringt zurück an den sicheren Ort")
+	# Einführung: steht im Weg, hält die Welt an, lässt sich überspringen
+	var known: Dictionary = _main.hud.guide._known.duplicate()
+	_main.hud.guide.save_path = ""
+	_main.hud.guide._known.clear()
+	_main.hud.open_menu(true)
+	_ok(_main.hud.menu._first.visible and not _main.hud.menu._lobby.visible, "Ohne Einführung kein Mitspielen")
+	_main.hud.open_menu(false)
+	_main._learn()
+	var there := r.position
+	_main._read_input(0.0)
+	r.speed = 5.0
+	for i in 30:
+		await process_frame
+	_ok(_main.bunker.on and _main.bunker.card.visible and r.position == there and _main.hud.busy(), "Das Fenster hält die Welt an")
+	for i in 2:
+		await create_timer(0.5).timeout
+		var press := InputEventAction.new()
+		press.action = "jump"
+		press.pressed = true
+		Input.parse_input_event(press)
+		await process_frame
+	_ok(not _main.bunker.card.visible, "Leertaste blättert weiter und schließt")
+	for i in 30:
+		await process_frame
+	_ok(r.position != there or r.speed != 5.0, "danach geht es los")
+	_main.hud.menu.lesson_picked.emit(false)
+	_ok(not _main.bunker.on and _main.cities.haven_name(r.up) == "base", "Überspringen führt an die Basis")
+	_main.hud.open_menu(true)
+	_ok(not _main.hud.menu._first.visible and _main.hud.menu._lobby.visible, "und gibt das Mitspielen frei")
+	_main.hud.open_menu(false)
+	_main.hud.guide._known = known
 	# Reise: Board, dann Bike, immer auf das Ziel zu. Die Eingabe kommt vom Test.
 	_main.bot = _ride
 	var time := 0.0

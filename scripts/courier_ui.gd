@@ -163,6 +163,10 @@ func _open(town: int) -> void:
 
 # --- Oben rechts ---------------------------------------------------------------------
 
+func show_strip(on: bool) -> void:
+	_strip.visible = on
+
+
 func _draw_strip() -> void:
 	var font := _strip.get_theme_default_font()
 	_write(font, Vector2(-CARD.x - 32.0, 64.0), "%s Coins" % Hud._thousands(roundi(_shown_money)), 30, Hud.ONTO, CARD.x, HORIZONTAL_ALIGNMENT_RIGHT)

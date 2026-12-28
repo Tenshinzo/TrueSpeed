@@ -19,6 +19,8 @@ var enabled := true:
 		if not on:
 			_queue.clear()
 			_drop()
+## Die Einführung erklärt gerade selbst
+var hushed := false
 ## Leer: nichts speichern (Tests)
 var save_path := SAVE
 
@@ -93,11 +95,14 @@ func show_tip(id: String, text: String, done: Callable, still := Callable(), ste
 
 ## Alle Texte wieder von vorn
 func forget() -> void:
+	var keep := ["intro", Bunker.KNOWN].filter(knows)
 	_known.clear()
 	_did.clear()
 	_queue.clear()
 	_drop()
 	_file.clear()
+	for id: String in keep:
+		learn(id)
 	if save_path:
 		_file.save(save_path)
 
@@ -120,6 +125,10 @@ func showing() -> String:
 
 func update(delta: float) -> void:
 	_watch(delta)
+	if hushed:
+		_queue.clear()
+		_drop()
+		return
 	if enabled:
 		_teach()
 	var room := get_parent_area_size()

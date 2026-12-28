@@ -57,7 +57,7 @@ func _shine() -> void:
 	for b in _beams:
 		b.visible = _strength > 0.01
 	if _voice:
-		_voice.volume_db = linear_to_db(maxf(_strength * _loud, 0.0001))
+		Sounds.loud(_voice, linear_to_db(maxf(_strength * _loud, 0.0001)))
 		if _strength > 0.0 and not _voice.playing:
 			_voice.play.call_deferred()
 
