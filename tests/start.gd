@@ -66,6 +66,16 @@ func _ride(_m: Node, _d: float) -> void:
 	var r: Runner = _main.runner
 	var to: Vector3 = _main.cities.towers[0]
 	r.aim = (to - r.up * to.dot(r.up)).normalized()
+	# Wie jeder Mensch: Bäumen und Felsen direkt voraus ausweichen
+	var right := r.aim.cross(r.up)
+	var near := INF
+	for o in r.obstacles:
+		var d := Vector3(o.x, o.y, o.z) - r.position
+		var ahead := d.dot(r.aim)
+		var aside := d.dot(right)
+		if ahead > 0.0 and ahead < minf(near, r.speed * 1.2) and absf(aside) < Runner._wide(o.w) + 4.0:
+			near = ahead
+			r.aim = (r.aim * ahead - right * (signf(aside) if aside else 1.0) * (Runner._wide(o.w) + 6.0 - absf(aside))).normalized()
 	r.move_input = Vector2(0, 1)
 	if r.gear < Runner.BIKE and not r.down() and (r.gear == Runner.RUN or r.shift_ready >= 0.0):
 		r.shift_up()

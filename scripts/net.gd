@@ -138,6 +138,11 @@ static func clean(text: String, length: int) -> String:
 # --- Anmeldung ------------------------------------------------------------------
 
 func _on_peer(id: int) -> void:
+	# Ein Ortswechsel kann einen langsamen Rechner sekundenlang beschäftigen. Das ist noch kein Abbruch.
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		var peer := (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(id)
+		if peer:
+			peer.set_timeout(64, 20000, 40000)
 	if state == HOST:
 		_waiting[id] = 8.0
 

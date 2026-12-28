@@ -14,6 +14,11 @@ function Save-Screen([string]$name) {
 	$g = [System.Drawing.Graphics]::FromImage($bmp)
 	$g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
 	$bmp.Save("$out\$name.png")
+	# Kleines Bild auch ins Protokoll, dort kommt man ohne Anmeldung heran.
+	$small = New-Object System.Drawing.Bitmap $bmp, ([int]($b.Width * 0.6)), ([int]($b.Height * 0.6))
+	$mem = New-Object System.IO.MemoryStream
+	$small.Save($mem, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+	Write-Host "BILD $name $([Convert]::ToBase64String($mem.ToArray()))"
 }
 
 # Fehler des Spiels selbst. Dass der Rechner keine Grafikkarte und keinen Ton hat, zählt nicht.
@@ -43,4 +48,23 @@ if ($p.MainWindowHandle -eq 0) { throw "Kein Fenster" }
 $null = $p.CloseMainWindow()
 if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Lässt sich nicht schließen" }
 Test-Log "fenster"
+
+# Selbst-Update: Das Spiel hält sich für uralt und muss die neueste veröffentlichte Fassung einbauen.
+$user = "$env:APPDATA\Godot\app_userdata\$((Select-String -Path project.godot -Pattern '^config/name="(.*)"').Matches[0].Groups[1].Value)"
+Remove-Item "$user\update.cfg" -ErrorAction SilentlyContinue
+Set-Content "$user\engine.cfg" "[application]`n`nconfig/version=`"0.0.1`"`n"
+$before = (Get-FileHash $exe).Hash
+$p = Start-Process $exe -ArgumentList "--rendering-method", "gl_compatibility", "--rendering-driver", "opengl3_angle", "--windowed", "--resolution", "960x540", "--log-file", "$out\update.log" -PassThru
+$after = $before
+for ($i = 0; $i -lt 30 -and $after -eq $before; $i++) {
+	Start-Sleep 6
+	if (Test-Path $exe) { try { $after = (Get-FileHash $exe).Hash } catch { } }
+}
+Start-Sleep 10
+Save-Screen "update"
+Get-Process TrueSpeed -ErrorAction SilentlyContinue | Stop-Process -Force
+Test-Log "update"
+if ($after -ne $before) { Write-Host "Selbst-Update: neue Fassung eingebaut" }
+elseif (Test-Path "$user\update.cfg") { throw "Selbst-Update: gefunden, aber nicht eingebaut" }
+else { Write-Host "Selbst-Update: NICHT GEPRÜFT, GitHub hat keine Antwort gegeben" }
 Write-Host "Windows-Start in Ordnung"

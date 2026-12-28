@@ -2,8 +2,9 @@
 
 *Gotta Speed quick!*
 
-An open-world speed game with an anime look. You start on foot, hop on a hoverboard that transforms
-into a bike, and finally take off. The planet really is round: 200 km around.
+An open-world game about speed and light. You are a robot Runner on a small round planet, 200 km around. You start on
+foot, hop on a hoverboard that transforms into a bike, and finally take off. Whoever stays in the dark too long fades.
+Bring the light back to five cities, alone or with up to seven friends.
 
 ## Play
 
@@ -24,6 +25,15 @@ Esc, page **World**, then **Ride**. The clock starts at the first arch, R starts
 - **Perfect landing:** touch down along the slope instead of slamming into it.
 - **Near miss:** pass trees, rocks and poles closely at speed.
 - Repeating the same technique brings less and less. A crash costs energy.
+
+## More to do
+
+- **Seals teach moves:** the first one Double Jump, the second one Slam (X in the air). Both are off on timed tracks.
+- **Practice spots:** a glowing ring near every town, 30 seconds for one technique. New medals pay in materials.
+- **Gold** on every track of a city earns a board nobody sells.
+- **Twin Lights:** a dark track for two. One holds the mirror and lights the way, H passes it on.
+- **Shadow Tag:** the host starts it on the **Players** page.
+- **Workshop** at the north pole, stories and hats in the towns, the world round, and the Master Trial at the south pole.
 
 ## Light up the cities
 
@@ -63,6 +73,8 @@ Esc, page **World**, then **Ride**. The clock starts at the first arch, R starts
 | Space | Jump. In flight: climb. In water: back onto the board |
 | Mouse in flight | Nose up and down |
 | Ctrl, C or right mouse button | Surf slopes, dive, descend in flight |
+| X | Slam (after two Seals) |
+| H | Share energy, pull a fading friend back |
 | F | Auto ride |
 | M | World map (drag to rotate, mouse wheel to zoom, right click sets or removes the waypoint) |
 | G | Talk to a client, deliver packages |
@@ -89,12 +101,10 @@ in gears 2 and 3.
 
 ## Highways
 
-- Two glass tunnels run around the planet, in places under the sea and through mountains. Right-hand traffic with two lanes each way, top speed Mach 4.
-- The only way in and out is by on-ramps and exits. They meet the highway at a right angle, and you can ride through the yellow arch of an on-ramp at full speed. After that you follow the inner lane automatically. Hitting the glass from outside makes you crash.
-- A and D change lanes. On the outer lane you take the next exit automatically.
-- At the two junctions, exits lead to the other highway: right before the bridge, or after it around the loop for the
-  opposite direction.
-- S brakes. Flying and jumping don't work in the tunnel.
+- Five glass tunnels can connect the lit cities. You build them together: open the map, pick a line and donate coins and
+  materials. The names of everyone who helped stand at the on-ramp. Top speed is Mach 4.
+- The only way in and out is by on-ramps and exits. Ride through the yellow arch at full speed, then you follow the lane automatically.
+- A and D change lanes. On the outer lane you take the next exit automatically. S brakes. No flying or jumping inside.
 
 ## Crashes
 
@@ -148,9 +158,10 @@ All text shown in the game is in English. Comments in the code are in German.
   `voice_codec.gd`, `voice_out.gd` voice, `updater.gd` updates. Folder `server`: the internet lobby.
 - `menu.gd` menu, `chat.gd` chat, `reporter.gd` bug reports as GitHub tickets.
 - `main.gd` connects everything, `hud.gd` display and map, `sounds.gd` computed sounds.
-- `shaders/toon.gdshaderinc` and `outline.gdshader`: light steps and outlines for the anime look.
 
 ## Soak test
+
+`godot --headless --fixed-fps 60 --path . -s tests/extras.gd` checks practice spots, moves and rewards. `tests/party.gd` (host and gast) plays tag and rides the track for two.
 
 `godot --headless --max-fps 60 --path . -s tests/soak.gd -- 80` lets a bot ride through all gears.
 `godot --headless --path . -s tests/orders.gd` checks the deliveries.
@@ -167,5 +178,6 @@ All text shown in the game is in English. Comments in the code are in German.
 Raise `config/version` in `project.godot`, write what is new into `releases/<version>.md`, commit and push to `main` or a
 `claude/` branch. If that version has no tag yet, GitHub creates the tag and the release by itself. Without the file
 nothing is published, and test builds with their own name never are.
-GitHub then builds the Windows version, attaches it and publishes the release. If anything about the data sent between
+GitHub then builds the Windows version, starts it on a real Windows, attaches it and publishes the release.
+`[windows]` in a commit message runs the same check without publishing. If anything about the data sent between
 players changes, also raise `PROTOCOL` in `net.gd`.
