@@ -54,6 +54,12 @@ func _ride(c: Course, skilled: bool) -> float:
 	var count := func(i: float) -> void:
 		crashes[0] += 1
 		print("    Sturz bei %.0f m, Aufprall %.0f" % [c.locate(r.up).s, i])
+		for o in r.obstacles:
+			var way := Vector3(o.x, o.y, o.z) - r.position
+			if way.length() < 14.0:
+				var at := c.locate(_main.planet.up_at(Vector3(o.x, o.y, o.z)))
+				print("      Hindernis Breite %.2f, s %.0f u %.1f, unter mir %.1f m, von der Strecke: %s" % [o.w, at.s if at else -1.0, at.u if at else 0.0,
+					-way.dot(r.up), not _main.planet.obstacles_near(r.position, 80.0).has(o)])
 	r.crashed.connect(count)
 	var kinds := [0, 0, 0]
 	var touch := func(time: float) -> void:
@@ -78,7 +84,6 @@ func _ride(c: Course, skilled: bool) -> float:
 		for p in c.posts:
 			# Stangen knapp außen umfahren
 			if p.x > at.s - 4.0 and p.x < at.s + r.speed * 1.1 + 20.0:
-				ahead = maxf(p.x, at.s + 14.0)
 				u = p.y - signf(p.y) * 3.2
 				break
 		# Fahrwand voraus: hinlenken, dort fährt sie von selbst
@@ -88,7 +93,10 @@ func _ride(c: Course, skilled: bool) -> float:
 			ahead = at.s + clampf(r.speed * 0.5, 14.0, 40.0)
 		var goal := c.dir_at(minf(ahead, c.length), u)
 		r.aim = (goal - r.up * goal.dot(r.up)).normalized()
-		r.move_input = Vector2(w * 0.5 if w and r.airborne else 0.0, 1)
+		# Weit neben der Richtung geht jeder Mensch vom Gas.
+		var off := r.fwd.angle_to(r.aim)
+		var gas := 1.0 if off < 0.3 or r.airborne or r.wall_side or r.speed < 45.0 else (0.0 if off < 0.5 else -1.0)
+		r.move_input = Vector2(w * 0.5 if w and r.airborne else 0.0, gas)
 		var bend := absf(wrapf(c.yaw_at(minf(at.s + 60.0, c.length)) - c.yaw_at(at.s), -PI, PI))
 		var slope := (c.alt_at(minf(at.s + 12.0, c.length)) - c.alt_at(at.s)) / 12.0
 		r.drift_held = skilled and r.airborne and not w and r.climb > 8.0 or skilled and bend > 0.15 and not r.airborne and r.skill.charge < 0.98

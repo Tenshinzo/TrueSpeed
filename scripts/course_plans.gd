@@ -34,14 +34,14 @@ const ALL: Array[Dictionary] = [
 		["turn", 64, 260, 26], ["straight", 60], ["jump", 13.0, 60, 220], ["straight", 60],
 	]},
 	# Stadt 2 lehrt den Drift-Schub: enge, erhöhte Kurven, danach Platz für den Schub.
-	{id = "lindenwell_1", title = "Slipway", town = 4, par = 44.0, plan = [
+	{id = "lindenwell_1", title = "Slipway", town = 4, par = 32.0, plan = [
 		["straight", 160], ["turn", 92, 130, 26], ["straight", 130], ["turn", -104, 125, 28], ["straight", 130], ["gate"],
 		["turn", 118, 115, 30], ["straight", 150], ["hills", 260, 1, 18.0], ["gate"],
 		["turn", -128, 110, 32], ["straight", 120], ["turn", 96, 115, 30], ["straight", 150], ["gate"],
 		["pipe", 300, 40, 11.0], ["turn", -112, 115, 30], ["straight", 170], ["gate"],
 		["turn", 124, 110, 32], ["straight", 120], ["turn", -86, 130, 26], ["straight", 120],
 	]},
-	{id = "lindenwell_2", title = "Hairpin Garden", town = 4, par = 48.0, plan = [
+	{id = "lindenwell_2", title = "Hairpin Garden", town = 4, par = 38.0, plan = [
 		["straight", 150], ["turn", -158, 95, 34], ["straight", 170], ["gate"],
 		["turn", 162, 95, 34], ["straight", 180], ["gate"],
 		["hills", 280, 1, 20.0], ["turn", -140, 100, 32], ["straight", 110], ["slalom", 260, 3], ["gate"],
@@ -90,7 +90,7 @@ const ALL: Array[Dictionary] = [
 		["turn", -106, 170, 30], ["hills", 560, 2, 24.0], ["dark", 700], ["straight", 130],
 	]},
 	# Meisterprüfung am Südpol: je Abschnitt die Technik einer Stadt, dann durch die Schattenwelle. Siehe Master.
-	{id = "master", title = "The Master Trial", town = -1, par = 105.0, plan = [
+	{id = "master", title = "The Master Trial", town = -1, par = 88.0, plan = [
 		["straight", 160], ["hills", 1100, 4, 23.0], ["jump", 11.0, 55, 180], ["straight", 60], ["gate"],
 		["turn", 180, 150, 32], ["straight", 80], ["turn", -100, 120, 32], ["straight", 70], ["turn", 100, 120, 32], ["straight", 70],
 		["turn", -100, 120, 32], ["straight", 70], ["turn", 100, 120, 32], ["straight", 100], ["gate"],
